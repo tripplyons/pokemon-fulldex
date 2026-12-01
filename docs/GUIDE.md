@@ -54,8 +54,15 @@ games keep their hand-written entries under one QUESTIONS heading.
   levels, species and types; no game text is copied. The Striaton choice and the badge
   order (`badgeIndex`) are this file's.
 - HERE reads the Companion's own metadata (`PlaceName`, `EncounterLines`) for the map
-  the save says the player is on; the item HAVE marks use the bag's item ids (HM01-HM06
-  420-425, BICYCLE 450, DOWSING MCHN 471, SUPER ROD 447).
+  the save says the player is on; the item HAVE marks use the bag's item ids (Black:
+  HM01-HM06 420-425, BICYCLE 450, DOWSING MCHN 471, SUPER ROD 447. HeartGold/SoulSilver:
+  HM01-HM08 420-427, BICYCLE 450, OLD/GOOD/SUPER ROD 445-447, DOWSING MCHN 471,
+  SQUIRTBOTTLE 477, COIN CASE 444, HeartGold's RAINBOW WING 483 and CLEAR BELL 474,
+  SoulSilver's SILVER WING 482 and TIDAL BELL 503, and both games' S.S. TICKET 456 and
+  PASS 480. Platinum: HM01-HM08 420-427, BICYCLE 450, OLD/GOOD/SUPER ROD 445-447, VS
+  SEEKER 443, EXPLORER KIT 428, POKe RADAR 431, and the keys on its STUCK? rows:
+  SECRETPOTION 464, WORKS KEY 438, STORAGE KEY 463 and GALACTIC KEY 440. The RADIO CARD
+  and EXPN CARD are game flags, not bag items, so they are not marked.)
 
 ## Limits and next steps
 
@@ -63,6 +70,11 @@ games keep their hand-written entries under one QUESTIONS heading.
   four rooms rather than which ones are done. Black's flags are 0x969-0x96C (Shauntal,
   Grimsley, Marshal, Caitlin) in the cart's save; reading them would let the card move
   to the next room and then to N and Ghetsis.
+- On a save where the Elite Four has already been beaten, Black's NEXT BOSS still shows
+  the first-time Elite Four (Lv 48-50) rather than the higher-level rematch: the card
+  follows the badge count, and the rematch teams/state are not read yet. It only affects
+  finished-story saves; a fix needs the rematch teams in the Black boss data and the
+  E4/Hall-of-Fame flags to choose them.
 - The answer preview scrolls with Left/Right (a line a press, three when it is long), the
   wheel, or a finger's drag on the preview, with a bar on its right. The Elite Four's
   full teams stay in separate GYMS entries because they read better as entries than as a

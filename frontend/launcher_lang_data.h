@@ -344,6 +344,15 @@ Fulldex checks once each time it starts.	Fulldex prüft einmal bei jedem Start.
 Support	Unterstützen
 Credits	Mitwirkende
 Report A Bug	Fehler melden
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	Etwas kaputt? Kopiere die Details und füge sie in Discord oder ein GitHub-Problem ein. Sag, welches Spiel, welches Gerät und was kurz davor passiert ist.
+A screenshot helps too. Nothing is sent until you paste it.	Ein Screenshot hilft auch. Nichts wird gesendet, bis du es einfügst.
+Version, device, settings and the last 200 lines of game.log	Version, Gerät, Einstellungen und die letzten 200 Zeilen von game.log
+Open the GitHub issues page	Die GitHub-Problemliste öffnen
+DIAGNOSTICS COPIED	DIAGNOSE KOPIERT
+SAVED TO diagnostics.txt	GESPEICHERT IN diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	DIAGNOSE KONNTE NICHT GESPEICHERT WERDEN
+Paste it into your report.	Füge es in deinen Bericht ein.
+Attach diagnostics.txt to your report.	Hänge diagnostics.txt an deinen Bericht an.
 Licences	Lizenzen
 Website	Webseite
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex enthält keine Spiele. Spiele mit ROMs von Spielen, die du besitzt.
@@ -363,8 +372,7 @@ How the HOME Menu icons are made	Wie die HOME-Menü-Symbole entstehen
 Cheats menu ideas (PR #16)	Ideen für das Cheat-Menü (PR #16)
 Everyone who reported bugs and helped test	Alle, die Fehler gemeldet und beim Testen geholfen haben
 Thank you	Danke
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	Etwas stimmt nicht? Eröffne ein Issue auf der GitHub-Seite: Nenne Spiel, Gerät und was kurz vorher passiert ist.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Ein Screenshot hilft, ebenso game.log aus dem Ordner, in dem Fulldex läuft.
+Copy Diagnostics	Diagnose kopieren
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Nicht verbunden mit oder unterstützt von Nintendo, Game Freak, The Pokémon Company oder dem melonDS-Projekt. Pokémon ist eine Marke ihrer Inhaber. Die vollständigen Lizenztexte stehen auf der GitHub-Seite.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Downloads, die neuesten Änderungen und die vollständige Anleitung stehen auf der GitHub-Seite.
 Tips are welcome but never expected: see Support, at the top of this page.	Trinkgeld ist willkommen, aber nie erwartet: siehe Unterstützen oben auf dieser Seite.
@@ -595,7 +603,7 @@ Save to it from the game's menu	Im Spielmenü darauf speichern
 Choose a slot to play from it, or delete it. Save to the slots from the game's menu.	Wähle einen Platz, um davon zu spielen oder ihn zu löschen. Gespeichert wird im Spielmenü.
 Fulldex backs up this save every time the game starts and before anything here changes it. Your ROM is never changed.	Fulldex sichert diesen Spielstand bei jedem Spielstart und bevor hier etwas daran geändert wird. Dein ROM wird nie verändert.
 The GBA games keep one save state each, made and loaded from the game's menu. Save state slots are for the DS games.	Die GBA-Spiele haben je einen Speicherzustand, im Spielmenü gespeichert und geladen. Plätze gibt es für die DS-Spiele.
-Omega Ruby and Alpha Sapphire have no save states: they save from the game's own menu. Save state slots are for the DS games.	Omega Rubin und Alpha Saphir haben keine Speicherzustände: Sie speichern im Menü des Spiels. Plätze gibt es für die DS-Spiele.
+3DS games have no save states: they save from the game's own menu. Save state slots are for the DS games.	3DS-Spiele haben keine Speicherzustände: Sie speichern im Menü des Spiels. Plätze gibt es für die DS-Spiele.
 Keep This One	Diesen behalten
 Choose A File...	Datei wählen...
 Restore Backup	Sicherung wiederherstellen
@@ -645,6 +653,149 @@ SCANLINES	ABTASTLINIEN
 THE WIDESCREEN PATCH DOESN'T FIT	DER BREITBILD-PATCH PASST NICHT
 TOGGLE	UMSCHALTEN
 Use This Folder	Diesen Ordner verwenden
+# 3DS: Put On My Switch, Put On My Phone
+Put On My Switch	Auf meine Switch
+Put On My Phone	Auf mein Handy
+Pick Where It Goes	Ziel wählen
+Build	Erstellen
+Copy To Your Phone	Aufs Handy kopieren
+Put {} On Your Switch	{} auf deine Switch
+Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	Nimm die SD-Karte aus deiner Switch und steck sie in diesen PC: FullDex findet sie und macht den Rest. Es nutzt deinen eigenen Dump und dauert 5 bis 10 Minuten.
+The first time, FullDex also downloads the Switch tools (about 90 MB).	Beim ersten Mal lädt FullDex auch die Switch-Werkzeuge herunter (etwa 90 MB).
+No SD card found yet: put it in and it shows up here.	Noch keine SD-Karte gefunden: steck sie rein, dann erscheint sie hier.
+SD Card ({})	SD-Karte ({})
+Save To A Folder Instead	Stattdessen in einen Ordner
+Keep Using FullDex	FullDex weiter nutzen
+Open The Folder	Ordner öffnen
+Try Again	Erneut versuchen
+Building {} For Your Switch	{} wird für deine Switch erstellt
+Building {} For Your Phone	{} wird für dein Handy erstellt
+Leave the SD card in. You can keep using FullDex: the game's options show how it is going.	Lass die SD-Karte drin. Du kannst FullDex weiter nutzen: die Spieloptionen zeigen, wie weit es ist.
+You can keep using FullDex: the game's options show how it is going.	Du kannst FullDex weiter nutzen: die Spieloptionen zeigen, wie weit es ist.
+Getting the Switch tools (once)	Switch-Werkzeuge werden geladen (einmalig)
+Getting the tools (once)	Werkzeuge werden geladen (einmalig)
+Building the game from your dump	Das Spiel wird aus deinem Dump erstellt
+Making the shaders	Shader werden erstellt
+Saving it in a folder	Wird in einem Ordner gespeichert
+Copying it to the SD card ({})	Wird auf die SD-Karte kopiert ({})
+About a minute left	Noch etwa eine Minute
+About {#} minutes left	Noch etwa {} Minuten
+{} Is On Your SD Card	{} ist auf deiner SD-Karte
+{} Is Ready For Your Switch	{} ist bereit für deine Switch
+{} For Your Phone Is Ready	{} für dein Handy ist bereit
+Now, on your Switch: put the SD card back in, open FullDex and pick {} in the 3DS Beta tab.	Jetzt auf deiner Switch: steck die SD-Karte wieder rein, öffne FullDex und wähle {} im Tab 3DS Beta.
+Also added {#} shaders your Switch found while you played, so those spots no longer stutter.	Außerdem wurden {} Shader hinzugefügt, die deine Switch beim Spielen gefunden hat, damit diese Stellen nicht mehr ruckeln.
+Next time you put the card in this PC, Put On My Switch picks up any new shaders.	Wenn du die Karte das nächste Mal in diesen PC steckst, holt Auf meine Switch neue Shader dazu.
+Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	Kopiere den Ordner {} nach /switch/ auf der SD-Karte deiner Switch (darin sind das Spiel und dein Dump).
+Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Öffne dann FullDex auf deiner Switch und wähle {} im Tab 3DS Beta.
+Copy {}.so to your phone (USB cable, Google Drive, anything).	Kopiere {}.so auf dein Handy (USB-Kabel, Google Drive, egal wie).
+Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	Öffne dann in FullDex auf deinem Handy die Spieloptionen von {} und wähle Spielcode vom PC verwenden.
+Couldn't Finish	Konnte nicht fertig werden
+Couldn't download the tools. Check the internet connection and try again.	Die Werkzeuge konnten nicht geladen werden. Prüfe die Internetverbindung und versuch es erneut.
+Couldn't unpack the tools.	Die Werkzeuge konnten nicht entpackt werden.
+The tools download was not complete. Try again.	Der Download der Werkzeuge ist unvollständig. Versuch es erneut.
+Couldn't put the tools in place.	Die Werkzeuge konnten nicht abgelegt werden.
+Not enough space: it needs {} GB free and there is {} GB.	Nicht genug Platz: es braucht {} GB frei und es gibt {} GB.
+Couldn't copy it. Is the SD card still in, and not locked?	Konnte nicht kopieren. Steckt die SD-Karte noch und ist sie nicht gesperrt?
+The tools are missing. Try again to download them.	Die Werkzeuge fehlen. Versuch es erneut, um sie zu laden.
+Building it didn't work. Try again; if it fails again, please report it with this PC's log.	Das Erstellen hat nicht geklappt. Versuch es erneut; wenn es wieder scheitert, melde es bitte mit dem Log dieses PCs.
+Stopped. Nothing was finished.	Angehalten. Nichts wurde fertig.
+Nothing else on your SD card was changed.	Sonst wurde auf deiner SD-Karte nichts geändert.
+{} IS READY FOR YOUR SWITCH	{} IST BEREIT FÜR DEINE SWITCH
+{} IS READY FOR YOUR PHONE	{} IST BEREIT FÜR DEIN HANDY
+COULDN'T FINISH {}: CHOOSE IT AGAIN IN THE GAME'S OPTIONS	{} KONNTE NICHT FERTIG WERDEN: WÄHLE ES ERNEUT IN DEN SPIELOPTIONEN
+Set Up {} On A Windows PC	{} auf einem Windows-PC einrichten
+The Switch can't build 3DS games itself. FullDex on a Windows PC does it in 5 to 10 minutes, from your own dump.	Die Switch kann 3DS-Spiele nicht selbst erstellen. FullDex auf einem Windows-PC macht das in 5 bis 10 Minuten aus deinem eigenen Dump.
+1. Put this SD card in your PC.	1. Steck diese SD-Karte in deinen PC.
+2. In FullDex on the PC, open {}'s Game Options and choose Put On My Switch.	2. Öffne in FullDex auf dem PC die Spieloptionen von {} und wähle Auf meine Switch.
+3. Put the card back here: {} is ready to play.	3. Steck die Karte wieder hier rein: {} ist bereit zum Spielen.
+OK	OK
+Needs A One-Time Setup	Braucht eine einmalige Einrichtung
+# 3DS on phones: getting a game ready
+Get {} Ready	{} vorbereiten
+A one-time step so it runs at full speed.	Ein einmaliger Schritt, damit es mit voller Geschwindigkeit läuft.
+A Windows PC does it in 5 to 10 minutes; this phone in about 25 (keep it plugged in, it gets warm).	Ein Windows-PC schafft das in 5 bis 10 Minuten, dieses Handy in etwa 25 (lass es am Strom, es wird warm).
+Until then it plays through an emulator: slower, and busy scenes can stutter.	Bis dahin läuft es über einen Emulator: langsamer, und volle Szenen können ruckeln.
+With A Windows PC (Recommended)	Mit einem Windows-PC (empfohlen)
+On This Phone (About 25 Minutes)	Auf diesem Handy (etwa 25 Minuten)
+Play Now With The Emulator	Jetzt mit dem Emulator spielen
+Get {} Ready On A Windows PC	{} auf einem Windows-PC vorbereiten
+1. In FullDex on your PC, open {}'s Game Options and choose Put On My Phone.	1. Öffne in FullDex auf deinem PC die Spieloptionen von {} und wähle Auf mein Handy.
+2. Copy the file it makes into your ROMs folder here.	2. Kopiere die erstellte Datei hier in deinen ROM-Ordner.
+3. FullDex finds it by itself and {} runs at full speed.	3. FullDex findet sie von selbst und {} läuft mit voller Geschwindigkeit.
+Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	Kopiere {}.so auf dein Handy, in denselben Ordner wie deine ROMs (USB-Kabel, Google Drive, egal wie).
+FullDex on your phone finds it by itself and the game runs at full speed.	FullDex auf deinem Handy findet sie von selbst und das Spiel läuft mit voller Geschwindigkeit.
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	{} WIRD ZU FULLDEX HINZUGEFÜGT (EINMALIG, ETWA 2 GB): DANACH WIRD ES ERSTELLT
+{}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: KEIN VON FULLDEX UNTERSTÜTZTES 3DS-SPIEL (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)
+THAT FILE IS NOT A 3DS GAME FULLDEX PLAYS	DIESE DATEI IST KEIN VON FULLDEX UNTERSTÜTZTES 3DS-SPIEL
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): THEN IT BUILDS	{} WIRD ZU FULLDEX HINZUGEFÜGT (EINMALIG, ETWA 4 GB): DANACH WIRD ES ERSTELLT
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	{} WIRD ZU FULLDEX HINZUGEFÜGT (EINMALIG, ETWA 2 GB): ES STARTET, SOBALD ES BEREIT IST
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{} WIRD ZU FULLDEX HINZUGEFÜGT (EINMALIG, ETWA 4 GB): ES STARTET, SOBALD ES BEREIT IST
+Add ROM	ROM hinzufügen
+ADD ROM	ROM HINZUFÜGEN
+{}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: LEGE DEINEN .3DS-DUMP IN DEINEN ROM-ORDNER
+ROMS FOLDER	ROM-ORDNER
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	WO FULLDEX NACH DEINEN ROMS SUCHT, AUCH IN DEN ORDNERN DARIN.
+CHOOSE TO PICK ANOTHER FOLDER.	WÄHLEN, UM EINEN ANDEREN ORDNER ZU NEHMEN.
+THE ROMS PAGE HAS THIS TOO.	DIE ROMS-SEITE KANN DAS AUCH.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	EINE DATEI WIRD BLOCKIERT DURCH {}
+CANNOT CHECK {}	{} KANN NICHT GEPRÜFT WERDEN
+CANNOT COPY INTO LINKED PATH {}	KANN NICHT IN DEN VERKNÜPFTEN PFAD {} KOPIEREN
+CANNOT COPY LINKED PATH {}	VERKNÜPFTER PFAD {} KANN NICHT KOPIERT WERDEN
+CANNOT COPY LINKED OR UNREADABLE PATH {}	VERKNÜPFTER ODER UNLESBARER PFAD {} KANN NICHT KOPIERT WERDEN
+CANNOT MAKE {}	{} KANN NICHT ERSTELLT WERDEN
+CANNOT READ {}	{} KANN NICHT GELESEN WERDEN
+CANNOT READ THE CURRENT SAVES FOLDER	DER AKTUELLE SPIELSTANDORDNER KANN NICHT GELESEN WERDEN
+CANNOT READ THE CURRENT FOLDER	DER AKTUELLE ORDNER KANN NICHT GELESEN WERDEN
+CANNOT RESOLVE THAT FOLDER	DIESER ORDNER KANN NICHT GEFUNDEN WERDEN
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	WÄHLE EINEN ORDNER AUSSERHALB DES AKTUELLEN ORDNERS
+COULD NOT COPY {}	{} KONNTE NICHT KOPIERT WERDEN
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NICHT VERSCHOBEN: NICHT ALLE AKTUELLEN DATEIEN LESBAR
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NICHT VERSCHOBEN: QUELLE UND ZIEL SIND DIESELBE DATEI: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	KEINE DESKTOP-VERKNÜPFUNG FÜR DIESES SPIEL
+COULD NOT REMOVE THE APP SHORTCUT	APP-VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE APPS MENU SHORTCUT	VERKNÜPFUNG IM APP-MENÜ KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE DESKTOP SHORTCUT	DESKTOP-VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+COULD NOT REMOVE THE SHORTCUT	VERKNÜPFUNG KONNTE NICHT ENTFERNT WERDEN
+REMOVED FROM YOUR APPS MENU	AUS DEINEM APP-MENÜ ENTFERNT
+REMOVED FROM YOUR APPS MENU AND DESKTOP	AUS DEINEM APP-MENÜ UND VOM DESKTOP ENTFERNT
+COULDN'T CHECK ITS PREPARATION RESULT	DAS ERGEBNIS DER VORBEREITUNG KONNTE NICHT GEPRÜFT WERDEN
+COULDN'T READ ITS PREPARATION OUTPUT	DIE AUSGABE DER VORBEREITUNG KONNTE NICHT GELESEN WERDEN
+CANNOT READ THE SAVE IN THE SYNC FOLDER	DER SPIELSTAND IM SYNCHRONISIERUNGSORDNER KANN NICHT GELESEN WERDEN
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	CLOUD-SPIELSTÄNDE SIND NOCH BESCHÄFTIGT: DIESES SPIEL WIRD IN DIESER SITZUNG NICHT SYNCHRONISIERT
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Willkommen bei FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Ein paar kurze Fragen, um FullDex für dieses Gerät einzurichten. Jede Antwort kann später in den Einstellungen geändert werden.
+Start	Los geht's
+Skip For Now	Jetzt überspringen
+Your Screens	Deine Bildschirme
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	Hat dieses Gerät einen zweiten Bildschirm, wie das AYN Thor oder das Ayaneo Flip DS?
+One Screen	Ein Bildschirm
+Two Screens	Zwei Bildschirme
+The DS Screens	Die DS-Bildschirme
+How should a DS game's two screens be shown?	Wie sollen die zwei Bildschirme eines DS-Spiels gezeigt werden?
+One Widescreen Picture (Recommended)	Ein Breitbild (empfohlen)
+Side By Side	Nebeneinander
+One Above The Other	Übereinander
+Your Screen	Dein Bildschirm
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DS-Spiele können deinen Bildschirm füllen oder die Form des DS behalten, mit Rändern an den Seiten.
+Fill My Screen (Recommended)	Bildschirm füllen (empfohlen)
+Keep The DS Shape (4:3)	DS-Form behalten (4:3)
+How You Play	Wie du spielst
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	Womit spielst du meistens? Mit einem Controller kann der rechte Stick einen Zeiger auf dem Touchscreen bewegen.
+Touch Screen	Touchscreen
+Controller	Controller
+Keyboard And Mouse	Tastatur und Maus
+Add Your Games	Deine Spiele hinzufügen
+Done	Fertig
+Add ROMs	ROMs hinzufügen
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Lege deine ROMs (.nds-, .gba- und .3ds-Dateien) in einen Ordner auf diesem Gerät und wähle dann diesen Ordner. Sie erscheinen hier von selbst.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Lege deine ROMs in die Dateien-App: Auf meinem iPhone (oder iPad) > Pokemon DS Widescreen > roms. Sie erscheinen hier von selbst.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Lege deine ROMs in den roms-Ordner neben FullDex auf deiner SD-Karte. Sie erscheinen hier von selbst.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Lege deine ROMs (.nds-, .gba- und .3ds-Dateien) in deinen ROM-Ordner oder wähle einen anderen. Sie erscheinen hier von selbst.
+SET UP AGAIN	NEU EINRICHTEN
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	DIE FRAGEN DES ERSTEN STARTS NOCHMAL: DEINE BILDSCHIRME, DIE FORM DES BILDES, WIE DU SPIELST UND WO DEINE ROMS LIEGEN.
 )FDXLANG";
 static const char* const kLauncherLang_es = u8R"FDXLANG(# Fulldex launcher: Español. One line each: the English, a tab, the Español. {} stands for a name or number.
 Game Options	Opciones del juego
@@ -989,6 +1140,15 @@ Fulldex checks once each time it starts.	Fulldex comprueba una vez cada vez que 
 Support	Apoyo
 Credits	Créditos
 Report A Bug	Informar de un error
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	¿Algo va mal? Copia los detalles y pégalos en Discord o en una incidencia de GitHub. Di qué juego, qué dispositivo y qué pasó justo antes.
+A screenshot helps too. Nothing is sent until you paste it.	Una captura también ayuda. No se envía nada hasta que lo pegues.
+Version, device, settings and the last 200 lines of game.log	Versión, dispositivo, ajustes y las últimas 200 líneas de game.log
+Open the GitHub issues page	Abrir la página de incidencias de GitHub
+DIAGNOSTICS COPIED	DIAGNÓSTICO COPIADO
+SAVED TO diagnostics.txt	GUARDADO EN diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	NO SE PUDO GUARDAR EL DIAGNÓSTICO
+Paste it into your report.	Pégalo en tu informe.
+Attach diagnostics.txt to your report.	Adjunta diagnostics.txt a tu informe.
 Licences	Licencias
 Website	Sitio web
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex no incluye ningún juego. Juega con ROM de juegos que tengas.
@@ -1008,8 +1168,7 @@ How the HOME Menu icons are made	Cómo se hacen los iconos del menú HOME
 Cheats menu ideas (PR #16)	Ideas para el menú de trucos (PR #16)
 Everyone who reported bugs and helped test	Todos los que informaron de errores y ayudaron a probar
 Thank you	Gracias
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	¿Algo falla? Abre una incidencia en la página de GitHub: di qué juego, qué dispositivo y qué pasó justo antes.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Una captura ayuda, y también el game.log de la carpeta desde la que se ejecuta Fulldex.
+Copy Diagnostics	Copiar diagnóstico
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Sin afiliación ni respaldo de Nintendo, Game Freak, The Pokémon Company ni el proyecto melonDS. Pokémon es una marca registrada de sus propietarios. Los textos completos de las licencias están en la página de GitHub.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Las descargas, los últimos cambios y las instrucciones completas están en la página de GitHub.
 Tips are welcome but never expected: see Support, at the top of this page.	Las propinas se agradecen pero nunca se esperan: mira Apoyo, arriba en esta página.
@@ -1240,7 +1399,7 @@ Save to it from the game's menu	Guarda en ella desde el menú del juego
 Choose a slot to play from it, or delete it. Save to the slots from the game's menu.	Elige una ranura para jugar desde ella o borrarla. Se guarda desde el menú del juego.
 Fulldex backs up this save every time the game starts and before anything here changes it. Your ROM is never changed.	Fulldex hace una copia de esta partida cada vez que empieza el juego y antes de cambiarla aquí. Tu ROM nunca se modifica.
 The GBA games keep one save state each, made and loaded from the game's menu. Save state slots are for the DS games.	Los juegos de GBA tienen un estado guardado cada uno, desde el menú del juego. Las ranuras son para los juegos de DS.
-Omega Ruby and Alpha Sapphire have no save states: they save from the game's own menu. Save state slots are for the DS games.	Rubí Omega y Zafiro Alfa no tienen estados guardados: se guarda desde el menú del juego. Las ranuras son para los juegos de DS.
+3DS games have no save states: they save from the game's own menu. Save state slots are for the DS games.	Los juegos de 3DS no tienen estados guardados: se guardan desde el menú del propio juego. Las ranuras de estado son para los juegos de DS.
 Keep This One	Quedarme con esta
 Choose A File...	Elegir un archivo...
 Restore Backup	Restaurar copia
@@ -1290,6 +1449,149 @@ SCANLINES	LÍNEAS DE BARRIDO
 THE WIDESCREEN PATCH DOESN'T FIT	EL PARCHE PANORÁMICO NO ENCAJA
 TOGGLE	ALTERNAR
 Use This Folder	Usar esta carpeta
+# 3DS: Put On My Switch, Put On My Phone
+Put On My Switch	Poner en mi Switch
+Put On My Phone	Poner en mi móvil
+Pick Where It Goes	Elige dónde va
+Build	Crear
+Copy To Your Phone	Copiar al móvil
+Put {} On Your Switch	Poner {} en tu Switch
+Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	Saca la tarjeta SD de tu Switch y ponla en este PC: FullDex la encuentra y hace el resto. Usa tu propio volcado y tarda entre 5 y 10 minutos.
+The first time, FullDex also downloads the Switch tools (about 90 MB).	La primera vez, FullDex también descarga las herramientas de Switch (unos 90 MB).
+No SD card found yet: put it in and it shows up here.	Aún no se ha encontrado ninguna tarjeta SD: ponla y aparecerá aquí.
+SD Card ({})	Tarjeta SD ({})
+Save To A Folder Instead	Guardar en una carpeta
+Keep Using FullDex	Seguir usando FullDex
+Open The Folder	Abrir la carpeta
+Try Again	Reintentar
+Building {} For Your Switch	Creando {} para tu Switch
+Building {} For Your Phone	Creando {} para tu móvil
+Leave the SD card in. You can keep using FullDex: the game's options show how it is going.	Deja la tarjeta SD puesta. Puedes seguir usando FullDex: las opciones del juego muestran cómo va.
+You can keep using FullDex: the game's options show how it is going.	Puedes seguir usando FullDex: las opciones del juego muestran cómo va.
+Getting the Switch tools (once)	Descargando las herramientas de Switch (una vez)
+Getting the tools (once)	Descargando las herramientas (una vez)
+Building the game from your dump	Creando el juego a partir de tu volcado
+Making the shaders	Creando los shaders
+Saving it in a folder	Guardándolo en una carpeta
+Copying it to the SD card ({})	Copiándolo a la tarjeta SD ({})
+About a minute left	Falta un minuto aproximadamente
+About {#} minutes left	Faltan unos {} minutos
+{} Is On Your SD Card	{} está en tu tarjeta SD
+{} Is Ready For Your Switch	{} está listo para tu Switch
+{} For Your Phone Is Ready	{} para tu móvil está listo
+Now, on your Switch: put the SD card back in, open FullDex and pick {} in the 3DS Beta tab.	Ahora, en tu Switch: vuelve a poner la tarjeta SD, abre FullDex y elige {} en la pestaña 3DS Beta.
+Also added {#} shaders your Switch found while you played, so those spots no longer stutter.	También se añadieron {} shaders que tu Switch encontró mientras jugabas, así que esos sitios ya no dan tirones.
+Next time you put the card in this PC, Put On My Switch picks up any new shaders.	La próxima vez que pongas la tarjeta en este PC, Poner en mi Switch recoge los shaders nuevos.
+Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	Copia la carpeta {} en /switch/ de la tarjeta SD de tu Switch (contiene el juego y tu volcado).
+Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Después abre FullDex en tu Switch y elige {} en la pestaña 3DS Beta.
+Copy {}.so to your phone (USB cable, Google Drive, anything).	Copia {}.so a tu móvil (cable USB, Google Drive, lo que sea).
+Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	Después, en FullDex en tu móvil, abre las Opciones del juego de {} y elige Usar código del juego del PC.
+Couldn't Finish	No se pudo terminar
+Couldn't download the tools. Check the internet connection and try again.	No se pudieron descargar las herramientas. Comprueba la conexión a internet y vuelve a intentarlo.
+Couldn't unpack the tools.	No se pudieron descomprimir las herramientas.
+The tools download was not complete. Try again.	La descarga de las herramientas no está completa. Vuelve a intentarlo.
+Couldn't put the tools in place.	No se pudieron colocar las herramientas.
+Not enough space: it needs {} GB free and there is {} GB.	No hay espacio suficiente: necesita {} GB libres y hay {} GB.
+Couldn't copy it. Is the SD card still in, and not locked?	No se pudo copiar. ¿Sigue puesta la tarjeta SD y no está bloqueada?
+The tools are missing. Try again to download them.	Faltan las herramientas. Vuelve a intentarlo para descargarlas.
+Building it didn't work. Try again; if it fails again, please report it with this PC's log.	No se pudo crear. Vuelve a intentarlo; si vuelve a fallar, avísanos con el registro de este PC.
+Stopped. Nothing was finished.	Detenido. No se terminó nada.
+Nothing else on your SD card was changed.	No se cambió nada más en tu tarjeta SD.
+{} IS READY FOR YOUR SWITCH	{} ESTÁ LISTO PARA TU SWITCH
+{} IS READY FOR YOUR PHONE	{} ESTÁ LISTO PARA TU MÓVIL
+COULDN'T FINISH {}: CHOOSE IT AGAIN IN THE GAME'S OPTIONS	NO SE PUDO TERMINAR {}: VUELVE A ELEGIRLO EN LAS OPCIONES DEL JUEGO
+Set Up {} On A Windows PC	Prepara {} en un PC con Windows
+The Switch can't build 3DS games itself. FullDex on a Windows PC does it in 5 to 10 minutes, from your own dump.	La Switch no puede crear juegos de 3DS por sí sola. FullDex en un PC con Windows lo hace en 5 a 10 minutos, a partir de tu propio volcado.
+1. Put this SD card in your PC.	1. Pon esta tarjeta SD en tu PC.
+2. In FullDex on the PC, open {}'s Game Options and choose Put On My Switch.	2. En FullDex en el PC, abre las Opciones del juego de {} y elige Poner en mi Switch.
+3. Put the card back here: {} is ready to play.	3. Vuelve a poner la tarjeta aquí: {} está listo para jugar.
+OK	Aceptar
+Needs A One-Time Setup	Necesita una preparación única
+# 3DS on phones: getting a game ready
+Get {} Ready	Prepara {}
+A one-time step so it runs at full speed.	Un paso único para que vaya a toda velocidad.
+A Windows PC does it in 5 to 10 minutes; this phone in about 25 (keep it plugged in, it gets warm).	Un PC con Windows lo hace en 5 a 10 minutos; este móvil en unos 25 (déjalo enchufado, se calienta).
+Until then it plays through an emulator: slower, and busy scenes can stutter.	Hasta entonces se juega con un emulador: más lento, y las escenas cargadas pueden dar tirones.
+With A Windows PC (Recommended)	Con un PC con Windows (recomendado)
+On This Phone (About 25 Minutes)	En este móvil (unos 25 minutos)
+Play Now With The Emulator	Jugar ya con el emulador
+Get {} Ready On A Windows PC	Prepara {} en un PC con Windows
+1. In FullDex on your PC, open {}'s Game Options and choose Put On My Phone.	1. En FullDex en tu PC, abre las Opciones del juego de {} y elige Poner en mi móvil.
+2. Copy the file it makes into your ROMs folder here.	2. Copia el archivo que crea en tu carpeta de ROMs de aquí.
+3. FullDex finds it by itself and {} runs at full speed.	3. FullDex lo encuentra solo y {} va a toda velocidad.
+Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	Copia {}.so a tu móvil, en la misma carpeta que tus ROMs (cable USB, Google Drive, lo que sea).
+FullDex on your phone finds it by itself and the game runs at full speed.	FullDex en tu móvil lo encuentra solo y el juego va a toda velocidad.
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	AÑADIENDO {} A FULLDEX (UNA VEZ, UNOS 2 GB): DESPUÉS SE CREA
+{}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: NO ES UN JUEGO DE 3DS COMPATIBLE CON FULLDEX (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)
+THAT FILE IS NOT A 3DS GAME FULLDEX PLAYS	ESE ARCHIVO NO ES UN JUEGO DE 3DS COMPATIBLE CON FULLDEX
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): THEN IT BUILDS	AÑADIENDO {} A FULLDEX (UNA VEZ, UNOS 4 GB): DESPUÉS SE CREA
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	AÑADIENDO {} A FULLDEX (UNA VEZ, UNOS 2 GB): EMPIEZA CUANDO ESTÉ LISTO
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AÑADIENDO {} A FULLDEX (UNA VEZ, UNOS 4 GB): EMPIEZA CUANDO ESTÉ LISTO
+Add ROM	Añadir ROM
+ADD ROM	AÑADIR ROM
+{}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: AÑADE TU VOLCADO .3DS A TU CARPETA DE ROMS
+ROMS FOLDER	CARPETA DE ROMS
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	DÓNDE BUSCA FULLDEX TUS ROMS, TAMBIÉN EN LAS CARPETAS QUE HAY DENTRO.
+CHOOSE TO PICK ANOTHER FOLDER.	ELIGE PARA USAR OTRA CARPETA.
+THE ROMS PAGE HAS THIS TOO.	LA PÁGINA ROMS TAMBIÉN LO PERMITE.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	UN ARCHIVO ESTÁ BLOQUEADO POR {}
+CANNOT CHECK {}	NO SE PUEDE COMPROBAR {}
+CANNOT COPY INTO LINKED PATH {}	NO SE PUEDE COPIAR EN LA RUTA ENLAZADA {}
+CANNOT COPY LINKED PATH {}	NO SE PUEDE COPIAR LA RUTA ENLAZADA {}
+CANNOT COPY LINKED OR UNREADABLE PATH {}	NO SE PUEDE COPIAR LA RUTA ENLAZADA O ILEGIBLE {}
+CANNOT MAKE {}	NO SE PUEDE CREAR {}
+CANNOT READ {}	NO SE PUEDE LEER {}
+CANNOT READ THE CURRENT SAVES FOLDER	NO SE PUEDE LEER LA CARPETA DE PARTIDAS ACTUAL
+CANNOT READ THE CURRENT FOLDER	NO SE PUEDE LEER LA CARPETA ACTUAL
+CANNOT RESOLVE THAT FOLDER	NO SE PUEDE ENCONTRAR ESA CARPETA
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	ELIGE UNA CARPETA FUERA DE LA CARPETA ACTUAL
+COULD NOT COPY {}	NO SE PUDO COPIAR {}
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NO SE MOVIÓ: NO SE PUEDEN LEER TODOS LOS ARCHIVOS ACTUALES
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NO SE MOVIÓ: ORIGEN Y DESTINO SON EL MISMO ARCHIVO: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	NO HAY ACCESO DIRECTO EN EL ESCRITORIO PARA ESTE JUEGO
+COULD NOT REMOVE THE APP SHORTCUT	NO SE PUDO QUITAR EL ACCESO DIRECTO DE LA APP
+COULD NOT REMOVE THE APPS MENU SHORTCUT	NO SE PUDO QUITAR EL ACCESO DIRECTO DEL MENÚ DE APLICACIONES
+COULD NOT REMOVE THE DESKTOP SHORTCUT	NO SE PUDO QUITAR EL ACCESO DIRECTO DEL ESCRITORIO
+COULD NOT REMOVE THE SHORTCUT	NO SE PUDO QUITAR EL ACCESO DIRECTO
+REMOVED FROM YOUR APPS MENU	QUITADO DE TU MENÚ DE APLICACIONES
+REMOVED FROM YOUR APPS MENU AND DESKTOP	QUITADO DE TU MENÚ DE APLICACIONES Y DEL ESCRITORIO
+COULDN'T CHECK ITS PREPARATION RESULT	NO SE PUDO COMPROBAR EL RESULTADO DE LA PREPARACIÓN
+COULDN'T READ ITS PREPARATION OUTPUT	NO SE PUDO LEER LA SALIDA DE LA PREPARACIÓN
+CANNOT READ THE SAVE IN THE SYNC FOLDER	NO SE PUEDE LEER LA PARTIDA DE LA CARPETA DE SINCRONIZACIÓN
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	LAS PARTIDAS EN LA NUBE SIGUEN OCUPADAS: ESTE JUEGO NO SE SINCRONIZARÁ EN ESTA SESIÓN
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Te damos la bienvenida a FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Unas preguntas rápidas para configurar FullDex en este dispositivo. Puedes cambiar cualquier respuesta después en Ajustes.
+Start	Empezar
+Skip For Now	Omitir por ahora
+Your Screens	Tus pantallas
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	¿Este dispositivo tiene una segunda pantalla, como el AYN Thor o el Ayaneo Flip DS?
+One Screen	Una pantalla
+Two Screens	Dos pantallas
+The DS Screens	Las pantallas de DS
+How should a DS game's two screens be shown?	¿Cómo se deben mostrar las dos pantallas de un juego de DS?
+One Widescreen Picture (Recommended)	Una imagen panorámica (recomendado)
+Side By Side	Una al lado de la otra
+One Above The Other	Una encima de la otra
+Your Screen	Tu pantalla
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	Los juegos de DS pueden llenar tu pantalla o mantener la forma de la DS, con bandas a los lados.
+Fill My Screen (Recommended)	Llenar mi pantalla (recomendado)
+Keep The DS Shape (4:3)	Mantener la forma de la DS (4:3)
+How You Play	Cómo juegas
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	¿Con qué vas a jugar sobre todo? Con un mando, el stick derecho puede mover un cursor en la pantalla táctil.
+Touch Screen	Pantalla táctil
+Controller	Mando
+Keyboard And Mouse	Teclado y ratón
+Add Your Games	Añade tus juegos
+Done	Hecho
+Add ROMs	Añadir ROMs
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Pon tus ROMs (archivos .nds, .gba y .3ds) en una carpeta de este dispositivo y luego elige esa carpeta. Aparecerán aquí solas.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Pon tus ROMs en la app Archivos: En mi iPhone (o iPad) > Pokemon DS Widescreen > roms. Aparecerán aquí solas.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Pon tus ROMs en la carpeta roms junto a FullDex en tu tarjeta SD. Aparecerán aquí solas.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Pon tus ROMs (archivos .nds, .gba y .3ds) en tu carpeta de ROMs o elige otra. Aparecerán aquí solas.
+SET UP AGAIN	CONFIGURAR DE NUEVO
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	LAS PREGUNTAS DEL PRIMER INICIO OTRA VEZ: TUS PANTALLAS, LA FORMA DE LA IMAGEN, CÓMO JUEGAS Y DÓNDE VAN TUS ROMS.
 )FDXLANG";
 static const char* const kLauncherLang_fr = u8R"FDXLANG(# Fulldex launcher: Français. One line each: the English, a tab, the Français. {} stands for a name or number.
 Game Options	Options du jeu
@@ -1634,6 +1936,15 @@ Fulldex checks once each time it starts.	Fulldex vérifie une fois à chaque dé
 Support	Soutien
 Credits	Crédits
 Report A Bug	Signaler un bug
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	Quelque chose ne va pas ? Copiez les détails, puis collez-les dans Discord ou dans un problème GitHub. Indiquez le jeu, l'appareil et ce qui s'est passé juste avant.
+A screenshot helps too. Nothing is sent until you paste it.	Une capture d'écran aide aussi. Rien n'est envoyé tant que vous ne le collez pas.
+Version, device, settings and the last 200 lines of game.log	Version, appareil, réglages et les 200 dernières lignes de game.log
+Open the GitHub issues page	Ouvrir la page des problèmes GitHub
+DIAGNOSTICS COPIED	DIAGNOSTIC COPIÉ
+SAVED TO diagnostics.txt	ENREGISTRÉ DANS diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	IMPOSSIBLE D'ENREGISTRER LE DIAGNOSTIC
+Paste it into your report.	Collez-le dans votre rapport.
+Attach diagnostics.txt to your report.	Joignez diagnostics.txt à votre rapport.
 Licences	Licences
 Website	Site web
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex ne contient aucun jeu. Jouez avec des ROM de jeux que vous possédez.
@@ -1653,8 +1964,7 @@ How the HOME Menu icons are made	Comment sont faites les icônes du menu HOME
 Cheats menu ideas (PR #16)	Idées pour le menu des codes (PR #16)
 Everyone who reported bugs and helped test	Tous ceux qui ont signalé des bugs et aidé à tester
 Thank you	Merci
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	Un problème ? Ouvrez un ticket sur la page GitHub : dites quel jeu, quel appareil et ce qui s'est passé juste avant.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Une capture d'écran aide, ainsi que le game.log du dossier d'où Fulldex est lancé.
+Copy Diagnostics	Copier le diagnostic
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Non affilié ni approuvé par Nintendo, Game Freak, The Pokémon Company ni le projet melonDS. Pokémon est une marque déposée de ses propriétaires. Les textes complets des licences sont sur la page GitHub.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Les téléchargements, les derniers changements et les instructions complètes sont sur la page GitHub.
 Tips are welcome but never expected: see Support, at the top of this page.	Les pourboires sont appréciés mais jamais attendus : voir Soutien, en haut de cette page.
@@ -1885,7 +2195,7 @@ Save to it from the game's menu	Sauvegardez-y depuis le menu du jeu
 Choose a slot to play from it, or delete it. Save to the slots from the game's menu.	Choisissez un emplacement pour y jouer ou le supprimer. On sauvegarde depuis le menu du jeu.
 Fulldex backs up this save every time the game starts and before anything here changes it. Your ROM is never changed.	Fulldex sauvegarde ce fichier à chaque lancement et avant toute modification ici. Votre ROM n'est jamais modifiée.
 The GBA games keep one save state each, made and loaded from the game's menu. Save state slots are for the DS games.	Les jeux GBA ont un état sauvegardé chacun, depuis le menu du jeu. Les emplacements sont pour les jeux DS.
-Omega Ruby and Alpha Sapphire have no save states: they save from the game's own menu. Save state slots are for the DS games.	Rubis Oméga et Saphir Alpha n'ont pas d'états sauvegardés : on sauvegarde depuis le menu du jeu. Les emplacements sont pour les jeux DS.
+3DS games have no save states: they save from the game's own menu. Save state slots are for the DS games.	Les jeux 3DS n'ont pas de sauvegardes d'état : on sauvegarde depuis le menu du jeu. Les emplacements sont pour les jeux DS.
 Keep This One	Garder celle-ci
 Choose A File...	Choisir un fichier...
 Restore Backup	Restaurer
@@ -1935,6 +2245,149 @@ SCANLINES	LIGNES DE BALAYAGE
 THE WIDESCREEN PATCH DOESN'T FIT	LE PATCH ÉCRAN LARGE NE CONVIENT PAS
 TOGGLE	BASCULE
 Use This Folder	Utiliser ce dossier
+# 3DS: Put On My Switch, Put On My Phone
+Put On My Switch	Mettre sur ma Switch
+Put On My Phone	Mettre sur mon téléphone
+Pick Where It Goes	Choisis où ça va
+Build	Créer
+Copy To Your Phone	Copier sur le téléphone
+Put {} On Your Switch	Mettre {} sur ta Switch
+Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	Retire la carte SD de ta Switch et mets-la dans ce PC : FullDex la trouve et fait le reste. Ça utilise ton propre dump et prend 5 à 10 minutes.
+The first time, FullDex also downloads the Switch tools (about 90 MB).	La première fois, FullDex télécharge aussi les outils Switch (environ 90 Mo).
+No SD card found yet: put it in and it shows up here.	Aucune carte SD trouvée pour l'instant : mets-la et elle apparaîtra ici.
+SD Card ({})	Carte SD ({})
+Save To A Folder Instead	Enregistrer dans un dossier
+Keep Using FullDex	Continuer à utiliser FullDex
+Open The Folder	Ouvrir le dossier
+Try Again	Réessayer
+Building {} For Your Switch	Création de {} pour ta Switch
+Building {} For Your Phone	Création de {} pour ton téléphone
+Leave the SD card in. You can keep using FullDex: the game's options show how it is going.	Laisse la carte SD dedans. Tu peux continuer à utiliser FullDex : les options du jeu montrent où ça en est.
+You can keep using FullDex: the game's options show how it is going.	Tu peux continuer à utiliser FullDex : les options du jeu montrent où ça en est.
+Getting the Switch tools (once)	Téléchargement des outils Switch (une fois)
+Getting the tools (once)	Téléchargement des outils (une fois)
+Building the game from your dump	Création du jeu à partir de ton dump
+Making the shaders	Création des shaders
+Saving it in a folder	Enregistrement dans un dossier
+Copying it to the SD card ({})	Copie sur la carte SD ({})
+About a minute left	Encore une minute environ
+About {#} minutes left	Encore environ {} minutes
+{} Is On Your SD Card	{} est sur ta carte SD
+{} Is Ready For Your Switch	{} est prêt pour ta Switch
+{} For Your Phone Is Ready	{} pour ton téléphone est prêt
+Now, on your Switch: put the SD card back in, open FullDex and pick {} in the 3DS Beta tab.	Maintenant, sur ta Switch : remets la carte SD, ouvre FullDex et choisis {} dans l'onglet 3DS Beta.
+Also added {#} shaders your Switch found while you played, so those spots no longer stutter.	{} shaders que ta Switch a trouvés pendant que tu jouais ont aussi été ajoutés : ces endroits ne saccadent plus.
+Next time you put the card in this PC, Put On My Switch picks up any new shaders.	La prochaine fois que tu mets la carte dans ce PC, Mettre sur ma Switch récupère les nouveaux shaders.
+Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	Copie le dossier {} dans /switch/ sur la carte SD de ta Switch (il contient le jeu et ton dump).
+Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Ensuite, ouvre FullDex sur ta Switch et choisis {} dans l'onglet 3DS Beta.
+Copy {}.so to your phone (USB cable, Google Drive, anything).	Copie {}.so sur ton téléphone (câble USB, Google Drive, peu importe).
+Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	Ensuite, dans FullDex sur ton téléphone, ouvre les Options du jeu de {} et choisis Utiliser le code du jeu du PC.
+Couldn't Finish	Impossible de terminer
+Couldn't download the tools. Check the internet connection and try again.	Impossible de télécharger les outils. Vérifie la connexion internet et réessaie.
+Couldn't unpack the tools.	Impossible de décompresser les outils.
+The tools download was not complete. Try again.	Le téléchargement des outils n'est pas complet. Réessaie.
+Couldn't put the tools in place.	Impossible d'installer les outils.
+Not enough space: it needs {} GB free and there is {} GB.	Pas assez de place : il faut {} Go libres et il y a {} Go.
+Couldn't copy it. Is the SD card still in, and not locked?	Impossible de copier. La carte SD est-elle toujours là et non verrouillée ?
+The tools are missing. Try again to download them.	Les outils manquent. Réessaie pour les télécharger.
+Building it didn't work. Try again; if it fails again, please report it with this PC's log.	La création n'a pas marché. Réessaie ; si ça échoue encore, signale-le avec le journal de ce PC.
+Stopped. Nothing was finished.	Arrêté. Rien n'a été terminé.
+Nothing else on your SD card was changed.	Rien d'autre n'a été changé sur ta carte SD.
+{} IS READY FOR YOUR SWITCH	{} EST PRÊT POUR TA SWITCH
+{} IS READY FOR YOUR PHONE	{} EST PRÊT POUR TON TÉLÉPHONE
+COULDN'T FINISH {}: CHOOSE IT AGAIN IN THE GAME'S OPTIONS	IMPOSSIBLE DE TERMINER {} : CHOISIS-LE À NOUVEAU DANS LES OPTIONS DU JEU
+Set Up {} On A Windows PC	Prépare {} sur un PC Windows
+The Switch can't build 3DS games itself. FullDex on a Windows PC does it in 5 to 10 minutes, from your own dump.	La Switch ne peut pas créer les jeux 3DS elle-même. FullDex sur un PC Windows le fait en 5 à 10 minutes, à partir de ton propre dump.
+1. Put this SD card in your PC.	1. Mets cette carte SD dans ton PC.
+2. In FullDex on the PC, open {}'s Game Options and choose Put On My Switch.	2. Dans FullDex sur le PC, ouvre les Options du jeu de {} et choisis Mettre sur ma Switch.
+3. Put the card back here: {} is ready to play.	3. Remets la carte ici : {} est prêt à jouer.
+OK	OK
+Needs A One-Time Setup	Demande une préparation unique
+# 3DS on phones: getting a game ready
+Get {} Ready	Prépare {}
+A one-time step so it runs at full speed.	Une étape unique pour qu'il tourne à pleine vitesse.
+A Windows PC does it in 5 to 10 minutes; this phone in about 25 (keep it plugged in, it gets warm).	Un PC Windows le fait en 5 à 10 minutes ; ce téléphone en environ 25 (laisse-le branché, il chauffe).
+Until then it plays through an emulator: slower, and busy scenes can stutter.	D'ici là, il tourne avec un émulateur : plus lent, et les scènes chargées peuvent saccader.
+With A Windows PC (Recommended)	Avec un PC Windows (recommandé)
+On This Phone (About 25 Minutes)	Sur ce téléphone (environ 25 minutes)
+Play Now With The Emulator	Jouer maintenant avec l'émulateur
+Get {} Ready On A Windows PC	Prépare {} sur un PC Windows
+1. In FullDex on your PC, open {}'s Game Options and choose Put On My Phone.	1. Dans FullDex sur ton PC, ouvre les Options du jeu de {} et choisis Mettre sur mon téléphone.
+2. Copy the file it makes into your ROMs folder here.	2. Copie le fichier créé dans ton dossier de ROMs ici.
+3. FullDex finds it by itself and {} runs at full speed.	3. FullDex le trouve tout seul et {} tourne à pleine vitesse.
+Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	Copie {}.so sur ton téléphone, dans le même dossier que tes ROMs (câble USB, Google Drive, peu importe).
+FullDex on your phone finds it by itself and the game runs at full speed.	FullDex sur ton téléphone le trouve tout seul et le jeu tourne à pleine vitesse.
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	AJOUT DE {} À FULLDEX (UNE FOIS, ENVIRON 2 GO) : ENSUITE IL EST CRÉÉ
+{}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: CE N'EST PAS UN JEU 3DS PRIS EN CHARGE PAR FULLDEX (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)
+THAT FILE IS NOT A 3DS GAME FULLDEX PLAYS	CE FICHIER N'EST PAS UN JEU 3DS PRIS EN CHARGE PAR FULLDEX
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): THEN IT BUILDS	AJOUT DE {} À FULLDEX (UNE FOIS, ENVIRON 4 GO) : ENSUITE IL EST CRÉÉ
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	AJOUT DE {} À FULLDEX (UNE FOIS, ENVIRON 2 GO) : IL DÉMARRE QUAND IL EST PRÊT
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AJOUT DE {} À FULLDEX (UNE FOIS, ENVIRON 4 GO) : IL DÉMARRE QUAND IL EST PRÊT
+Add ROM	Ajouter la ROM
+ADD ROM	AJOUTER LA ROM
+{}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{} : AJOUTE TON DUMP .3DS À TON DOSSIER DE ROM
+ROMS FOLDER	DOSSIER DES ROMS
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	OÙ FULLDEX CHERCHE TES ROMS, Y COMPRIS DANS LES DOSSIERS QU'IL CONTIENT.
+CHOOSE TO PICK ANOTHER FOLDER.	CHOISIS POUR PRENDRE UN AUTRE DOSSIER.
+THE ROMS PAGE HAS THIS TOO.	LA PAGE ROMS LE PERMET AUSSI.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	UN FICHIER EST BLOQUÉ PAR {}
+CANNOT CHECK {}	IMPOSSIBLE DE VÉRIFIER {}
+CANNOT COPY INTO LINKED PATH {}	IMPOSSIBLE DE COPIER DANS LE CHEMIN LIÉ {}
+CANNOT COPY LINKED PATH {}	IMPOSSIBLE DE COPIER LE CHEMIN LIÉ {}
+CANNOT COPY LINKED OR UNREADABLE PATH {}	IMPOSSIBLE DE COPIER LE CHEMIN LIÉ OU ILLISIBLE {}
+CANNOT MAKE {}	IMPOSSIBLE DE CRÉER {}
+CANNOT READ {}	IMPOSSIBLE DE LIRE {}
+CANNOT READ THE CURRENT SAVES FOLDER	IMPOSSIBLE DE LIRE LE DOSSIER DE SAUVEGARDES ACTUEL
+CANNOT READ THE CURRENT FOLDER	IMPOSSIBLE DE LIRE LE DOSSIER ACTUEL
+CANNOT RESOLVE THAT FOLDER	IMPOSSIBLE DE TROUVER CE DOSSIER
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	CHOISISSEZ UN DOSSIER HORS DU DOSSIER ACTUEL
+COULD NOT COPY {}	IMPOSSIBLE DE COPIER {}
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NON DÉPLACÉ : IMPOSSIBLE DE LIRE TOUS LES FICHIERS ACTUELS
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NON DÉPLACÉ : LA SOURCE ET LA DESTINATION SONT LE MÊME FICHIER : {}
+NO DESKTOP SHORTCUT FOR THIS GAME	AUCUN RACCOURCI SUR LE BUREAU POUR CE JEU
+COULD NOT REMOVE THE APP SHORTCUT	IMPOSSIBLE DE SUPPRIMER LE RACCOURCI DE L'APP
+COULD NOT REMOVE THE APPS MENU SHORTCUT	IMPOSSIBLE DE SUPPRIMER LE RACCOURCI DU MENU DES APPLICATIONS
+COULD NOT REMOVE THE DESKTOP SHORTCUT	IMPOSSIBLE DE SUPPRIMER LE RACCOURCI DU BUREAU
+COULD NOT REMOVE THE SHORTCUT	IMPOSSIBLE DE SUPPRIMER LE RACCOURCI
+REMOVED FROM YOUR APPS MENU	SUPPRIMÉ DE VOTRE MENU DES APPLICATIONS
+REMOVED FROM YOUR APPS MENU AND DESKTOP	SUPPRIMÉ DE VOTRE MENU DES APPLICATIONS ET DU BUREAU
+COULDN'T CHECK ITS PREPARATION RESULT	IMPOSSIBLE DE VÉRIFIER LE RÉSULTAT DE LA PRÉPARATION
+COULDN'T READ ITS PREPARATION OUTPUT	IMPOSSIBLE DE LIRE LA SORTIE DE LA PRÉPARATION
+CANNOT READ THE SAVE IN THE SYNC FOLDER	IMPOSSIBLE DE LIRE LA SAUVEGARDE DANS LE DOSSIER DE SYNCHRONISATION
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	LES SAUVEGARDES CLOUD SONT ENCORE OCCUPÉES : CE JEU NE SERA PAS SYNCHRONISÉ PENDANT CETTE SESSION
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Bienvenue dans FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Quelques questions rapides pour configurer FullDex sur cet appareil. Chaque réponse peut être changée plus tard dans les Paramètres.
+Start	Commencer
+Skip For Now	Passer pour l'instant
+Your Screens	Vos écrans
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	Cet appareil a-t-il un second écran, comme l'AYN Thor ou l'Ayaneo Flip DS ?
+One Screen	Un écran
+Two Screens	Deux écrans
+The DS Screens	Les écrans de la DS
+How should a DS game's two screens be shown?	Comment afficher les deux écrans d'un jeu DS ?
+One Widescreen Picture (Recommended)	Une seule image large (recommandé)
+Side By Side	Côte à côte
+One Above The Other	L'un au-dessus de l'autre
+Your Screen	Votre écran
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	Les jeux DS peuvent remplir votre écran, ou garder la forme de la DS avec des bandes sur les côtés.
+Fill My Screen (Recommended)	Remplir mon écran (recommandé)
+Keep The DS Shape (4:3)	Garder la forme de la DS (4:3)
+How You Play	Comment vous jouez
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	Avec quoi allez-vous surtout jouer ? Avec une manette, le stick droit peut déplacer un curseur sur l'écran tactile.
+Touch Screen	Écran tactile
+Controller	Manette
+Keyboard And Mouse	Clavier et souris
+Add Your Games	Ajoutez vos jeux
+Done	Terminé
+Add ROMs	Ajouter des ROMs
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Mettez vos ROMs (fichiers .nds, .gba et .3ds) dans un dossier de cet appareil, puis choisissez ce dossier. Elles apparaissent ici toutes seules.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Mettez vos ROMs dans l'app Fichiers : Sur mon iPhone (ou iPad) > Pokemon DS Widescreen > roms. Elles apparaissent ici toutes seules.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Mettez vos ROMs dans le dossier roms à côté de FullDex sur votre carte SD. Elles apparaissent ici toutes seules.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Mettez vos ROMs (fichiers .nds, .gba et .3ds) dans votre dossier de ROMs, ou choisissez-en un autre. Elles apparaissent ici toutes seules.
+SET UP AGAIN	RECONFIGURER
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	LES QUESTIONS DU PREMIER LANCEMENT À NOUVEAU : VOS ÉCRANS, LA FORME DE L'IMAGE, COMMENT VOUS JOUEZ ET OÙ VONT VOS ROMS.
 )FDXLANG";
 static const char* const kLauncherLang_it = u8R"FDXLANG(# Fulldex launcher: Italiano. One line each: the English, a tab, the Italiano. {} stands for a name or number.
 Game Options	Opzioni di gioco
@@ -2279,6 +2732,15 @@ Fulldex checks once each time it starts.	Fulldex controlla una volta a ogni avvi
 Support	Sostegno
 Credits	Crediti
 Report A Bug	Segnala un errore
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	Qualcosa non va? Copia i dettagli e incollali in Discord o in una segnalazione su GitHub. Indica quale gioco, quale dispositivo e cosa è successo subito prima.
+A screenshot helps too. Nothing is sent until you paste it.	Anche uno screenshot aiuta. Nulla viene inviato finché non lo incolli.
+Version, device, settings and the last 200 lines of game.log	Versione, dispositivo, impostazioni e le ultime 200 righe di game.log
+Open the GitHub issues page	Apri la pagina delle segnalazioni di GitHub
+DIAGNOSTICS COPIED	DIAGNOSTICA COPIATA
+SAVED TO diagnostics.txt	SALVATO IN diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	IMPOSSIBILE SALVARE LA DIAGNOSTICA
+Paste it into your report.	Incollalo nella tua segnalazione.
+Attach diagnostics.txt to your report.	Allega diagnostics.txt alla tua segnalazione.
 Licences	Licenze
 Website	Sito web
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex non include alcun gioco. Gioca con ROM di giochi che possiedi.
@@ -2298,8 +2760,7 @@ How the HOME Menu icons are made	Come si fanno le icone del menu HOME
 Cheats menu ideas (PR #16)	Idee per il menu dei trucchi (PR #16)
 Everyone who reported bugs and helped test	Tutti quelli che hanno segnalato bug e aiutato a testare
 Thank you	Grazie
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	Qualcosa non va? Apri una segnalazione nella pagina GitHub: dì quale gioco, quale dispositivo e cosa è successo subito prima.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	Uno screenshot aiuta, come il game.log nella cartella da cui esegui Fulldex.
+Copy Diagnostics	Copia diagnostica
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	Non affiliato né approvato da Nintendo, Game Freak, The Pokémon Company o dal progetto melonDS. Pokémon è un marchio registrato dei rispettivi proprietari. I testi completi delle licenze sono nella pagina GitHub.
 Downloads, the latest changes and the full instructions are on the GitHub page.	Download, ultime modifiche e istruzioni complete sono nella pagina GitHub.
 Tips are welcome but never expected: see Support, at the top of this page.	Le mance sono gradite ma mai pretese: vedi Sostegno, in alto in questa pagina.
@@ -2530,7 +2991,7 @@ Save to it from the game's menu	Salva qui dal menu del gioco
 Choose a slot to play from it, or delete it. Save to the slots from the game's menu.	Scegli uno slot per giocare da lì o eliminarlo. Si salva dal menu del gioco.
 Fulldex backs up this save every time the game starts and before anything here changes it. Your ROM is never changed.	Fulldex fa un backup di questo salvataggio a ogni avvio e prima di qualsiasi modifica qui. La tua ROM non viene mai modificata.
 The GBA games keep one save state each, made and loaded from the game's menu. Save state slots are for the DS games.	I giochi GBA hanno uno stato salvato ciascuno, dal menu del gioco. Gli slot sono per i giochi DS.
-Omega Ruby and Alpha Sapphire have no save states: they save from the game's own menu. Save state slots are for the DS games.	Rubino Omega e Zaffiro Alpha non hanno stati salvati: si salva dal menu del gioco. Gli slot sono per i giochi DS.
+3DS games have no save states: they save from the game's own menu. Save state slots are for the DS games.	I giochi 3DS non hanno stati di salvataggio: si salva dal menu del gioco. Gli slot sono per i giochi DS.
 Keep This One	Tieni questo
 Choose A File...	Scegli un file...
 Restore Backup	Ripristina backup
@@ -2580,6 +3041,149 @@ SCANLINES	LINEE DI SCANSIONE
 THE WIDESCREEN PATCH DOESN'T FIT	LA PATCH WIDESCREEN NON È COMPATIBILE
 TOGGLE	ALTERNA
 Use This Folder	Usa questa cartella
+# 3DS: Put On My Switch, Put On My Phone
+Put On My Switch	Metti sulla mia Switch
+Put On My Phone	Metti sul mio telefono
+Pick Where It Goes	Scegli dove va
+Build	Crea
+Copy To Your Phone	Copia sul telefono
+Put {} On Your Switch	Metti {} sulla tua Switch
+Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	Togli la scheda SD dalla tua Switch e inseriscila in questo PC: FullDex la trova e fa il resto. Usa il tuo dump e ci vogliono da 5 a 10 minuti.
+The first time, FullDex also downloads the Switch tools (about 90 MB).	La prima volta FullDex scarica anche gli strumenti per Switch (circa 90 MB).
+No SD card found yet: put it in and it shows up here.	Nessuna scheda SD trovata: inseriscila e comparirà qui.
+SD Card ({})	Scheda SD ({})
+Save To A Folder Instead	Salva in una cartella
+Keep Using FullDex	Continua a usare FullDex
+Open The Folder	Apri la cartella
+Try Again	Riprova
+Building {} For Your Switch	Creazione di {} per la tua Switch
+Building {} For Your Phone	Creazione di {} per il tuo telefono
+Leave the SD card in. You can keep using FullDex: the game's options show how it is going.	Lascia inserita la scheda SD. Puoi continuare a usare FullDex: le opzioni del gioco mostrano come procede.
+You can keep using FullDex: the game's options show how it is going.	Puoi continuare a usare FullDex: le opzioni del gioco mostrano come procede.
+Getting the Switch tools (once)	Download degli strumenti per Switch (una volta)
+Getting the tools (once)	Download degli strumenti (una volta)
+Building the game from your dump	Creazione del gioco dal tuo dump
+Making the shaders	Creazione degli shader
+Saving it in a folder	Salvataggio in una cartella
+Copying it to the SD card ({})	Copia sulla scheda SD ({})
+About a minute left	Manca circa un minuto
+About {#} minutes left	Mancano circa {} minuti
+{} Is On Your SD Card	{} è sulla tua scheda SD
+{} Is Ready For Your Switch	{} è pronto per la tua Switch
+{} For Your Phone Is Ready	{} per il tuo telefono è pronto
+Now, on your Switch: put the SD card back in, open FullDex and pick {} in the 3DS Beta tab.	Ora, sulla tua Switch: rimetti la scheda SD, apri FullDex e scegli {} nella scheda 3DS Beta.
+Also added {#} shaders your Switch found while you played, so those spots no longer stutter.	Aggiunti anche {} shader che la tua Switch ha trovato mentre giocavi, così quei punti non scattano più.
+Next time you put the card in this PC, Put On My Switch picks up any new shaders.	La prossima volta che inserisci la scheda in questo PC, Metti sulla mia Switch raccoglie gli shader nuovi.
+Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	Copia la cartella {} in /switch/ sulla scheda SD della tua Switch (contiene il gioco e il tuo dump).
+Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Poi apri FullDex sulla tua Switch e scegli {} nella scheda 3DS Beta.
+Copy {}.so to your phone (USB cable, Google Drive, anything).	Copia {}.so sul tuo telefono (cavo USB, Google Drive, come vuoi).
+Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	Poi in FullDex sul telefono apri le Opzioni gioco di {} e scegli Usa codice di gioco dal PC.
+Couldn't Finish	Impossibile finire
+Couldn't download the tools. Check the internet connection and try again.	Impossibile scaricare gli strumenti. Controlla la connessione a internet e riprova.
+Couldn't unpack the tools.	Impossibile estrarre gli strumenti.
+The tools download was not complete. Try again.	Il download degli strumenti non è completo. Riprova.
+Couldn't put the tools in place.	Impossibile sistemare gli strumenti.
+Not enough space: it needs {} GB free and there is {} GB.	Spazio insufficiente: servono {} GB liberi e ce ne sono {} GB.
+Couldn't copy it. Is the SD card still in, and not locked?	Impossibile copiare. La scheda SD è ancora inserita e non bloccata?
+The tools are missing. Try again to download them.	Mancano gli strumenti. Riprova per scaricarli.
+Building it didn't work. Try again; if it fails again, please report it with this PC's log.	La creazione non è riuscita. Riprova; se fallisce ancora, segnalalo con il log di questo PC.
+Stopped. Nothing was finished.	Fermato. Niente è stato completato.
+Nothing else on your SD card was changed.	Nient'altro sulla scheda SD è stato cambiato.
+{} IS READY FOR YOUR SWITCH	{} È PRONTO PER LA TUA SWITCH
+{} IS READY FOR YOUR PHONE	{} È PRONTO PER IL TUO TELEFONO
+COULDN'T FINISH {}: CHOOSE IT AGAIN IN THE GAME'S OPTIONS	IMPOSSIBILE FINIRE {}: SCEGLILO DI NUOVO NELLE OPZIONI DEL GIOCO
+Set Up {} On A Windows PC	Prepara {} su un PC Windows
+The Switch can't build 3DS games itself. FullDex on a Windows PC does it in 5 to 10 minutes, from your own dump.	La Switch non può creare da sola i giochi 3DS. FullDex su un PC Windows lo fa in 5-10 minuti, dal tuo dump.
+1. Put this SD card in your PC.	1. Inserisci questa scheda SD nel PC.
+2. In FullDex on the PC, open {}'s Game Options and choose Put On My Switch.	2. In FullDex sul PC, apri le Opzioni gioco di {} e scegli Metti sulla mia Switch.
+3. Put the card back here: {} is ready to play.	3. Rimetti qui la scheda: {} è pronto per giocare.
+OK	OK
+Needs A One-Time Setup	Serve una preparazione unica
+# 3DS on phones: getting a game ready
+Get {} Ready	Prepara {}
+A one-time step so it runs at full speed.	Un passaggio unico perché vada alla massima velocità.
+A Windows PC does it in 5 to 10 minutes; this phone in about 25 (keep it plugged in, it gets warm).	Un PC Windows lo fa in 5-10 minuti; questo telefono in circa 25 (tienilo in carica, si scalda).
+Until then it plays through an emulator: slower, and busy scenes can stutter.	Fino ad allora si gioca con un emulatore: più lento, e le scene affollate possono scattare.
+With A Windows PC (Recommended)	Con un PC Windows (consigliato)
+On This Phone (About 25 Minutes)	Su questo telefono (circa 25 minuti)
+Play Now With The Emulator	Gioca ora con l'emulatore
+Get {} Ready On A Windows PC	Prepara {} su un PC Windows
+1. In FullDex on your PC, open {}'s Game Options and choose Put On My Phone.	1. In FullDex sul PC, apri le Opzioni gioco di {} e scegli Metti sul mio telefono.
+2. Copy the file it makes into your ROMs folder here.	2. Copia il file creato nella tua cartella delle ROM qui.
+3. FullDex finds it by itself and {} runs at full speed.	3. FullDex lo trova da solo e {} va alla massima velocità.
+Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	Copia {}.so sul telefono, nella stessa cartella delle tue ROM (cavo USB, Google Drive, come vuoi).
+FullDex on your phone finds it by itself and the game runs at full speed.	FullDex sul telefono lo trova da solo e il gioco va alla massima velocità.
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	AGGIUNTA DI {} A FULLDEX (UNA VOLTA, CIRCA 2 GB): POI VIENE CREATO
+{}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: NON È UN GIOCO 3DS COMPATIBILE CON FULLDEX (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)
+THAT FILE IS NOT A 3DS GAME FULLDEX PLAYS	QUEL FILE NON È UN GIOCO 3DS COMPATIBILE CON FULLDEX
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): THEN IT BUILDS	AGGIUNTA DI {} A FULLDEX (UNA VOLTA, CIRCA 4 GB): POI VIENE CREATO
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	AGGIUNTA DI {} A FULLDEX (UNA VOLTA, CIRCA 2 GB): PARTE QUANDO È PRONTO
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AGGIUNTA DI {} A FULLDEX (UNA VOLTA, CIRCA 4 GB): PARTE QUANDO È PRONTO
+Add ROM	Aggiungi ROM
+ADD ROM	AGGIUNGI ROM
+{}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: AGGIUNGI IL TUO DUMP .3DS ALLA CARTELLA DELLE ROM
+ROMS FOLDER	CARTELLA DELLE ROM
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	DOVE FULLDEX CERCA LE TUE ROM, ANCHE NELLE CARTELLE AL SUO INTERNO.
+CHOOSE TO PICK ANOTHER FOLDER.	SCEGLI PER USARE UN'ALTRA CARTELLA.
+THE ROMS PAGE HAS THIS TOO.	ANCHE LA PAGINA ROM LO PERMETTE.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	UN FILE È BLOCCATO DA {}
+CANNOT CHECK {}	IMPOSSIBILE CONTROLLARE {}
+CANNOT COPY INTO LINKED PATH {}	IMPOSSIBILE COPIARE NEL PERCORSO COLLEGATO {}
+CANNOT COPY LINKED PATH {}	IMPOSSIBILE COPIARE IL PERCORSO COLLEGATO {}
+CANNOT COPY LINKED OR UNREADABLE PATH {}	IMPOSSIBILE COPIARE IL PERCORSO COLLEGATO O ILLEGGIBILE {}
+CANNOT MAKE {}	IMPOSSIBILE CREARE {}
+CANNOT READ {}	IMPOSSIBILE LEGGERE {}
+CANNOT READ THE CURRENT SAVES FOLDER	IMPOSSIBILE LEGGERE LA CARTELLA DEI SALVATAGGI ATTUALE
+CANNOT READ THE CURRENT FOLDER	IMPOSSIBILE LEGGERE LA CARTELLA ATTUALE
+CANNOT RESOLVE THAT FOLDER	IMPOSSIBILE TROVARE QUELLA CARTELLA
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	SCEGLI UNA CARTELLA FUORI DALLA CARTELLA ATTUALE
+COULD NOT COPY {}	IMPOSSIBILE COPIARE {}
+NOT MOVED: CANNOT READ ALL CURRENT FILES	NON SPOSTATO: IMPOSSIBILE LEGGERE TUTTI I FILE ATTUALI
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	NON SPOSTATO: ORIGINE E DESTINAZIONE SONO LO STESSO FILE: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	NESSUN COLLEGAMENTO SUL DESKTOP PER QUESTO GIOCO
+COULD NOT REMOVE THE APP SHORTCUT	IMPOSSIBILE RIMUOVERE IL COLLEGAMENTO DELL'APP
+COULD NOT REMOVE THE APPS MENU SHORTCUT	IMPOSSIBILE RIMUOVERE IL COLLEGAMENTO DAL MENU DELLE APP
+COULD NOT REMOVE THE DESKTOP SHORTCUT	IMPOSSIBILE RIMUOVERE IL COLLEGAMENTO DAL DESKTOP
+COULD NOT REMOVE THE SHORTCUT	IMPOSSIBILE RIMUOVERE IL COLLEGAMENTO
+REMOVED FROM YOUR APPS MENU	RIMOSSO DAL MENU DELLE APP
+REMOVED FROM YOUR APPS MENU AND DESKTOP	RIMOSSO DAL MENU DELLE APP E DAL DESKTOP
+COULDN'T CHECK ITS PREPARATION RESULT	IMPOSSIBILE CONTROLLARE IL RISULTATO DELLA PREPARAZIONE
+COULDN'T READ ITS PREPARATION OUTPUT	IMPOSSIBILE LEGGERE L'OUTPUT DELLA PREPARAZIONE
+CANNOT READ THE SAVE IN THE SYNC FOLDER	IMPOSSIBILE LEGGERE IL SALVATAGGIO NELLA CARTELLA DI SINCRONIZZAZIONE
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	I SALVATAGGI CLOUD SONO ANCORA OCCUPATI: QUESTO GIOCO NON SI SINCRONIZZERÀ IN QUESTA SESSIONE
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	Benvenuto in FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	Alcune domande veloci per configurare FullDex su questo dispositivo. Ogni risposta si può cambiare dopo nelle Impostazioni.
+Start	Inizia
+Skip For Now	Salta per ora
+Your Screens	I tuoi schermi
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	Questo dispositivo ha un secondo schermo, come l'AYN Thor o l'Ayaneo Flip DS?
+One Screen	Uno schermo
+Two Screens	Due schermi
+The DS Screens	Gli schermi del DS
+How should a DS game's two screens be shown?	Come mostrare i due schermi di un gioco DS?
+One Widescreen Picture (Recommended)	Un'unica immagine panoramica (consigliato)
+Side By Side	Affiancati
+One Above The Other	Uno sopra l'altro
+Your Screen	Il tuo schermo
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	I giochi DS possono riempire lo schermo o mantenere la forma del DS, con bande ai lati.
+Fill My Screen (Recommended)	Riempi il mio schermo (consigliato)
+Keep The DS Shape (4:3)	Mantieni la forma del DS (4:3)
+How You Play	Come giochi
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	Con cosa giocherai di più? Con un controller, la levetta destra può muovere un cursore sul touch screen.
+Touch Screen	Touch screen
+Controller	Controller
+Keyboard And Mouse	Tastiera e mouse
+Add Your Games	Aggiungi i tuoi giochi
+Done	Fatto
+Add ROMs	Aggiungi ROM
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	Metti le tue ROM (file .nds, .gba e .3ds) in una cartella di questo dispositivo, poi scegli quella cartella. Appaiono qui da sole.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	Metti le tue ROM nell'app File: Sul mio iPhone (o iPad) > Pokemon DS Widescreen > roms. Appaiono qui da sole.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	Metti le tue ROM nella cartella roms accanto a FullDex sulla scheda SD. Appaiono qui da sole.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Metti le tue ROM (file .nds, .gba e .3ds) nella tua cartella delle ROM, o scegline un'altra. Appaiono qui da sole.
+SET UP AGAIN	CONFIGURA DI NUOVO
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	LE DOMANDE DEL PRIMO AVVIO DI NUOVO: I TUOI SCHERMI, LA FORMA DELL'IMMAGINE, COME GIOCHI E DOVE VANNO LE TUE ROM.
 )FDXLANG";
 static const char* const kLauncherLang_ja = u8R"FDXLANG(# Fulldex launcher: 日本語. One line each: the English, a tab, the 日本語. {} stands for a name or number.
 Game Options	ゲームオプション
@@ -2924,6 +3528,15 @@ Fulldex checks once each time it starts.	Fulldexは起動するたびに1回確�
 Support	サポート
 Credits	クレジット
 Report A Bug	不具合を報告
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	不具合がありますか？詳細をコピーして、Discord または GitHub の Issue に貼り付けてください。どのゲーム、どの端末で、直前に何が起きたかを書いてください。
+A screenshot helps too. Nothing is sent until you paste it.	スクリーンショットもあると助かります。貼り付けるまで何も送信されません。
+Version, device, settings and the last 200 lines of game.log	バージョン、デバイス、設定、game.log の最後の200行
+Open the GitHub issues page	GitHub の Issue ページを開く
+DIAGNOSTICS COPIED	診断情報をコピーしました
+SAVED TO diagnostics.txt	diagnostics.txt に保存しました
+COULD NOT SAVE DIAGNOSTICS	診断情報を保存できませんでした
+Paste it into your report.	報告に貼り付けてください。
+Attach diagnostics.txt to your report.	diagnostics.txt を報告に添付してください。
 Licences	ライセンス
 Website	ウェブサイト
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldexにはゲームは含まれていません。お持ちのゲームのROMで遊んでください。
@@ -2943,8 +3556,7 @@ How the HOME Menu icons are made	HOMEメニューのアイコンの作り方
 Cheats menu ideas (PR #16)	チートメニューのアイデア（PR #16）
 Everyone who reported bugs and helped test	バグを報告し、テストを手伝ってくれたみなさん
 Thank you	ありがとう
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	問題がありますか？GitHubのページでissueを立て、どのゲーム、どの端末か、直前に何があったかを書いてください。
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	スクリーンショットと、Fulldexを実行しているフォルダのgame.logがあると助かります。
+Copy Diagnostics	診断情報をコピー
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	任天堂、ゲームフリーク、株式会社ポケモン、melonDSプロジェクトとは提携・承認関係にありません。ポケモンは各権利者の登録商標です。ライセンス全文はGitHubのページにあります。
 Downloads, the latest changes and the full instructions are on the GitHub page.	ダウンロード、最新の変更、詳しい手順はGitHubのページにあります。
 Tips are welcome but never expected: see Support, at the top of this page.	投げ銭は嬉しいですが期待はしていません：このページ上部のサポートをご覧ください。
@@ -3175,7 +3787,7 @@ Save to it from the game's menu	ゲームのメニューから保存します
 Choose a slot to play from it, or delete it. Save to the slots from the game's menu.	スロットを選ぶとそこから遊ぶか削除できます。保存はゲームのメニューから。
 Fulldex backs up this save every time the game starts and before anything here changes it. Your ROM is never changed.	Fulldex は起動のたびと、ここで変更する前にこのセーブをバックアップします。ROM は変更されません。
 The GBA games keep one save state each, made and loaded from the game's menu. Save state slots are for the DS games.	GBA のゲームはステートを一つずつ持ち、ゲームのメニューで保存・読み込みします。スロットは DS のゲーム用です。
-Omega Ruby and Alpha Sapphire have no save states: they save from the game's own menu. Save state slots are for the DS games.	オメガルビーとアルファサファイアにはステートセーブがありません。ゲームのメニューでセーブします。スロットは DS のゲーム用です。
+3DS games have no save states: they save from the game's own menu. Save state slots are for the DS games.	3DS のゲームにはステートセーブがありません。ゲームのメニューでセーブします。スロットは DS のゲーム用です。
 Keep This One	こちらを残す
 Choose A File...	ファイルを選ぶ...
 Restore Backup	バックアップを戻す
@@ -3225,6 +3837,149 @@ SCANLINES	スキャンライン
 THE WIDESCREEN PATCH DOESN'T FIT	ワイドスクリーンパッチが合いません
 TOGGLE	切り替え
 Use This Folder	このフォルダを使う
+# 3DS: Put On My Switch, Put On My Phone
+Put On My Switch	Switchに入れる
+Put On My Phone	スマホに入れる
+Pick Where It Goes	入れ先を選ぶ
+Build	作成
+Copy To Your Phone	スマホにコピー
+Put {} On Your Switch	{}をSwitchに入れる
+Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	SwitchからSDカードを抜いてこのPCに入れてください。FullDexが見つけて残りをやります。あなた自身のダンプを使い、5〜10分かかります。
+The first time, FullDex also downloads the Switch tools (about 90 MB).	初回はSwitch用のツール（約90 MB）もダウンロードします。
+No SD card found yet: put it in and it shows up here.	まだSDカードが見つかりません。入れるとここに表示されます。
+SD Card ({})	SDカード（{}）
+Save To A Folder Instead	フォルダに保存する
+Keep Using FullDex	FullDexを使い続ける
+Open The Folder	フォルダを開く
+Try Again	もう一度
+Building {} For Your Switch	Switch用の{}を作成中
+Building {} For Your Phone	スマホ用の{}を作成中
+Leave the SD card in. You can keep using FullDex: the game's options show how it is going.	SDカードは入れたままにしてください。FullDexは使い続けられます。進み具合はゲームのオプションで見られます。
+You can keep using FullDex: the game's options show how it is going.	FullDexは使い続けられます。進み具合はゲームのオプションで見られます。
+Getting the Switch tools (once)	Switch用ツールを取得中（初回のみ）
+Getting the tools (once)	ツールを取得中（初回のみ）
+Building the game from your dump	ダンプからゲームを作成中
+Making the shaders	シェーダーを作成中
+Saving it in a folder	フォルダに保存中
+Copying it to the SD card ({})	SDカードにコピー中（{}）
+About a minute left	残り約1分
+About {#} minutes left	残り約{}分
+{} Is On Your SD Card	{}をSDカードに入れました
+{} Is Ready For Your Switch	Switch用の{}ができました
+{} For Your Phone Is Ready	スマホ用の{}ができました
+Now, on your Switch: put the SD card back in, open FullDex and pick {} in the 3DS Beta tab.	次はSwitchで：SDカードを戻し、FullDexを開いて3DS Betaタブの{}を選んでください。
+Also added {#} shaders your Switch found while you played, so those spots no longer stutter.	プレイ中にSwitchが見つけたシェーダー{}個も追加したので、その場面でカクつかなくなります。
+Next time you put the card in this PC, Put On My Switch picks up any new shaders.	次にこのPCにカードを入れた時、Switchに入れるで新しいシェーダーも取り込めます。
+Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	フォルダ{}をSwitchのSDカードの/switch/にコピーしてください（ゲームとダンプが入っています）。
+Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	それからSwitchでFullDexを開き、3DS Betaタブの{}を選んでください。
+Copy {}.so to your phone (USB cable, Google Drive, anything).	{}.soをスマホにコピーしてください（USBケーブル、Googleドライブなど何でも）。
+Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	それからスマホのFullDexで{}のゲームオプションを開き、PCのゲームコードを使うを選んでください。
+Couldn't Finish	完了できませんでした
+Couldn't download the tools. Check the internet connection and try again.	ツールをダウンロードできませんでした。インターネット接続を確認して、もう一度試してください。
+Couldn't unpack the tools.	ツールを展開できませんでした。
+The tools download was not complete. Try again.	ツールのダウンロードが完全ではありません。もう一度試してください。
+Couldn't put the tools in place.	ツールを配置できませんでした。
+Not enough space: it needs {} GB free and there is {} GB.	空き容量が足りません：{} GB必要で、{} GBしかありません。
+Couldn't copy it. Is the SD card still in, and not locked?	コピーできませんでした。SDカードは入ったままで、ロックされていませんか？
+The tools are missing. Try again to download them.	ツールがありません。もう一度試してダウンロードしてください。
+Building it didn't work. Try again; if it fails again, please report it with this PC's log.	作成できませんでした。もう一度試してください。また失敗したら、このPCのログを添えて報告してください。
+Stopped. Nothing was finished.	中止しました。何も完了していません。
+Nothing else on your SD card was changed.	SDカードのほかの部分は変わっていません。
+{} IS READY FOR YOUR SWITCH	SWITCH用の{}ができました
+{} IS READY FOR YOUR PHONE	スマホ用の{}ができました
+COULDN'T FINISH {}: CHOOSE IT AGAIN IN THE GAME'S OPTIONS	{}を完了できませんでした：ゲームのオプションでもう一度選んでください
+Set Up {} On A Windows PC	Windows PCで{}を準備する
+The Switch can't build 3DS games itself. FullDex on a Windows PC does it in 5 to 10 minutes, from your own dump.	Switchは3DSのゲームを自分で作成できません。Windows PCのFullDexなら、あなた自身のダンプから5〜10分で作成できます。
+1. Put this SD card in your PC.	1. このSDカードをPCに入れる。
+2. In FullDex on the PC, open {}'s Game Options and choose Put On My Switch.	2. PCのFullDexで{}のゲームオプションを開き、Switchに入れるを選ぶ。
+3. Put the card back here: {} is ready to play.	3. カードをここに戻せば、{}を遊べます。
+OK	OK
+Needs A One-Time Setup	一度だけ準備が必要
+# 3DS on phones: getting a game ready
+Get {} Ready	{}を準備する
+A one-time step so it runs at full speed.	フルスピードで動かすための一度だけの準備です。
+A Windows PC does it in 5 to 10 minutes; this phone in about 25 (keep it plugged in, it gets warm).	Windows PCなら5〜10分、このスマホなら約25分です（充電したままに。熱くなります）。
+Until then it plays through an emulator: slower, and busy scenes can stutter.	それまではエミュレーターで遊べます。遅く、込み入った場面でカクつくことがあります。
+With A Windows PC (Recommended)	Windows PCで（おすすめ）
+On This Phone (About 25 Minutes)	このスマホで（約25分）
+Play Now With The Emulator	今すぐエミュレーターで遊ぶ
+Get {} Ready On A Windows PC	Windows PCで{}を準備する
+1. In FullDex on your PC, open {}'s Game Options and choose Put On My Phone.	1. PCのFullDexで{}のゲームオプションを開き、スマホに入れるを選ぶ。
+2. Copy the file it makes into your ROMs folder here.	2. できたファイルをこのスマホのROMフォルダにコピーする。
+3. FullDex finds it by itself and {} runs at full speed.	3. FullDexが自動で見つけ、{}がフルスピードで動きます。
+Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	{}.soをスマホのROMと同じフォルダにコピーしてください（USBケーブル、Googleドライブなど何でも）。
+FullDex on your phone finds it by itself and the game runs at full speed.	スマホのFullDexが自動で見つけ、ゲームがフルスピードで動きます。
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	{}をFULLDEXに追加中（初回のみ、約2 GB）：その後作成します
+{}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: FULLDEX で遊べる 3DS ソフトではありません（X、Y、オメガルビー、アルファサファイア、ウルトラサン、ウルトラムーン）
+THAT FILE IS NOT A 3DS GAME FULLDEX PLAYS	そのファイルは FULLDEX で遊べる 3DS ソフトではありません
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): THEN IT BUILDS	{}をFULLDEXに追加中（初回のみ、約4 GB）：その後作成します
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	{}をFULLDEXに追加中（初回のみ、約2 GB）：準備ができたら始まります
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}をFULLDEXに追加中（初回のみ、約4 GB）：準備ができたら始まります
+Add ROM	ROMを追加
+ADD ROM	ROMを追加
+{}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}：自分の .3DS ダンプを ROM フォルダに入れてください
+ROMS FOLDER	ROMフォルダ
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEXがROMを探す場所（中のフォルダも含む）。
+CHOOSE TO PICK ANOTHER FOLDER.	選ぶと別のフォルダにできます。
+THE ROMS PAGE HAS THIS TOO.	ROMページでも変更できます。
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	{} がファイルをふさいでいます
+CANNOT CHECK {}	{} を確認できません
+CANNOT COPY INTO LINKED PATH {}	リンクされたパス {} にはコピーできません
+CANNOT COPY LINKED PATH {}	リンクされたパス {} はコピーできません
+CANNOT COPY LINKED OR UNREADABLE PATH {}	リンクされた、または読めないパス {} はコピーできません
+CANNOT MAKE {}	{} を作成できません
+CANNOT READ {}	{} を読み込めません
+CANNOT READ THE CURRENT SAVES FOLDER	現在のセーブフォルダを読み込めません
+CANNOT READ THE CURRENT FOLDER	現在のフォルダを読み込めません
+CANNOT RESOLVE THAT FOLDER	そのフォルダを特定できません
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	現在のフォルダの外にあるフォルダを選んでください
+COULD NOT COPY {}	{} をコピーできませんでした
+NOT MOVED: CANNOT READ ALL CURRENT FILES	移動していません: 現在のファイルをすべて読み込めません
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	移動していません: 移動元と移動先が同じファイルです: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	このゲームのデスクトップショートカットはありません
+COULD NOT REMOVE THE APP SHORTCUT	アプリのショートカットを削除できませんでした
+COULD NOT REMOVE THE APPS MENU SHORTCUT	アプリメニューのショートカットを削除できませんでした
+COULD NOT REMOVE THE DESKTOP SHORTCUT	デスクトップのショートカットを削除できませんでした
+COULD NOT REMOVE THE SHORTCUT	ショートカットを削除できませんでした
+REMOVED FROM YOUR APPS MENU	アプリメニューから削除しました
+REMOVED FROM YOUR APPS MENU AND DESKTOP	アプリメニューとデスクトップから削除しました
+COULDN'T CHECK ITS PREPARATION RESULT	準備の結果を確認できませんでした
+COULDN'T READ ITS PREPARATION OUTPUT	準備の出力を読み込めませんでした
+CANNOT READ THE SAVE IN THE SYNC FOLDER	同期フォルダのセーブを読み込めません
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	クラウドセーブはまだ処理中です: このゲームは今回同期されません
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	FullDexへようこそ
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	このデバイス向けにFullDexを設定するための簡単な質問です。答えはあとから設定でいつでも変えられます。
+Start	はじめる
+Skip For Now	今はスキップ
+Your Screens	画面
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	このデバイスにはAYN ThorやAyaneo Flip DSのような2つ目の画面がありますか？
+One Screen	画面は1つ
+Two Screens	画面は2つ
+The DS Screens	DSの画面
+How should a DS game's two screens be shown?	DSゲームの2つの画面をどう表示しますか？
+One Widescreen Picture (Recommended)	1枚のワイド画面（おすすめ）
+Side By Side	横に並べる
+One Above The Other	上下に並べる
+Your Screen	あなたの画面
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DSゲームは画面いっぱいに表示するか、両側に帯を付けてDSの形のままにできます。
+Fill My Screen (Recommended)	画面いっぱい（おすすめ）
+Keep The DS Shape (4:3)	DSの形のまま（4:3）
+How You Play	遊び方
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	主に何で遊びますか？コントローラーなら右スティックでタッチ画面のカーソルを動かせます。
+Touch Screen	タッチ画面
+Controller	コントローラー
+Keyboard And Mouse	キーボードとマウス
+Add Your Games	ゲームを追加
+Done	完了
+Add ROMs	ROMを追加
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	ROM（.nds・.gba・.3dsファイル）をこのデバイスのフォルダーに入れて、そのフォルダーを選んでください。ここに自動で表示されます。
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	ROMをファイルアプリの「このiPhone内（またはiPad内）> Pokemon DS Widescreen > roms」に入れてください。ここに自動で表示されます。
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	ROMをSDカードのFullDexの横にあるromsフォルダーに入れてください。ここに自動で表示されます。
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	ROM（.nds・.gba・.3dsファイル）をROMフォルダーに入れるか、別のフォルダーを選んでください。ここに自動で表示されます。
+SET UP AGAIN	もう一度設定
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	最初の起動時の質問をもう一度：画面、画像の形、遊び方、ROMの場所。
 )FDXLANG";
 static const char* const kLauncherLang_ko = u8R"FDXLANG(# Fulldex launcher: 한국어. One line each: the English, a tab, the 한국어. {} stands for a name or number.
 Game Options	게임 옵션
@@ -3569,6 +4324,15 @@ Fulldex checks once each time it starts.	Fulldex는 시작할 때마다 한 번 
 Support	후원
 Credits	크레딧
 Report A Bug	버그 신고
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	문제가 있나요? 세부 정보를 복사해 Discord나 GitHub 이슈에 붙여넣으세요. 어떤 게임, 어떤 기기에서, 직전에 무슨 일이 있었는지 적어 주세요.
+A screenshot helps too. Nothing is sent until you paste it.	스크린샷도 도움이 됩니다. 붙여넣기 전에는 아무것도 전송되지 않습니다.
+Version, device, settings and the last 200 lines of game.log	버전, 기기, 설정 및 game.log의 마지막 200줄
+Open the GitHub issues page	GitHub 이슈 페이지 열기
+DIAGNOSTICS COPIED	진단 정보를 복사했습니다
+SAVED TO diagnostics.txt	diagnostics.txt에 저장했습니다
+COULD NOT SAVE DIAGNOSTICS	진단 정보를 저장하지 못했습니다
+Paste it into your report.	신고에 붙여넣으세요.
+Attach diagnostics.txt to your report.	diagnostics.txt를 신고에 첨부하세요.
 Licences	라이선스
 Website	웹사이트
 Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex에는 게임이 포함되어 있지 않습니다. 가지고 있는 게임의 ROM으로 플레이하세요.
@@ -3588,8 +4352,7 @@ How the HOME Menu icons are made	HOME 메뉴 아이콘 제작 방법
 Cheats menu ideas (PR #16)	치트 메뉴 아이디어 (PR #16)
 Everyone who reported bugs and helped test	버그를 신고하고 테스트를 도와주신 모든 분
 Thank you	감사합니다
-Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.	문제가 있나요? GitHub 페이지에 이슈를 열고, 어떤 게임, 어떤 기기인지, 직전에 무슨 일이 있었는지 알려주세요.
-A screenshot helps, and so does game.log from the folder Fulldex runs from.	스크린샷과 Fulldex를 실행하는 폴더의 game.log가 도움이 됩니다.
+Copy Diagnostics	진단 정보 복사
 Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	닌텐도, 게임프리크, 주식회사 포켓몬, melonDS 프로젝트와 제휴하거나 승인받지 않았습니다. 포켓몬은 각 소유자의 등록 상표입니다. 라이선스 전문은 GitHub 페이지에 있습니다.
 Downloads, the latest changes and the full instructions are on the GitHub page.	다운로드, 최신 변경 사항, 전체 안내는 GitHub 페이지에 있습니다.
 Tips are welcome but never expected: see Support, at the top of this page.	후원은 고맙지만 기대하지는 않습니다: 이 페이지 위쪽의 후원을 보세요.
@@ -3820,7 +4583,7 @@ Save to it from the game's menu	게임 메뉴에서 저장하세요
 Choose a slot to play from it, or delete it. Save to the slots from the game's menu.	슬롯을 골라 플레이하거나 삭제하세요. 저장은 게임 메뉴에서 합니다.
 Fulldex backs up this save every time the game starts and before anything here changes it. Your ROM is never changed.	Fulldex는 게임을 시작할 때마다, 그리고 여기서 바꾸기 전에 이 저장을 백업합니다. ROM은 절대 바뀌지 않습니다.
 The GBA games keep one save state each, made and loaded from the game's menu. Save state slots are for the DS games.	GBA 게임은 상태 저장이 하나씩이며 게임 메뉴에서 저장하고 불러옵니다. 슬롯은 DS 게임용입니다.
-Omega Ruby and Alpha Sapphire have no save states: they save from the game's own menu. Save state slots are for the DS games.	오메가루비와 알파사파이어는 상태 저장이 없으며 게임 메뉴에서 저장합니다. 슬롯은 DS 게임용입니다.
+3DS games have no save states: they save from the game's own menu. Save state slots are for the DS games.	3DS 게임에는 상태 저장이 없습니다. 게임 메뉴에서 저장하세요. 슬롯은 DS 게임용입니다.
 Keep This One	이것을 유지
 Choose A File...	파일 선택...
 Restore Backup	백업 복원
@@ -3870,6 +4633,149 @@ SCANLINES	스캔라인
 THE WIDESCREEN PATCH DOESN'T FIT	와이드스크린 패치가 맞지 않습니다
 TOGGLE	전환
 Use This Folder	이 폴더 사용
+# 3DS: Put On My Switch, Put On My Phone
+Put On My Switch	내 Switch에 넣기
+Put On My Phone	내 휴대폰에 넣기
+Pick Where It Goes	넣을 곳 고르기
+Build	만들기
+Copy To Your Phone	휴대폰에 복사
+Put {} On Your Switch	{}을(를) Switch에 넣기
+Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	Switch에서 SD 카드를 빼서 이 PC에 넣으세요. FullDex가 찾아서 나머지를 합니다. 내 덤프를 쓰며 5~10분 걸립니다.
+The first time, FullDex also downloads the Switch tools (about 90 MB).	처음에는 Switch용 도구(약 90 MB)도 내려받습니다.
+No SD card found yet: put it in and it shows up here.	아직 SD 카드가 없습니다. 넣으면 여기에 나타납니다.
+SD Card ({})	SD 카드({})
+Save To A Folder Instead	대신 폴더에 저장
+Keep Using FullDex	FullDex 계속 쓰기
+Open The Folder	폴더 열기
+Try Again	다시 시도
+Building {} For Your Switch	Switch용 {} 만드는 중
+Building {} For Your Phone	휴대폰용 {} 만드는 중
+Leave the SD card in. You can keep using FullDex: the game's options show how it is going.	SD 카드는 그대로 두세요. FullDex는 계속 쓸 수 있으며, 진행 상황은 게임 옵션에서 볼 수 있습니다.
+You can keep using FullDex: the game's options show how it is going.	FullDex는 계속 쓸 수 있으며, 진행 상황은 게임 옵션에서 볼 수 있습니다.
+Getting the Switch tools (once)	Switch용 도구 받는 중(한 번만)
+Getting the tools (once)	도구 받는 중(한 번만)
+Building the game from your dump	내 덤프로 게임 만드는 중
+Making the shaders	셰이더 만드는 중
+Saving it in a folder	폴더에 저장하는 중
+Copying it to the SD card ({})	SD 카드에 복사하는 중({})
+About a minute left	약 1분 남음
+About {#} minutes left	약 {}분 남음
+{} Is On Your SD Card	{}이(가) SD 카드에 들어갔습니다
+{} Is Ready For Your Switch	Switch용 {} 준비 완료
+{} For Your Phone Is Ready	휴대폰용 {} 준비 완료
+Now, on your Switch: put the SD card back in, open FullDex and pick {} in the 3DS Beta tab.	이제 Switch에서: SD 카드를 다시 넣고 FullDex를 열어 3DS Beta 탭에서 {}을(를) 고르세요.
+Also added {#} shaders your Switch found while you played, so those spots no longer stutter.	플레이 중 Switch가 찾은 셰이더 {}개도 넣었으니 그 장면에서 더는 끊기지 않습니다.
+Next time you put the card in this PC, Put On My Switch picks up any new shaders.	다음에 이 PC에 카드를 넣으면 내 Switch에 넣기가 새 셰이더도 챙깁니다.
+Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	{} 폴더를 Switch SD 카드의 /switch/에 복사하세요(게임과 내 덤프가 들어 있습니다).
+Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	그다음 Switch에서 FullDex를 열고 3DS Beta 탭에서 {}을(를) 고르세요.
+Copy {}.so to your phone (USB cable, Google Drive, anything).	{}.so를 휴대폰에 복사하세요(USB 케이블, Google 드라이브 등 무엇이든).
+Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	그다음 휴대폰의 FullDex에서 {}의 게임 옵션을 열고 PC의 게임 코드 사용을 고르세요.
+Couldn't Finish	끝내지 못했습니다
+Couldn't download the tools. Check the internet connection and try again.	도구를 내려받지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.
+Couldn't unpack the tools.	도구 압축을 풀지 못했습니다.
+The tools download was not complete. Try again.	도구를 다 받지 못했습니다. 다시 시도하세요.
+Couldn't put the tools in place.	도구를 제자리에 두지 못했습니다.
+Not enough space: it needs {} GB free and there is {} GB.	공간이 부족합니다. {} GB가 필요한데 {} GB뿐입니다.
+Couldn't copy it. Is the SD card still in, and not locked?	복사하지 못했습니다. SD 카드가 그대로 꽂혀 있고 잠기지 않았나요?
+The tools are missing. Try again to download them.	도구가 없습니다. 다시 시도해 내려받으세요.
+Building it didn't work. Try again; if it fails again, please report it with this PC's log.	만들지 못했습니다. 다시 시도하고, 또 실패하면 이 PC의 로그와 함께 알려 주세요.
+Stopped. Nothing was finished.	중지했습니다. 끝난 것은 없습니다.
+Nothing else on your SD card was changed.	SD 카드의 다른 것은 바뀌지 않았습니다.
+{} IS READY FOR YOUR SWITCH	SWITCH용 {} 준비 완료
+{} IS READY FOR YOUR PHONE	휴대폰용 {} 준비 완료
+COULDN'T FINISH {}: CHOOSE IT AGAIN IN THE GAME'S OPTIONS	{}을(를) 끝내지 못했습니다. 게임 옵션에서 다시 고르세요
+Set Up {} On A Windows PC	Windows PC에서 {} 준비하기
+The Switch can't build 3DS games itself. FullDex on a Windows PC does it in 5 to 10 minutes, from your own dump.	Switch는 3DS 게임을 직접 만들 수 없습니다. Windows PC의 FullDex가 내 덤프로 5~10분 만에 만듭니다.
+1. Put this SD card in your PC.	1. 이 SD 카드를 PC에 넣으세요.
+2. In FullDex on the PC, open {}'s Game Options and choose Put On My Switch.	2. PC의 FullDex에서 {}의 게임 옵션을 열고 내 Switch에 넣기를 고르세요.
+3. Put the card back here: {} is ready to play.	3. 카드를 다시 여기에 넣으면 {}을(를) 플레이할 수 있습니다.
+OK	확인
+Needs A One-Time Setup	한 번 준비가 필요함
+# 3DS on phones: getting a game ready
+Get {} Ready	{} 준비하기
+A one-time step so it runs at full speed.	최고 속도로 돌리기 위한 한 번만의 준비입니다.
+A Windows PC does it in 5 to 10 minutes; this phone in about 25 (keep it plugged in, it gets warm).	Windows PC는 5~10분, 이 휴대폰은 약 25분 걸립니다(충전기를 꽂아 두세요. 따뜻해집니다).
+Until then it plays through an emulator: slower, and busy scenes can stutter.	그때까지는 에뮬레이터로 플레이합니다. 더 느리고 복잡한 장면에서 끊길 수 있습니다.
+With A Windows PC (Recommended)	Windows PC로(추천)
+On This Phone (About 25 Minutes)	이 휴대폰에서(약 25분)
+Play Now With The Emulator	지금 에뮬레이터로 플레이
+Get {} Ready On A Windows PC	Windows PC에서 {} 준비하기
+1. In FullDex on your PC, open {}'s Game Options and choose Put On My Phone.	1. PC의 FullDex에서 {}의 게임 옵션을 열고 내 휴대폰에 넣기를 고르세요.
+2. Copy the file it makes into your ROMs folder here.	2. 만들어진 파일을 여기 ROM 폴더에 복사하세요.
+3. FullDex finds it by itself and {} runs at full speed.	3. FullDex가 알아서 찾고 {}이(가) 최고 속도로 돌아갑니다.
+Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	{}.so를 휴대폰의 ROM과 같은 폴더에 복사하세요(USB 케이블, Google 드라이브 등 무엇이든).
+FullDex on your phone finds it by itself and the game runs at full speed.	휴대폰의 FullDex가 알아서 찾고 게임이 최고 속도로 돌아갑니다.
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	{}을(를) FULLDEX에 추가하는 중(한 번만, 약 2 GB): 그다음 만듭니다
+{}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: FULLDEX에서 플레이할 수 있는 3DS 게임이 아닙니다 (X, Y, 오메가루비, 알파사파이어, 울트라썬, 울트라문)
+THAT FILE IS NOT A 3DS GAME FULLDEX PLAYS	그 파일은 FULLDEX에서 플레이할 수 있는 3DS 게임이 아닙니다
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): THEN IT BUILDS	{}을(를) FULLDEX에 추가하는 중(한 번만, 약 4 GB): 그다음 만듭니다
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	{}을(를) FULLDEX에 추가하는 중(한 번만, 약 2 GB): 준비되면 시작합니다
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}을(를) FULLDEX에 추가하는 중(한 번만, 약 4 GB): 준비되면 시작합니다
+Add ROM	ROM 추가
+ADD ROM	ROM 추가
+{}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: 내 .3DS 덤프를 ROM 폴더에 넣으세요
+ROMS FOLDER	ROM 폴더
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEX가 ROM을 찾는 곳(안의 폴더 포함).
+CHOOSE TO PICK ANOTHER FOLDER.	선택하면 다른 폴더로 바꿀 수 있습니다.
+THE ROMS PAGE HAS THIS TOO.	ROM 페이지에서도 바꿀 수 있습니다.
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	{} 때문에 파일이 막혀 있습니다
+CANNOT CHECK {}	{}을(를) 확인할 수 없습니다
+CANNOT COPY INTO LINKED PATH {}	연결된 경로 {}에는 복사할 수 없습니다
+CANNOT COPY LINKED PATH {}	연결된 경로 {}은(는) 복사할 수 없습니다
+CANNOT COPY LINKED OR UNREADABLE PATH {}	연결되었거나 읽을 수 없는 경로 {}은(는) 복사할 수 없습니다
+CANNOT MAKE {}	{}을(를) 만들 수 없습니다
+CANNOT READ {}	{}을(를) 읽을 수 없습니다
+CANNOT READ THE CURRENT SAVES FOLDER	현재 세이브 폴더를 읽을 수 없습니다
+CANNOT READ THE CURRENT FOLDER	현재 폴더를 읽을 수 없습니다
+CANNOT RESOLVE THAT FOLDER	그 폴더를 찾을 수 없습니다
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	현재 폴더 밖의 폴더를 고르세요
+COULD NOT COPY {}	{}을(를) 복사하지 못했습니다
+NOT MOVED: CANNOT READ ALL CURRENT FILES	옮기지 않았습니다: 현재 파일을 모두 읽을 수 없습니다
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	옮기지 않았습니다: 원본과 대상이 같은 파일입니다: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	이 게임의 바탕화면 바로 가기가 없습니다
+COULD NOT REMOVE THE APP SHORTCUT	앱 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE APPS MENU SHORTCUT	앱 메뉴 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE DESKTOP SHORTCUT	바탕화면 바로 가기를 제거하지 못했습니다
+COULD NOT REMOVE THE SHORTCUT	바로 가기를 제거하지 못했습니다
+REMOVED FROM YOUR APPS MENU	앱 메뉴에서 제거했습니다
+REMOVED FROM YOUR APPS MENU AND DESKTOP	앱 메뉴와 바탕화면에서 제거했습니다
+COULDN'T CHECK ITS PREPARATION RESULT	준비 결과를 확인하지 못했습니다
+COULDN'T READ ITS PREPARATION OUTPUT	준비 출력을 읽지 못했습니다
+CANNOT READ THE SAVE IN THE SYNC FOLDER	동기화 폴더의 세이브를 읽을 수 없습니다
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	클라우드 세이브가 아직 처리 중입니다: 이번에는 이 게임이 동기화되지 않습니다
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	FullDex에 오신 것을 환영합니다
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	이 기기에 맞게 FullDex를 설정하는 간단한 질문입니다. 모든 답은 나중에 설정에서 바꿀 수 있어요.
+Start	시작
+Skip For Now	지금은 건너뛰기
+Your Screens	화면
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	이 기기에 AYN Thor나 Ayaneo Flip DS처럼 두 번째 화면이 있나요?
+One Screen	화면 1개
+Two Screens	화면 2개
+The DS Screens	DS 화면
+How should a DS game's two screens be shown?	DS 게임의 두 화면을 어떻게 보여 줄까요?
+One Widescreen Picture (Recommended)	와이드 화면 하나 (추천)
+Side By Side	나란히
+One Above The Other	위아래로
+Your Screen	내 화면
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DS 게임이 화면을 가득 채우거나, 양옆에 띠를 두고 DS 모양을 유지할 수 있어요.
+Fill My Screen (Recommended)	화면 가득 (추천)
+Keep The DS Shape (4:3)	DS 모양 유지 (4:3)
+How You Play	플레이 방법
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	주로 무엇으로 플레이하나요? 컨트롤러는 오른쪽 스틱으로 터치 화면의 커서를 움직일 수 있어요.
+Touch Screen	터치 화면
+Controller	컨트롤러
+Keyboard And Mouse	키보드와 마우스
+Add Your Games	게임 추가
+Done	완료
+Add ROMs	ROM 추가
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	ROM(.nds, .gba, .3ds 파일)을 이 기기의 폴더에 넣고 그 폴더를 선택하세요. 여기에 저절로 나타나요.
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	ROM을 파일 앱의 나의 iPhone(또는 iPad) > Pokemon DS Widescreen > roms에 넣으세요. 여기에 저절로 나타나요.
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	ROM을 SD 카드의 FullDex 옆 roms 폴더에 넣으세요. 여기에 저절로 나타나요.
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	ROM(.nds, .gba, .3ds 파일)을 ROM 폴더에 넣거나 다른 폴더를 선택하세요. 여기에 저절로 나타나요.
+SET UP AGAIN	다시 설정
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	처음 시작할 때의 질문 다시: 화면, 화면 모양, 플레이 방법, ROM 위치.
 )FDXLANG";
 inline const char* LauncherLangData(const char* code)
 {

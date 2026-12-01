@@ -1,4 +1,4 @@
-// Android, SSR_WIDE_ZEROCOPY=1 (off by default, for comparing the two from one build): the
+// Android, SSR_WIDE_ZEROCOPY=0 turns this off for comparison: the
 // widescreen world drawn by the graphics chip (melonDS/src/GPU3D_WideGpu_GL.cpp) goes to the
 // screen without being copied. Without it the worker reads each picture back into the
 // processor's memory (about 2 ms at 720 lines, plus the graphics chip's time), and gpucompose.h
@@ -21,7 +21,8 @@
 // ask the worker for pixels (WideZcWantPixels): it then reads the picture back as before. Where
 // a picture without pixels is needed after all (the frame after one of those starts), it is read
 // back here, on this thread (EnsurePixels), as is the picture under a top screen with backdrop
-// in it (gpucompose.h, for MergedWideCovers).
+// in it (gpucompose.h, for MergedWideCovers). The last world picture stays in its texture
+// until needed beside a still picture on the top screen (Hold and ReadHeld).
 #pragma once
 #if defined(__ANDROID__) && defined(SSR_GPU3D)
 #include <cstdint>
@@ -30,8 +31,31 @@
 #include <SDL.h>
 #include "GPU3D_Wide.h"
 #include "GPU3D_WideGpu.h"
-#include "gpucompose.h"
 #include "merged.h"
+
+// Read an SDL render target as ARGB8888 rows from the top.
+inline bool GpuReadTexture(SDL_Renderer* r, SDL_Texture* t, uint32_t* out, int w, int h)
+{
+    SDL_Texture* prev = SDL_GetRenderTarget(r);
+    if (SDL_SetRenderTarget(r, t) != 0) return false;
+    const SDL_Rect all = { 0, 0, w, h };
+    const bool ok = SDL_RenderReadPixels(r, &all, SDL_PIXELFORMAT_ARGB8888, out, w * 4) == 0;
+    SDL_SetRenderTarget(r, prev);
+    return ok;
+}
+
+// The compositor needs the world's pixels if the top screen has any backdrop over them.
+inline bool GpuTopHasBackdrop(const Scene& scene, const ScreenImage* screens)
+{
+    if (scene.items.empty()) return false;
+    const Element& el = scene.items[0];
+    if (el.screen < 0 || el.screen > 1 || !screens[el.screen].flags) return false;
+    const uint8_t* f = screens[el.screen].flags;
+    for (int y = std::max(0, el.sy); y < el.sy + el.sh && y < 192; y++)
+        for (int x = std::max(0, el.sx); x < el.sx + el.sw && x < 256; x++)
+            if (LayerClass(f[y * 256 + x]) == LAYER_BACKDROP) return true;
+    return false;
+}
 
 class WideZeroCopy
 {
@@ -98,6 +122,30 @@ public:
         wide.zcStale = !p.Pixels;
     }
 
+    bool Hold(const uint32_t* pixels)
+    {
+        const unsigned tex = melonDS::WideZcHold(pixels);
+        if (!tex) return false;
+        Held = tex;
+        return true;
+    }
+
+    void ReleaseHeld()
+    {
+        if (!Held) return;
+        melonDS::WideZcHold(nullptr);
+        Held = 0;
+    }
+
+    bool ReadHeld(SDL_Renderer* r, uint32_t* pixels, int w, int h)
+    {
+        SDL_Texture* t = Find(Held, w, h);
+        if (!t || !GpuReadTexture(r, t, pixels, w, h)) return false;
+        ReadBacks++;
+        ReleaseHeld();
+        return true;
+    }
+
     // Right after SDL_RenderPresent (SDL's context current): the fence after the frame's draws
     // from the picture's texture.
     static void Presented(const WideImage& wide)
@@ -154,5 +202,6 @@ private:
 
     Tex Cur[3];
     std::vector<Tex> Old;
+    unsigned Held = 0;
 };
 #endif

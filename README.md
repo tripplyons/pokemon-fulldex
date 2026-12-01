@@ -1,17 +1,35 @@
-# Pokémon Fulldex
+<div align="center">
+
+<img src="docs/screenshots/banner.png" alt="FullDex: every handheld adventure, one launcher. DS, GBA and 3DS at 60 fps, on one wide screen" width="100%">
+
+<a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/mamesj/fulldex?style=for-the-badge&label=FullDex&color=7fc3ff&labelColor=111b25"></a>
+<a href="https://fulldex.co.uk"><img alt="Website: fulldex.co.uk" src="https://img.shields.io/badge/website-fulldex.co.uk-7fc3ff?style=for-the-badge&labelColor=111b25"></a>
+<a href="https://discord.gg/pnGeMYyJR"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=111b25"></a>
+<a href="https://buymeacoffee.com/mamesj"><img alt="Donate" src="https://img.shields.io/badge/donate-%E2%99%A5-ff7a9a?style=for-the-badge&labelColor=111b25"></a>
+
+**All your favourite Pokémon games, on one wide screen at 60 fps.**<br>
+PC, Mac, Linux and Steam Deck, Android, iPhone and iPad, and a modded Nintendo Switch.
+
+<sub>60 fps on DS, GBA and 3DS &nbsp;·&nbsp; Free &nbsp;·&nbsp; No ads &nbsp;·&nbsp; No account needed &nbsp;·&nbsp; Open source</sub>
+
+<img src="docs/screenshots/hero-1-8.gif" alt="FullDex at 60 fps: Groudon in Omega Ruby, a wild Gastrodon in Ultra Moon, a wild Graveler in X, then Black 2, HeartGold, Platinum and FireRed walking into wild battles, each on one wide screen" width="100%">
+
+<a href="#downloads"><img alt="Download FullDex" src="https://img.shields.io/badge/%E2%AC%87%20Download-for%20your%20device-f3f7fb?style=for-the-badge&labelColor=7fc3ff&color=111b25"></a>
+&nbsp;
+<a href="https://fulldex.co.uk"><img alt="See it in motion on fulldex.co.uk" src="https://img.shields.io/badge/%E2%96%B6%20See%20it%20in%20motion-fulldex.co.uk-f3f7fb?style=for-the-badge&labelColor=111b25&color=111b25"></a>
 
 <a href="https://recomplauncher.com/game/pokemon-fulldex"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
-**All your favourite Pokémon games on a PC (Windows and Linux), a Mac, a Steam
-Deck or other handheld PC, an Android phone, an iPhone or iPad, or a modded Nintendo Switch: one screen,
-widescreen, 60 fps, up to 4K on a PC and 720p on the Switch.** No more squinting at two tiny stacked DS screens.
+</div>
 
-**DS:** Black 2, White 2, Black, White, HeartGold, SoulSilver, Platinum, Diamond and Pearl.<br>
-**GBA:** Emerald, Ruby, Sapphire, FireRed, LeafGreen and Ultra Violet.<br>
-**3DS (beta):** Omega Ruby and Alpha Sapphire on Windows, Android and Switch; X, Y, Ultra Sun and Ultra Moon coming soon.<br>
+| | Games |
+|---|---|
+| **DS** | Black 2, White 2, Black, White, HeartGold, SoulSilver, Platinum, Diamond and Pearl |
+| **GBA** | Emerald, Ruby, Sapphire, FireRed, LeafGreen and Ultra Violet |
+| **3DS** <sup>beta</sup> | Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon: Windows, Linux and Steam Deck, Android and Switch (Mac being tested, iPhone and iPad later) |
+| **ROM hacks** | Renegade Platinum, Monomyth, Volt White 2 Redux, Blaze Black, Radical Red, Unbound and more, under their own names with their own saves |
+
 Which languages: [Supported games](#supported-games).
-
-![Pokémon Fulldex: Black 2, White 2, Black, White, SoulSilver, HeartGold, Platinum, Diamond and Pearl, and the GBA games Emerald, Ruby, Sapphire, FireRed, LeafGreen and Ultra Violet, in widescreen at 60 fps on a PC, a Mac, a Steam Deck, an Android phone and a Nintendo Switch; RetroAchievements, cheats, save states and your own colour and background built in](docs/screenshots/trailer-3.gif)
 
 ## Downloads
 
@@ -28,20 +46,31 @@ Which languages: [Supported games](#supported-games).
 One program per platform: start it and pick the game from the list. You bring your own ROMs:
 the downloads hold none of the games. What's new in each update: [Releases](../../releases).
 
-## What is it?
+## The 3DS games, at 60 fps
 
-A program for your PC or your Switch (as homebrew) that runs the game on the
-melonDS emulator core (built in: there is nothing else to install), plus a
-layer that knows what the game is doing (which screen, which menu, which
-battle) and rearranges it into one proper widescreen picture. It is **not a
-native port** (those are the dream, see [What's next](#whats-next)); it's the
-DS game, presented the way it should look on a modern screen.
+<img src="docs/screenshots/feature-3ds.gif" alt="Omega Ruby: Groudon rising from the magma at 60 fps, on one wide screen" width="100%">
 
-| | melonDS | this |
-|---|---|---|
-| Screens | two 256×192 DS screens, stacked or side by side | one 16:9 picture, the touch screen's buttons tucked beside the action |
-| 3D world | 4:3 at DS resolution | 16:9, skies and scenery carried to the edges: up to 4K on a PC (your graphics card), 720p on the Switch (its graphics chip) |
-| Frame rate | the game's own 30 fps 3D | 60 fps, with in-between frames |
+FullDex is the first to play **Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon** natively at **60 fps** in
+widescreen: smoothed from the games' own 30, sharp 3D up to 4K, one screen or two, and battles that fill the whole
+picture. Made from your own dump, in beta on Windows, Linux, Android and Switch. [How to set them up](#the-3ds-games-beta).
+
+## Highlights
+
+<table>
+<tr>
+<td width="50%"><img src="docs/screenshots/feature-nav.gif" alt="FullDex Nav: the quick menu opening over the game" width="100%"><br><b>Your quick menu, one press away.</b><br>Fly, Party, Open PC, Repel, Encounters, Map, Pokédex and Bag, in the style you like: Modern, Classic, Simple or Wheel.</td>
+<td width="50%"><img src="docs/screenshots/feature-flight.gif" alt="Free Flight: flying over the map on a Pokémon" width="100%"><br><b>Free Flight.</b><br>Fly over the map yourself in every DS and GBA game, and land wherever you like.</td>
+</tr>
+<tr>
+<td width="50%"><img src="docs/screenshots/feature-themes.gif" alt="Launcher themes from the Theme Gallery" width="100%"><br><b>Fully customisable. Make it yours.</b><br>Themes from the Theme Gallery, your own colours and backgrounds, and four layouts.</td>
+<td width="50%"><img src="docs/screenshots/feature-hub.gif" alt="The Hub: moving Pokémon between games" width="100%"><br><b>The Hub.</b><br>Cloud saves through your own Google Drive or WebDAV, moving Pokémon between your games, trades and one Pokédex.</td>
+</tr>
+<tr>
+<td colspan="2"><img src="docs/screenshots/feature-hacks.gif" alt="ROM hacks in widescreen: Renegade Platinum, Monomyth, Volt White 2 Redux and Blaze Black" width="100%"><br><b>ROM hacks, on one wide screen.</b><br>Hacks of the supported games show up under their own names, with their own saves and widescreen where it's been made for them.</td>
+</tr>
+</table>
+
+More: [Features](#features), [Cheats](#cheats) and [the games](#the-games).
 
 ## Supported games
 
@@ -57,19 +86,39 @@ DS game, presented the way it should look on a modern screen.
 | **FireRed / LeafGreen** (GBA) | English (1.0, 1.1) | |
 | **Ultra Violet** (GBA, a FireRed hack) | 1.22 | as its `.gba`, or its `.ips` patch beside a FireRed 1.0 ROM |
 | **Generation 3 Evolved** (GBA, a FireRed hack) | 1.0.22 | as its `.gba`, or its `.bps` patch beside a FireRed 1.0 ROM ([details](docs/GEN3-EVOLVED-WIDESCREEN.md)) |
-| **Omega Ruby / Alpha Sapphire** (3DS) | Every language on the cartridge | Beta: Windows, Android and Switch ([how](#omega-ruby-and-alpha-sapphire-3ds-beta)); Mac, iPhone and iPad coming soon |
-| **X / Y, Ultra Sun / Ultra Moon** (3DS) | | Coming soon |
+| **Omega Ruby / Alpha Sapphire** (3DS) | Every language on the cartridge | Beta: Windows, Linux, Android and Switch ([how](#the-3ds-games-beta)); Mac being tested; iPhone and iPad later |
+| **X / Y** (3DS) | Every language on the cartridge | Beta, as above |
+| **Ultra Sun / Ultra Moon** (3DS) | Every language on the cartridge | Beta, as above |
 
 - **Beta** languages work with the exact ROM copies they were checked against, and complete
   playthroughs haven't been verified yet. Other GBA games play too, without widescreen.
 - Each language keeps its own save (`heartgold-fr.sav`, `black2-es.sav`, `pearl-fr.sav` ...).
-- The menus speak English, Spanish, Italian, French, German, Japanese and Korean
-  (DISPLAY > LANGUAGE; AUTO follows your system), whatever the game's own language. More in
+- The menus speak English, Spanish, Italian, French, German, Japanese, Korean and Portuguese
+  (Brazil) (DISPLAY > LANGUAGE; AUTO follows your system), whatever the game's own language. More in
   [regional games and touch controls](docs/REGIONAL-AND-TOUCH-CONTROLS.md).
+
+## How it works
+
+A program for your PC or your Switch (as homebrew) that runs the game on the
+melonDS emulator core (built in: there is nothing else to install), plus a
+layer that knows what the game is doing (which screen, which menu, which
+battle) and rearranges it into one proper widescreen picture. It is **not a
+native port** (those are the dream, see [What's next](#whats-next)); it's the
+DS game, presented the way it should look on a modern screen.
+
+| | melonDS | this |
+|---|---|---|
+| Screens | two 256×192 DS screens, stacked or side by side | one 16:9 picture, the touch screen's buttons tucked beside the action |
+| 3D world | 4:3 at DS resolution | 16:9, skies and scenery carried to the edges: up to 4K on a PC (your graphics card), 720p on the Switch (its graphics chip) |
+| Frame rate | the game's own 30 fps 3D | 60 fps, with in-between frames |
 
 ## Install
 
-### On a PC, Mac, Steam Deck or handheld (Windows, macOS and Linux)
+Pick your device to see how to set it up.
+
+<a id="on-a-pc-mac-steam-deck-or-handheld-windows-macos-and-linux"></a>
+<details><summary><b>On a PC, Mac, Steam Deck or handheld (Windows, macOS and Linux)</b></summary>
+
 
 <details>
 <summary><b>Show the guide</b></summary>
@@ -160,7 +209,7 @@ up-to-date drivers; without it, the processor draws the world (that wants a
 much faster processor).
 
 **Steam Deck:** in Desktop Mode, unpack the Linux download and put your ROMs in
-its `roms` folder. Quit Steam. Open Fulldex from your apps menu; add the launcher from
+its `roms` folder. Quit Steam. Open FullDex from your apps menu; add the launcher from
 Settings > **Shortcuts** > **STEAM LAUNCHER**, or one game from its menu (A on the game) > **ADD TO STEAM**.
 The game menu says **ADD TO DESKTOP** instead when Steam is not found (automatic fallback).
 Start Steam again; then start FullDex or the game from your library in Gaming Mode with a
@@ -201,7 +250,12 @@ Tell us how yours runs, with its `game.log`.
 
 </details>
 
-### On the Nintendo Switch
+
+</details>
+
+<a id="on-the-nintendo-switch"></a>
+<details><summary><b>On the Nintendo Switch</b></summary>
+
 
 <details>
 <summary><b>Show the guide</b></summary>
@@ -284,7 +338,12 @@ the next one falls back by itself (hold L while starting for the interpreter).
 
 </details>
 
-### On Android
+
+</details>
+
+<a id="on-android"></a>
+<details><summary><b>On Android</b></summary>
+
 
 <details>
 <summary><b>Show the guide</b></summary>
@@ -332,7 +391,12 @@ speed; please tell us how yours runs (see [Reporting a bug](#reporting-a-bug)).
 
 Android also has a layout editor in the pause menu for moving and resizing the on-screen buttons.
 
-### On an iPhone or iPad
+
+</details>
+
+<a id="on-an-iphone-or-ipad"></a>
+<details><summary><b>On an iPhone or iPad</b></summary>
+
 
 <details>
 <summary><b>Show the guide</b></summary>
@@ -371,26 +435,59 @@ Please tell us how it runs on yours, with your model (see [Reporting a bug](#rep
 
 </details>
 
-### Omega Ruby and Alpha Sapphire (3DS, beta)
 
-Played natively from your own game dump (a `.3ds` file; none is included), with widescreen or one
-screen, sharp 3D up to 4K, fast forward and the FullDex menus. They are in the **3DS Beta** tab.
+</details>
+
+<a id="the-3ds-games-beta"></a>
+<details><summary><b>The 3DS games (beta)</b></summary>
+
+
+Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon are played natively from your own game
+dump (a `.3ds` file; none is included), with widescreen or one screen, sharp 3D up to 4K, fast
+forward and the FullDex menus. They are in the **3DS Beta** tab.
 The game's code is built once from your dump for the best speed; until then it can still play.
 
-- **Windows:** put your `.3ds` in the roms folder and pick the game. The first time, FullDex
-  builds it (5 to 15 minutes, the list shows how it goes); then it plays.
+- **Windows and Linux (and the Steam Deck):** put your `.3ds` in the roms folder and pick the game.
+  The first time, FullDex builds it (5 to 15 minutes, the list shows how it goes); then it plays.
 - **Android (64-bit phones):** put your `.3ds` in your ROMs folder and pick the game. It is copied
   into FullDex once (about 2 GB) and starts. In the game's menu, **Build For Best Speed** builds it
   on the phone (about 25 minutes, keep it plugged in), or **Use Game Code From PC** takes the file
-  the FullDex Builder makes.
-- **Switch:** the Switch cannot build it itself. Use the
-  [FullDex Builder](https://github.com/mamesj/pokemon-fulldex/releases/tag/fulldex-builder-0.1) on a
-  Windows PC to make the game's folder from your dump, copy it into `/switch/` with your
-  `game.3ds`, and FullDex lists it.
+  **Put On My Phone** makes in FullDex on a Windows PC (the game's **Game Options**).
+- **Switch:** use FullDex 1.7 or newer on a Windows PC. Put your own `.3ds` dump in its
+  ROMs folder, open the game's **Game Options**, and choose **Put On My Switch**.
+  Insert the Switch's SD card and select it, or choose **Save To A Folder Instead**.
+  Wait for all the steps to finish. The folder option produces a complete game folder
+  to copy into `/switch/` on the SD card; the SD-card option copies it there for you.
+  Put the card back in the Switch and choose the game in FullDex's **3DS Beta** tab.
+  The separate **FullDex Builder 0.1** download is obsolete; generated `.c`, `.o` and
+  `.h` files alone are not a playable game folder. If setup fails, keep the first
+  failing step and its log when [reporting it](#reporting-a-bug).
+
+- **Mac:** being tested now. **iPhone and iPad:** later.
 
 It is a beta: back up your saves, and please [report](#reporting-a-bug) anything that goes wrong.
 
+**Custom 3DS textures:** the runtime accepts Citra-style PNG replacements in the
+game's `hd-textures` folder. See [installing a texture pack](docs/howto/3ds-texture-packs.md)
+for the folder, file naming and **3DS > HD textures** setting. The packs are supplied
+separately; compatibility of the individual packs requested in #266 still needs testing.
+
+
+</details>
+
 ## Features
+
+- **One widescreen picture** for every DS game, the touch screen's buttons beside the action, at 60 fps.
+- **FullDex Nav:** a watch with Fly, Party, Open PC, Repel, Encounters, Map, Pokédex and Bag,
+  while you play.
+- **Free Flight in every DS game** (new in 1.8; Companion > FLY > FREE FLIGHT), outdoors, in any
+  language, and in hacks built on them such as Renegade Platinum. The GBA games have it too.
+- **The Companion:** party, bag, map, Pokédex, battle info with damage ranges, the next boss's team,
+  DexNav and Nuzlocke level caps.
+- **The Hub:** cloud saves, moving Pokémon between your games, trading, and one Pokédex across all
+  of them.
+- **Your own look and ROM hacks:** themes, colours and backgrounds for the game list, and the ROM hacks built on these games.
+- What changed in each update: [Releases](../../releases).
 
 ### Settings
 
@@ -420,11 +517,27 @@ session so the damaged file can be recovered; turn resume off to start normally.
 This feature currently covers DS and FullDex's embedded GBA player, not 3DS. Mobile lifecycle behavior
 still depends on the operating system giving the app time to finish writing.
 
+For DS games on a phone, choose **Display → Screen Layout → Vertical** for two
+stacked screens with the default touch controls in a separate panel below them.
+This explicit layout requests portrait orientation on Android and iOS; other game
+layouts keep landscape orientation. Portrait defaults scale to the phone's width,
+and the existing touch editor still stores separate portrait and landscape positions.
+This change covers DS games; GBA and 3DS portrait modes remain separate work.
+
 The pause menu also has RESUME, SAVE STATE, LOAD STATE, FAST FORWARD, CHEATS
 ([below](#cheats)), RETROACHIEVEMENTS ([below](#retroachievements)), RESET GAME and QUIT
 (back to the game list). LOAD STATE takes you back to where the state was made but leaves your
 in-game save as it is; saving in the game afterwards writes over it as usual. Not every platform has
 every setting: a phone and the Switch are always full screen, for one.
+
+When **FAST FORWARD BUTTON** is set to **HOLD**, a new direction in a DS menu or
+battle briefly runs at normal speed (up to a quarter second). This lets a quick
+tap move the cursor once instead of skipping several choices. Holding the direction
+longer resumes fast forward; ordinary walking is exempt when the field is detected.
+For continuous fast forward while choosing battle commands, turn **FAST FORWARD**
+on in the pause menu, or set **FAST FORWARD BUTTON** to **TOGGLE** and press the
+button once. Press it again, or turn the menu switch off, to stop. This uses the
+existing continuous mode and keeps the cursor assistance available in Hold mode.
 
 GBA state slots are replaced only after the new state has been written and closed
 successfully. The previous successful state stays beside the slot as `.ss.previous`;
@@ -472,6 +585,9 @@ cartridge. Copy it in under the game's name, in this folder:
 | Platinum | `platinum.sav` |
 | Diamond / Pearl | `diamond.sav` / `pearl.sav` |
 | GBA games | `emerald.sav`, `ruby.sav`, `sapphire.sav` ... |
+| Omega Ruby / Alpha Sapphire (3DS) | `omegaruby.sav` / `alphasapphire.sav` |
+| X / Y (3DS) | `pokemonx.sav` / `pokemony.sav` |
+| Ultra Sun / Ultra Moon (3DS) | `ultrasun.sav` / `ultramoon.sav` |
 
 Other languages add theirs to the name (`heartgold-it.sav`, `black2-es.sav` ...).
 
@@ -488,6 +604,14 @@ Other languages add theirs to the name (`heartgold-it.sav`, `black2-es.sav` ...)
 - **SAVE BACKUPS** in a DS game's pause menu restores one of those for you: choose a dated
   backup and RESTORE AND RESTART. The save it replaces is kept beside it with
   `.before-restore.sav` added to its name.
+- **Nintendo WFC: online play and Mystery Gifts.** Nintendo's servers closed in 2014. Turn on
+  **SETTINGS > OPTIONAL FEATURES > NINTENDO WFC** and Fulldex answers the games' WFC names with
+  a community server instead (AltWFC/WFZwei by default; another by its address in
+  `wfc_server` in `settings.cfg`). Set up a Nintendo WFC connection in the game once (any
+  access point; automatic DNS is fine), then use the game's own online menus: Mystery Gift's
+  **GET VIA NINTENDO WFC**, the GTS, trades and battles. The gifts arrive one at a time through
+  the game itself, as they did from Nintendo's servers; which events are up is the community
+  server's choice, and the community servers are not run by this project.
 
 ### Updates
 
@@ -513,7 +637,7 @@ in a `cheats` folder (make it if it isn't there):
 | PC (Windows, Linux, Steam Deck) | `cheats` beside the program (next to `saves`) |
 | Linux AppImage | `~/.local/share/pokemon-ds-wide/cheats` |
 | Mac | `~/Library/Application Support/Pokemon DS Widescreen/cheats` |
-| Android | `cheats` inside the folder you chose for your ROMs |
+| Android | `FullDex/cheats` inside the shared ROM folder with the tidy layout, or your configured Cheats Folder; imported libraries can use the app's private folder |
 | iPhone and iPad | Files app: On My iPhone (or iPad) > Pokémon Fulldex > `cheats` |
 | Nintendo Switch | `/switch/pokemon-ds-wide/cheats/` on the SD card |
 
@@ -550,6 +674,7 @@ in a `cheats` folder (make it if it isn't there):
   D2000000 00000000
   ```
   melonDS's own cheat files (`IPKE.mch` and so on) work too.
+
 - **Codes for one ROM:** name the text or melonDS cheat file after the ROM, without `.nds`:
   `My Hack.txt` for `My Hack.nds`. If either ROM-specific file exists, those files take
   priority over the game-code files. ROM hacks keep their enabled cheats separately,
@@ -575,6 +700,31 @@ letter chooser with a controller or touch.
   Pictures over 2048 pixels on a side are read at a fraction of their size.
 
 ---
+
+### Add your own DS codes on Android
+
+Custom DS Action Replay files are supported; there is currently no in-app **Add Cheat**
+text editor. For SoulSilver or another DS game:
+
+1. Quit the game to the library. Open **Settings > Game List > Cheats Folder** and
+   choose a writable shared-storage folder you can open in a text editor, such as
+   `Documents/FullDex Cheats`. Allow the requested file access. This also avoids
+   needing a file manager that can open `Android/data` for an imported library.
+2. Create a plain-text file named exactly like the ROM, replacing `.nds` with `.txt`:
+   `Pokemon SoulSilver.nds` uses `Pokemon SoulSilver.txt`. Avoid an extra `.txt`
+   extension added by your editor. Alternatively use the game's cartridge code as
+   listed above; game-code names depend on the ROM's language/version.
+3. Put a cheat name on its own line, followed by its verified Action Replay code
+   lines (two eight-digit hexadecimal words per line). Start the next cheat with
+   its name on a new line. Empty lines and lines beginning with `#` or `;` are ignored.
+4. Save the file in the chosen Cheats Folder and start the game again. Open
+   **Cheats** in the pause menu; codes from your text file appear above the database
+   folders and start disabled. Enable only the code you want.
+
+Use codes for the exact game, region and revision. The example above is a file-format
+example, not a code to reuse for every game. A ROM-named `.txt` or `.mch` takes priority
+over the game-code files. This guide covers DS Action Replay files; the GBA and 3DS
+players use separate cheat systems.
 
 ## The games
 
@@ -707,6 +857,20 @@ iPhone, iPad and the Switch.
 
 ---
 
+
+### The 3DS games (beta)
+
+Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon, played natively from your own dump at 60 fps:
+recompiled once on your machine, not emulated. Widescreen or one screen, sharp 3D up to 4K, battles that
+fill the whole picture, fast forward and the FullDex menus. On Windows, Linux and the Steam Deck, Android
+and Switch; Mac being tested, iPhone and iPad later. [How to set them up](#the-3ds-games-beta).
+
+| | |
+|---|---|
+| ![Omega Ruby: Groudon awakens at the Cave of Origin, at 60 fps on one wide screen](docs/screenshots/omegaruby-groudon.jpg) | ![Omega Ruby: Mudkip against a wild Slakoth in Petalburg Woods, with FIGHT, BAG, RUN and POKÉMON](docs/screenshots/omegaruby-mudkip-battle.jpg) |
+| ![X: walking Route 18 in widescreen](docs/screenshots/x-route-18.jpg) | ![X: Chespin against a wild Pidgey](docs/screenshots/x-chespin-battle.jpg) |
+| ![Ultra Moon: the tall grass on Poni Island](docs/screenshots/ultramoon-poni-grass.jpg) | ![Ultra Moon: Decidueye against a wild Gastrodon, with the battle buttons made for one screen](docs/screenshots/ultramoon-decidueye-battle.jpg) |
+
 ## Under the hood
 
 The widescreen world is drawn by a graphics chip: your graphics card with
@@ -731,13 +895,13 @@ OLED in handheld mode; a PC has room to spare, and draws the same picture up to
 
 ## What's next
 
-- **The 3DS games**: Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon, in the works.
+- **The 3DS games out of beta**, and on the Mac, iPhone and iPad.
 - **Native ports**: the dream, hopefully for all of them. Optimistic, but we're
   aiming for it.
 
 ## Reporting a bug
 
-Open a **[bug report](https://github.com/mamesj/pokemon-fulldex/issues/new?template=bug_report.yml)**
+Open a **[bug report](https://github.com/mamesj/fulldex/issues/new?template=bug_report.yml)**
 (you need to be signed in to GitHub). The form asks for the game, your ROM's
 version and the **`game.log`** file, which says what the program did:
 
@@ -760,7 +924,7 @@ or trimming).
 ## Custom touch controls and regional profiles
 
 Android players can move and resize on-screen controls in the paused layout editor.
-The launcher and Fulldex menus offer AUTO, English, Spanish, Italian, French, German, Japanese and Korean interface languages. Embedded GBA menus follow the launcher language too. See [controls, regional games and build notes](docs/REGIONAL-AND-TOUCH-CONTROLS.md).
+The launcher and Fulldex menus offer AUTO, English, Spanish, Italian, French, German, Japanese, Korean and Portuguese (Brazil) interface languages. Embedded GBA menus follow the launcher language too. See [controls, regional games and build notes](docs/REGIONAL-AND-TOUCH-CONTROLS.md).
 
 ### Open a DS game from an Android frontend
 
@@ -815,4 +979,4 @@ open an issue and it will be taken out.
 
 ---
 
-Built with AI assistance.
+Built with AI assistance. Building it yourself: see [docs/DEVELOPING.md](docs/DEVELOPING.md).

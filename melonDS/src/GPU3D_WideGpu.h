@@ -269,7 +269,9 @@ struct WideZcPicture
 // What the picture whose memory is `pixels` (WideState::Front) is.
 bool WideZcLookup(const u32* pixels, WideZcPicture& out);
 void WideZcMarkPixels(int slot); // the frontend filled the slot's memory from its texture
-bool WideZcInUse(unsigned tex);  // a slot's picture is in tex, or the worker draws into it
+// Keep this picture's texture from being overwritten. nullptr releases it.
+unsigned WideZcHold(const u32* pixels);
+bool WideZcInUse(unsigned tex);  // a slot or the held picture uses tex, or the worker draws into it
 // The name of the 2D texture bound in the calling thread's context.
 unsigned WideZcBoundTexture();
 // After SDL presented a frame drawn from slot's texture, in SDL's context: a fence that the

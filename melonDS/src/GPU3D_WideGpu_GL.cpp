@@ -56,6 +56,7 @@ struct ZcSlot
 std::mutex ZcMutex;
 ZcSlot Zc[3];
 bool ZcOn = false; // a worker draws into the frontend's textures
+GLuint ZcHeld = 0; // the frontend's last world picture, kept across renderer restarts
 
 void ZcRelease(bool inContext)
 {
@@ -272,17 +273,32 @@ public:
 
     u32* Target(int slot, int w, int h) override
     {
-        Slots[slot].resize((size_t)w * h);
+        std::vector<u32>& v = Slots[slot];
+        const size_t n = (size_t)w * h;
+        // (Memory given up when the picture grows is kept for a few more pictures before it is freed: a picture can still
+        // be on its way to the screen a frame or three behind (frontend/main.cpp's DrawJobs), and on the Switch freed
+        // memory is gone at once, which crashed there when fast forward or LOWER RES WHEN BUSY changed the size, #129.
+        // A smaller picture uses the memory it has.)
+        TargetCalls++;
+        for (size_t i = 0; i < RetiredBufs.size();)
+            if (TargetCalls - RetiredBufs[i].second > 12) RetiredBufs.erase(RetiredBufs.begin() + (std::ptrdiff_t)i);
+            else i++;
+        if (v.capacity() < n && !v.empty())
+        {
+            RetiredBufs.emplace_back(std::move(v), TargetCalls);
+            v = std::vector<u32>();
+        }
+        v.resize(n);
 #ifdef __ANDROID__
         if (ZeroCopy)
         {
             std::lock_guard<std::mutex> lock(ZcMutex);
-            Zc[slot].Pixels = Slots[slot].data();
+            Zc[slot].Pixels = v.data();
             Zc[slot].W = w;
             Zc[slot].H = h;
         }
 #endif
-        return Slots[slot].data();
+        return v.data();
     }
 
     bool Submit(WideGpuFrame& f, int slot) override
@@ -517,7 +533,9 @@ private:
             ZcSlot& z = Zc[slot];
             z.Drawn = 0;
             z.HasPixels = false;
-            if (!WideZcWantPixels.load() && z.Offered && z.OfferedW == W && z.OfferedH == H)
+            // (If the frontend still holds this texture, draw into FinalFBO and read back as
+            // usual. On the next published world the frontend can release the old texture.)
+            if (!WideZcWantPixels.load() && z.Offered && z.Offered != ZcHeld && z.OfferedW == W && z.OfferedH == H)
             {
                 tex = z.Drawing = z.Offered;
                 wait = z.ReadFence;
@@ -670,6 +688,8 @@ private:
     ClipControlFn ClipControl = nullptr;
     InvalidateFn Invalidate = nullptr;
     std::vector<u32> Slots[3];
+    std::vector<std::pair<std::vector<u32>, u64>> RetiredBufs; // (given up at a size change, and when: see Target)
+    u64 TargetCalls = 0;
     u64 TexVersion = 0;
 };
 }
@@ -981,9 +1001,19 @@ void WideZcMarkPixels(int slot)
     if (slot >= 0 && slot < 3) Zc[slot].HasPixels = true;
 }
 
+unsigned WideZcHold(const u32* pixels)
+{
+    std::lock_guard<std::mutex> lock(ZcMutex);
+    if (!pixels) return ZcHeld = 0;
+    for (const ZcSlot& z : Zc)
+        if (z.Pixels == pixels && z.Drawn) return ZcHeld = z.Drawn;
+    return 0;
+}
+
 bool WideZcInUse(unsigned tex)
 {
     std::lock_guard<std::mutex> lock(ZcMutex);
+    if (ZcHeld == tex) return true;
     for (const ZcSlot& z : Zc)
         if (z.Drawn == tex || z.Drawing == tex) return true;
     return false;

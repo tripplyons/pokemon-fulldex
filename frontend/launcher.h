@@ -1,11 +1,8 @@
 #pragma once
-// FullDex's version, shown on the About page and written to the log (releases from 1.6 on are numbered,
-// tagged vMAJOR.MINOR.PATCH). A build can set its own with -DFULLDEX_VERSION="...".
-#ifndef FULLDEX_VERSION
-#define FULLDEX_VERSION "1.6"
-#endif
+#include "version.h"
 #include <pthread.h>
 #include <functional>
+#include <chrono>
 // The game picker of the all-games download (one program for every game): finds the players'
 // ROMs, reads each one's name and icon from the ROM itself (every DS game carries a 32x32 icon
 // and its title in its banner), and draws the list. Kept free of any platform so that it can be
@@ -14,6 +11,7 @@
 #include <algorithm>
 #include <climits>
 #include <filesystem>
+#include "config_lines.h"
 #include "folders.h" // (FOLDERS; here, outside any namespace: saves_page.h, inside one, includes it too)
 #include "regional_profiles.h"
 #include <cstdint>
@@ -44,6 +42,7 @@
 #include "optional_features.h"
 #include "cloud_saves.h"
 #include "hub_link.h"
+#include "icons_3ds.h" // (the Hub's Kalos and Alola icons, from Ultra Sun / Ultra Moon or Sun / Moon)
 #include "theme_pack.h"
 #include "launcher_text.h"
 #include "launcher_fonts.h"
@@ -54,6 +53,7 @@
 #include "play_time.h"
 #include "state_slots.h"
 #include "save_backups.h"
+#include "memory_link.h" // (here, outside any namespace: saves_page.h, inside one, includes it too)
 #ifdef SSR_POKEMON_HUB
 #include "pokemon_hub.h"
 #include "companion_rom.h"
@@ -264,6 +264,7 @@ struct Game
     std::string where;
     // A game on its way (AddComingSoon): its tile says so and it cannot be played.
     bool comingSoon = false;
+    bool addRom = false; // (a 3DS game with no dump found: its tile says Add ROM, so players see it is there to play)
     long long soonAt = 0; // (UTC seconds) a game coming on a set day: its tile counts down to it
     bool favourite = false;
     std::string customName; // the player's own name for it (Rename; fulldex-names.txt), empty: its own
@@ -280,6 +281,9 @@ struct Game
     std::string baseSave;
     // A patch file that could not be made into a game: why (shown, and it cannot be played).
     std::string problem;
+    // A 3DS game found as a dump where it cannot be built (the Switch): choosing it says how to set
+    // it up on a Windows PC (Put On My Switch).
+    bool needsSetup = false;
 };
 
 inline std::string& ContinueRom() { static std::string r; return r; } // the game played last (last-game.txt)
@@ -320,15 +324,26 @@ inline std::function<std::string(const Game&)>& PlatformEntryLabel() { static st
 // Whether the launcher itself is in Steam ("IN STEAM") or not, for the settings row.
 inline std::function<std::string()>& PlatformLauncherState() { static std::function<std::string()> f; return f; }
 #if defined(__ANDROID__) || (!defined(SSR_PHONE) && !defined(__SWITCH__))
-inline int PopupCount() { return 8; } // (Android's phone home, or the desktop's Steam/Desktop entry)
+inline int PopupBase() { return 8; } // (Android's phone home, or the desktop's Steam/Desktop entry)
 #else
-inline int PopupCount() { return 7; }
+inline int PopupBase() { return 7; }
 #endif
+// (Windows: a 3DS game's menu also has Put On My Switch and Put On My Phone after Play, items 8 and 9;
+// set as the menu is drawn, for the game it is drawn for.)
+inline bool& Popup3ds() { static bool b = false; return b; }
+inline int PopupCount() { return PopupBase() + (Popup3ds() ? 2 : 0); }
 // The game's menu in the order shown: Play, Manage Saves, Add To Home, Rename, Change Picture, Add To
 // Tab, Remove Game (row -> what it is, PopupLabel's numbers).
-inline int PopupItem(int row) { static const int order[] = { 0, 4, 1, 7, 2, 3, 5, 6 }; return row >= 0 && row < PopupCount() ? (PopupCount() == 8 ? order[row] : order[row < 3 ? row : row + 1]) : row; }
+inline int PopupItem(int row)
+{
+    if (Popup3ds()) { if (row == 1 || row == 2) return row + 7; if (row > 2) row -= 2; }
+    static const int order[] = { 0, 4, 1, 7, 2, 3, 5, 6 };
+    return row >= 0 && row < PopupBase() ? (PopupBase() == 8 ? order[row] : order[row < 3 ? row : row + 1]) : row;
+}
 inline std::string PopupLabel(const Game& g, int i)
 {
+    if (i == 8) return "Put On My Switch";
+    if (i == 9) return "Put On My Phone";
     static const char* n[] = { "Play", "", "Rename", "Change Picture", "Manage Saves", "Add To Tab", "Remove Game", "Add To Phone Home Screen" };
 #ifdef __ANDROID__
     // (A 3DS game inside the app: its game code, from a PC's FullDex Builder or built on the phone.)
@@ -552,23 +567,20 @@ constexpr int Art = 224;
 // Omega Ruby on the 3DS (its picture as any game's: icons/ECRA.jpg, or SSR_PC_ART's ECRA.jpg).
 inline void AddComingSoon(std::vector<Game>& games)
 {
-    Game g;
-    g.platform = N3DS;
-    g.code = "ECRA";
-    g.rom = "coming-soon:ECRA"; // (never a file: so never the last game played, nor started)
-    g.name = "POKEMON OMEGA RUBY";
-    g.comingSoon = true;
-    g.soonAt = 1794441600LL; // (12 November 2026, 00:00 UTC: Omega Ruby and Alpha Sapphire come together)
-    games.push_back(std::move(g));
-    // Alpha Sapphire, the same day.
-    Game a;
-    a.platform = N3DS;
-    a.code = "ECLA";
-    a.rom = "coming-soon:ECLA";
-    a.name = "POKEMON ALPHA SAPPHIRE";
-    a.comingSoon = true;
-    a.soonAt = 1794441600LL;
-    games.push_back(std::move(a));
+    // (Every 3DS game, so players see them: a dump found takes the tile's place (N3ds::DropPlaceholders); where
+    // the game plays and none is found, the tile says Add ROM; where it cannot play yet, Coming Soon.)
+    static const char* const titles[][2] = { { "EKJA", "POKEMON X" }, { "EK2A", "POKEMON Y" }, { "ECRA", "POKEMON OMEGA RUBY" },
+                                             { "ECLA", "POKEMON ALPHA SAPPHIRE" }, { "A2AA", "POKEMON ULTRA SUN" }, { "A2BA", "POKEMON ULTRA MOON" } };
+    for (const auto& t : titles)
+    {
+        Game g;
+        g.platform = N3DS;
+        g.code = t[0];
+        g.rom = std::string("coming-soon:") + t[0]; // (never a file: so never the last game played, nor started)
+        g.name = t[1];
+        g.comingSoon = true;
+        games.push_back(std::move(g));
+    }
 }
 
 // The day it comes, as "Release: 12 Nov 2026" ("" without a day, or once it has come).
@@ -588,6 +600,7 @@ inline std::string ComingSoonDate(const Game& g)
 inline std::string ComingSoonText(const Game& g)
 {
     if (!g.comingSoon) return "";
+    if (g.addRom) return "Add ROM";
     const long long left = g.soonAt > 0 ? g.soonAt - (long long)std::time(nullptr) : 0;
     if (left <= 0) return "Coming Soon";
     const long long mins = (left + 59) / 60;
@@ -1107,6 +1120,55 @@ inline void AdoptHackSaves(std::vector<Game>& games, const std::function<std::st
     }
 }
 
+// Two ROMs of one game in one folder, neither told apart as a hack (a full-size Renegade Platinum
+// beside Platinum, Discord 15 Nov): both played from the game's one save, each over the other's. The
+// one that is not a clean release plays as a hack, with a save of its own; when none is (two dumps of
+// one's own, or two hacks that kept the game's size), every one but the first by file name. A ROM still
+// being read is left for a later look. wait: read it now (before a game starts).
+inline bool SharesGameSave(const std::vector<Game>& games, size_t index, RomHacks::Cache& cache, bool wait)
+{
+    const Game& g = games[index];
+    if (g.platform != DS || !g.known || g.hack) return false;
+    const std::string key = RomHacks::Cache::Key(g.rom, "ds-v5");
+    std::string mine;
+    if (wait) RomHacks::CheckDs(g.rom, g.code, cache, true);
+    if (!cache.Get(key, mine) || mine == "clean") return false;
+    for (size_t j = 0; j < games.size(); j++)
+    {
+        const Game& o = games[j];
+        if (j == index || o.platform != DS || !o.known || o.hack || o.code != g.code || o.folder != g.folder || o.saveName != g.saveName) continue;
+        if (wait) RomHacks::CheckDs(o.rom, o.code, cache, true);
+        std::string theirs;
+        if (!cache.Get(RomHacks::Cache::Key(o.rom, "ds-v5"), theirs)) continue;
+        if (theirs == "clean" || o.rom < g.rom) return true;
+    }
+    return false;
+}
+// Each such ROM made a hack (its own name and save; the game's save copied to it the first time, as
+// AdoptHackSaves does, so whichever game was played last is not lost). Between BeginScan and EndScan.
+inline void SplitSharedSaves(std::vector<Game>& games, const std::function<std::string(const Game&, const std::string&)>& savePath)
+{
+    if (!ScanCache()) return;
+    std::vector<size_t> split;
+    for (size_t i = 0; i < games.size(); i++)
+        if (SharesGameSave(games, i, *ScanCache(), false)) split.push_back(i);
+    for (size_t i : split)
+    {
+        Game& g = games[i];
+        const KnownGame* k = Known(g.code);
+        if (!k) continue;
+        g.hack = true;
+        g.baseSave = k->save;
+        g.name = HackName(g.rom);
+        g.saveName = HackSave(g.rom);
+        const std::string own = savePath(g, g.saveName), base = savePath(g, g.baseSave);
+        if (!RomHacks::Exists(own) && RomHacks::Exists(base) && RomHacks::CopyFile(base, own))
+            fprintf(stderr, "[launcher] %s: shared %s with another copy of its game; a copy is its own save now (%s)\n", g.rom.c_str(), base.c_str(), own.c_str());
+        g.hasSave = RomHacks::Exists(own);
+        fprintf(stderr, "[launcher] %s: another ROM of %s is in the list; this one plays as a hack\n", g.rom.c_str(), k->name);
+    }
+}
+
 // Before a DS game starts: its ROM checked for certain (waiting while it is read, the first time),
 // so that a hack never plays with its game's save. games[index] is the game; cacheFolder holds
 // rom-check.txt (BeginScan's folder).
@@ -1164,6 +1226,7 @@ inline void ConfirmHack(std::vector<Game>& games, size_t index, const std::strin
                 cache.Put(regionalKey, hack ? "modified" : "clean");
             }
         }
+    if (!hack) hack = SharesGameSave(games, index, cache, true);
     cache.Save(false);
     if (!hack) return;
     g.hack = true;
@@ -1249,19 +1312,11 @@ inline Theme ThemeNamed(const std::string& colour)
 inline std::string ConfigValue(const std::string& cfg, const char* key)
 {
     std::string out;
-    if (FILE* f = fopen(cfg.c_str(), "r"))
-    {
-        char buf[512];
-        const size_t n = strlen(key);
-        while (fgets(buf, sizeof buf, f))
-            if (!strncmp(buf, key, n) && buf[n] == '=')
-            {
-                out = buf + n + 1;
-                while (!out.empty() && (out.back() == '\n' || out.back() == '\r')) out.pop_back();
-            }
-        fclose(f);
-    }
-    return out;
+    const size_t n = strlen(key);
+    const bool read = ConfigLines::ForEach(cfg, [&](const std::string& line) {
+        if (line.size() > n && !line.compare(0, n, key) && line[n] == '=') out = line.substr(n + 1);
+    });
+    return read ? out : std::string();
 }
 
 // The GBA games (Pokemon GBA Widescreen, built in) take the DS games' settings where both have
@@ -1370,6 +1425,19 @@ struct Grid
     int cw = 0, ch = 0, colStep = 0, rowStep = 0;
     bool horiz = false; // (a phone sideways: one row of cards that scrolls along, not down)
 };
+// The 3DS setup's dialog (21, n3ds_setup.h): what it shows besides its title, words and rows: the
+// steps along the top, the list of what it is doing (0 to come, 1 under way, 2 done) and a bar.
+struct SetupView { std::vector<std::string> steps; int step = -1; std::vector<std::pair<std::string, int>> list; float progress = -1; std::string under; };
+inline SetupView& SetupShown() { static SetupView v; return v; }
+inline int SetupExtraHeight(float u)
+{
+    const SetupView& v = SetupShown();
+    int h = 0;
+    if (!v.steps.empty()) h += (int)(42 * u);
+    h += (int)v.list.size() * (int)(32 * u);
+    if (v.progress >= 0) h += (int)(48 * u);
+    return h;
+}
 // The glass launcher (DrawGlass) on landscape screens with the clean font; the classic list otherwise.
 inline bool& GlassOn() { static bool on = true; return on; }
 // A phone: its text and buttons bigger (the design 480 high sideways, 405 wide upright), the Tiles layout whichever way it is held.
@@ -2460,16 +2528,10 @@ inline int RomActions()
 inline bool SetConfigLine(const std::string& cfg, const std::string& key, const std::string& value)
 {
     std::vector<std::string> lines;
-    if (FILE* f = fopen(cfg.c_str(), "r"))
+    if (!ConfigLines::Read(cfg, lines))
     {
-        char buf[1024];
-        while (fgets(buf, sizeof buf, f))
-        {
-            std::string l = buf;
-            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
-            lines.push_back(l);
-        }
-        fclose(f);
+        fprintf(stderr, "[settings] %s could not be read completely: %s not saved, the file is left as it is\n", cfg.c_str(), key.c_str());
+        return false;
     }
     bool found = false;
     for (std::string& l : lines)
@@ -2527,6 +2589,87 @@ inline void OpenAddToTab(const std::string& rom)
     F.kbRom = rom;
 }
 // A on a tab: Move Left, Move Right, Hide Tab; a tab of the player's own also Rename and Delete.
+// FIRST START (and Settings > SET UP AGAIN): a few questions that set FullDex up for the device, one dialog each, then
+// where the ROMs go. Each answer is written to settings.cfg at once; setup_done=1 at the end (or on Skip).
+struct SetupEnv { std::string cfg, roms; int w = 0, h = 0; };
+inline SetupEnv& Setup() { static SetupEnv e; return e; }
+inline bool AddRomsShown(int set = -1) { static bool shown = false; if (set >= 0) shown = set != 0; return shown; }
+inline int (&AddRomsRect())[4] { static int r[4] = { 0, 0, 0, 0 }; return r; }
+inline bool AddRomsAt(int x, int y) { const int* r = AddRomsRect(); return AddRomsShown() && r[2] > 0 && x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3]; }
+inline std::string AddRomsWhere()
+{
+#if defined(__ANDROID__)
+    return LauncherText::Tr("Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.");
+#elif defined(SSR_IOS)
+    return LauncherText::Tr("Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.");
+#elif defined(__SWITCH__)
+    return LauncherText::Tr("Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.");
+#else
+    const std::string r = Setup().roms;
+    return LauncherText::Tr("Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.") +
+           (r.empty() ? std::string() : "  " + r);
+#endif
+}
+inline void OpenSetup(int step)
+{
+    GlassFocus& F = Focus();
+#ifndef __ANDROID__
+    if (step == 1) step = 2; // (a second screen: Android's dual-screen phones and handhelds only)
+#endif
+    F.dialog = 30;
+    F.drow = 0;
+    switch (step)
+    {
+    case 0:
+        F.dTitle = "Welcome To FullDex";
+        F.dMsg = "A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.";
+        F.dItems = { "Start", "Skip For Now" }; F.dPaths = { "#go|1", "#done" };
+        break;
+    case 1:
+        F.dTitle = "Your Screens";
+        F.dMsg = "Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?";
+        F.dItems = { "One Screen", "Two Screens" }; F.dPaths = { "#go|2", "#second|3" };
+        break;
+    case 2:
+        F.dTitle = "The DS Screens";
+        F.dMsg = "How should a DS game's two screens be shown?";
+        F.dItems = { "One Widescreen Picture (Recommended)", "Side By Side", "One Above The Other" };
+        F.dPaths = { "view=merged|3", "view=side|3", "view=vertical|3" };
+        break;
+    case 3:
+        F.dTitle = "Your Screen";
+        F.dMsg = LauncherText::Tr("DS games can fill your screen, or keep the DS's own shape with bars at the sides.") +
+                 (Setup().w > 0 ? "  (" + std::to_string(Setup().w) + " x " + std::to_string(Setup().h) + ")" : std::string());
+        F.dItems = { "Fill My Screen (Recommended)", "Keep The DS Shape (4:3)" }; F.dPaths = { "aspect=auto|4", "aspect=4:3|4" };
+        break;
+    case 4:
+        F.dTitle = "How You Play";
+        F.dMsg = "What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.";
+        F.dItems = { "Touch Screen", "Controller", "Keyboard And Mouse" }; F.dPaths = { "pad_touch=0|5", "pad_touch=1|5", "pad_touch=0|5" };
+        break;
+    default:
+        F.dTitle = "Add Your Games";
+        F.dMsg = AddRomsWhere();
+        if (CanChooseRomFolder()) { F.dItems = { "Choose ROMs Folder", "Done" }; F.dPaths = { "#roms", "#done" }; }
+        else { F.dItems = { "Done" }; F.dPaths = { "#done" }; }
+        break;
+    }
+}
+// A setup answer: 0 nothing more, 1 closed, 2 choose the ROMs folder (closed), 3 a second screen (DS split; then on).
+inline int SetupPick(const std::string& pick)
+{
+    const std::string cfg = Setup().cfg;
+    const size_t bar = pick.find('|');
+    const int next = bar == std::string::npos ? -1 : atoi(pick.c_str() + bar + 1);
+    if (pick == "#done" || pick == "#close" || pick.empty()) { SetConfigLine(cfg, "setup_done", "1"); Focus().dialog = 0; return 1; }
+    if (pick == "#roms") { SetConfigLine(cfg, "setup_done", "1"); Focus().dialog = 0; return 2; }
+    if (!pick.compare(0, 4, "#go|")) { OpenSetup(next); return 0; }
+    if (!pick.compare(0, 7, "#second")) { SetConfigLine(cfg, "view", "top"); OpenSetup(next); return 3; }
+    const size_t eq = pick.find('=');
+    if (eq != std::string::npos && eq < bar) SetConfigLine(cfg, pick.substr(0, eq), pick.substr(eq + 1, bar - eq - 1));
+    OpenSetup(next);
+    return 0;
+}
 inline void OpenTabMenu(int t)
 {
     GlassFocus& F = Focus();
@@ -2940,6 +3083,24 @@ inline bool MonIcon(int species, bool egg, std::vector<uint32_t>& out)
                 fclose(f);
                 fprintf(stderr, "[hub] Pokemon icons from %s: %zu\n", pick->rom.c_str(), m.monIcons.size());
             }
+    }
+    // (Kalos and Alola, #650 on, which no DS game has: a 3DS game's own box icons, the first of the player's 3DS
+    // games that has them (Ultra Sun / Ultra Moon, Sun / Moon).)
+    if (species >= 650 && !egg)
+    {
+        static Icons3ds::Set set3;
+        static bool tried3 = false;
+        if (!tried3)
+        {
+            tried3 = true;
+            for (const Game& g : RomList())
+                if (g.known && g.platform == N3DS && Icons3ds::Load(g.rom, set3))
+                {
+                    fprintf(stderr, "[hub] Kalos and Alola icons from %s: %zu\n", g.rom.c_str(), set3.icons.size());
+                    break;
+                }
+        }
+        if (Icons3ds::Icon(set3, species, out)) return true;
     }
     return I.meta.MonIcon(species, egg, out);
 }
@@ -4519,7 +4680,7 @@ inline int ThemePick(const std::string& pick)
 }
 // (The Fulldex Discord: people to trade with, help, news. The Hub's last row.)
 static const char* const kDiscordUrl = "https://discord.gg/pnGeMYyJR";
-static const char* const kReleasesUrl = "https://github.com/mamesj/pokemon-fulldex/releases";
+static const char* const kReleasesUrl = "https://github.com/mamesj/fulldex/releases";
 #ifdef SSR_POKEMON_HUB
 inline int DexPageRows(); // (dex_page.h)
 #endif
@@ -4817,12 +4978,41 @@ inline const char* AboutLinkAt(int mx, int my)
 }
 inline std::string AboutUrl(int row)
 {
-    return row == 0 ? "https://buymeacoffee.com/mamesj" : row == 2 ? "https://github.com/mamesj/pokemon-fulldex/issues" : row == 4 ? "https://github.com/mamesj/pokemon-fulldex" : row == 3 ? "https://github.com/mamesj/pokemon-fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt" : "";
+    return row == 0 ? "https://buymeacoffee.com/mamesj" : row == 2 ? "https://github.com/mamesj/fulldex/issues" : row == 4 ? "https://github.com/mamesj/fulldex" : row == 3 ? "https://github.com/mamesj/fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt" : "";
+}
+// Not a page: REPORT A BUG's row and card copy the diagnostics (the platform's launcher does it).
+inline const char* const kDiagnosticsUrl = "#diagnostics";
+// (The About page's Copy Diagnostics card: a press highlight, then what happened. Both are shown
+// on the card itself, because the launcher's bottom note is out of the way on a handheld.)
+enum { DIAG_NONE, DIAG_COPIED, DIAG_SAVED, DIAG_FAILED };
+inline std::chrono::steady_clock::time_point& DiagnosticsDoneAt()
+{
+    static std::chrono::steady_clock::time_point at{};
+    return at;
+}
+inline int& DiagnosticsResult()
+{
+    static int result = DIAG_NONE;
+    return result;
+}
+inline bool DiagnosticsDone()
+{
+    return std::chrono::steady_clock::now() - DiagnosticsDoneAt() < std::chrono::seconds(6);
+}
+inline std::chrono::steady_clock::time_point& DiagnosticsPressedAt()
+{
+    static std::chrono::steady_clock::time_point at{};
+    return at;
+}
+inline bool DiagnosticsPressed()
+{
+    return std::chrono::steady_clock::now() - DiagnosticsPressedAt() < std::chrono::milliseconds(250);
 }
 // The page a row of a page opens (none: "").
 inline std::string PageUrl(int page, int row)
 {
     if (page == SIDE_HUB) return HubTop() && row == 3 ? kDiscordUrl : "";
+    if (page == SIDE_ABOUT && row == 2) return kDiagnosticsUrl;
     return page == SIDE_ABOUT ? AboutUrl(row) : "";
 }
 inline const char* PlatformLabel()
@@ -6826,7 +7016,7 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
     const int lhA = stkA ? 5 * (rowH + rg) + 2 * pad : bottom - top, pTop = stkA ? top + lhA + (int)(18 * u) : top;
     Menu::FrostBox(c, solid, L, top, lw, lhA, 18 * u);
     static const char* names[] = { "Support", "Credits", "Report A Bug", "Licences", "Website" };
-    static const int icons[] = { Glass::I_SPARKLE, Glass::I_PEOPLE, Glass::I_INFO, Glass::I_LAYERS, Glass::I_GLOBE };
+    static const int icons[] = { Glass::I_SPARKLE, Glass::I_PEOPLE, Glass::I_BUG, Glass::I_LAYERS, Glass::I_GLOBE };
     F.pX = L + pad; F.pY = top + pad; F.pW = lw - 2 * pad; F.pRow = rowH + rg;
     for (int i = 0; i < 5; i++)
     {
@@ -6864,14 +7054,17 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
         for (const std::string& l : WrapLines(s, 16 * u, pw - 2 * ip)) { GT(c, px + ip, y + 11 * u, l, 16 * u, text, false); y += (int)(24 * u); }
         y += (int)(10 * u);
     };
-    auto card = [&](int x, int cy, int w, int h, const std::string& a, const std::string& b) {
+    auto card = [&](int x, int cy, int w, int h, const std::string& a, const std::string& b, int icon = -1, uint32_t subColour = 0, bool pressed = false) {
         TextLow() = std::max(TextLow(), cy + h);
-        Glass::Round(c, x, cy, w, h, 12 * u, 0x14FFFFFFu);
+        Glass::Round(c, x, cy, w, h, 12 * u, pressed ? 0x2EFFFFFFu : 0x14FFFFFFu);
         float fa = 16 * u, fb = 13 * u;
-        while (fa > 10 * u && GW(a, fa, true) > w - (int)(28 * u)) fa -= u;
-        while (fb > 9 * u && GW(b, fb, true) > w - (int)(28 * u)) fb -= u;
-        GT(c, x + (int)(14 * u), cy + h * 0.36f, a, fa, text, true);
-        GT(c, x + (int)(14 * u), cy + h * 0.70f, b, fb, hint, true);
+        const int tx = x + (icon >= 0 ? (int)(48 * u) : (int)(14 * u));
+        const int room = w - (icon >= 0 ? (int)(64 * u) : (int)(28 * u));
+        if (icon >= 0) Glass::DrawIcon(c, icon, x + (int)(26 * u), cy + h * 0.5f, 13 * u, text);
+        while (fa > 10 * u && GW(a, fa, true) > room) fa -= u;
+        while (fb > 9 * u && GW(b, fb, true) > room) fb -= u;
+        GT(c, tx, cy + h * 0.36f, a, fa, text, true);
+        GT(c, tx, cy + h * 0.70f, b, fb, subColour ? subColour : hint, true);
     };
 #ifdef __SWITCH__
     const char* open = "Open it on your phone or PC";
@@ -6899,10 +7092,13 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
         }
     };
     AboutLinks().clear();
-    auto link = [&](int lx, int ly, int lw, int lh, const char* url) {
+    auto hit = [&](int lx, int ly, int lw, int lh, const char* url) {
         const int linkTop = stkA ? std::max(ly, pTop) : ly;
         const int linkBottom = stkA ? std::min(ly + lh, bottom) : ly + lh;
         if (linkBottom > linkTop) AboutLinks().push_back({ lx, linkTop, lw, linkBottom - linkTop, url });
+    };
+    auto link = [&](int lx, int ly, int lw, int lh, const char* url) {
+        hit(lx, ly, lw, lh, url);
         Glass::DrawIcon(c, Glass::I_CHEVRON_R, lx + lw - (int)(18 * u), ly + lh * 0.5f, 7 * u, hint);
     };
     if (F.prow == 0)
@@ -6981,16 +7177,38 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
     else if (F.prow == 2)
     {
         heading("Report A Bug");
-        para("Found something wrong? Open an issue on the GitHub page: say which game, which device, and what happened just before.");
-        para("A screenshot helps, and so does game.log from the folder Fulldex runs from.");
-        card(px + ip, y, pw - 2 * ip, (int)(64 * u), "github.com/mamesj/pokemon-fulldex/issues", open);
-        link(px + ip, y, pw - 2 * ip, (int)(64 * u), "https://github.com/mamesj/pokemon-fulldex/issues");
+        para("Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.");
+        para("A screenshot helps too. Nothing is sent until you paste it.");
+        // (One primary action, then the issues page as a plain link: they are not the same kind of choice.)
+        const int result = DiagnosticsDone() ? DiagnosticsResult() : DIAG_NONE;
+        const int ch = (int)(64 * u);
+        const char* sub = result == DIAG_COPIED ? "DIAGNOSTICS COPIED"
+                        : result == DIAG_SAVED ? "SAVED TO diagnostics.txt"
+                        : result == DIAG_FAILED ? "COULD NOT SAVE DIAGNOSTICS"
+                        : "Version, device, settings and the last 200 lines of game.log";
+        const uint32_t good = 0xFF7BE0A0u, bad = 0xFFFF8080u;
+        card(px + ip, y, pw - 2 * ip, ch, "Copy Diagnostics", sub, Glass::I_BUG,
+             result == DIAG_FAILED ? bad : result != DIAG_NONE ? good : 0, DiagnosticsPressed());
+        hit(px + ip, y, pw - 2 * ip, ch, kDiagnosticsUrl);
+        y += ch;
+        // (The line the player needs next, right under the button rather than in the bottom note.)
+        if (result == DIAG_COPIED || result == DIAG_SAVED)
+        {
+            GT(c, px + ip, y + 12 * u, result == DIAG_COPIED ? "Paste it into your report." : "Attach diagnostics.txt to your report.",
+               16 * u, good, true);
+            y += (int)(30 * u);
+        }
+        y += (int)(12 * u);
+        const int linkW = GW("Open the GitHub issues page", 15 * u, true) + (int)(44 * u);
+        GT(c, px + ip, y + 10 * u, "Open the GitHub issues page", 15 * u, text, true);
+        link(px + ip, y, linkW, (int)(32 * u), "https://github.com/mamesj/fulldex/issues");
+        TextLow() = std::max(TextLow(), y + (int)(32 * u));
     }
     else if (F.prow == 3)
     {
         heading("Licences");
-        static const char* const licUrl[6] = { "https://github.com/mamesj/pokemon-fulldex", "https://github.com/melonDS-emu/melonDS", "https://github.com/lidor30/pokedaisy",
-            "https://github.com/switchbrew/nx-hbloader", "https://mgba.io", "https://github.com/mamesj/pokemon-fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt" };
+        static const char* const licUrl[6] = { "https://github.com/mamesj/fulldex", "https://github.com/melonDS-emu/melonDS", "https://github.com/lidor30/pokedaisy",
+            "https://github.com/switchbrew/nx-hbloader", "https://mgba.io", "https://github.com/mamesj/fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt" };
         static const char* lic[][2] = {
             { "Fulldex", "GPL-3.0-or-later" }, { "melonDS", "GPL-3.0" }, { "Pok\xC3\xA9" "Daisy readers", "GPL-3.0" },
             { "HOME Menu icon loader (nx-hbloader)", "GPL-3.0" }, { "mGBA", "MPL-2.0" }, { "The launcher's fonts", "SIL Open Font License" } };
@@ -7026,7 +7244,7 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
                 link(px + ip, y, pw - 2 * ip, rh, licUrl[i]);
                 y += rh + (int)(6 * u); } });
         bl.push_back({ (int)(4 * u) + paraH(p1), [&]() { y += (int)(4 * u); para(p1); } });
-        bl.push_back({ (int)(78 * u), [&]() { card(px + ip, y, pw - 2 * ip, (int)(64 * u), "FONT-LICENSES.txt", open); link(px + ip, y, pw - 2 * ip, (int)(64 * u), "https://github.com/mamesj/pokemon-fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt"); y += (int)(78 * u); } });
+        bl.push_back({ (int)(78 * u), [&]() { card(px + ip, y, pw - 2 * ip, (int)(64 * u), "FONT-LICENSES.txt", open); link(px + ip, y, pw - 2 * ip, (int)(64 * u), "https://github.com/mamesj/fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt"); y += (int)(78 * u); } });
         bl.push_back({ paraH(p2), [&]() { para(p2); } });
         runBlocks(bl, rh + (int)(6 * u));
     }
@@ -7034,8 +7252,8 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
     {
         heading("Website");
         para("Downloads, the latest changes and the full instructions are on the GitHub page.");
-        card(px + ip, y, pw - 2 * ip, (int)(64 * u), "github.com/mamesj/pokemon-fulldex", open);
-        link(px + ip, y, pw - 2 * ip, (int)(64 * u), "https://github.com/mamesj/pokemon-fulldex");
+        card(px + ip, y, pw - 2 * ip, (int)(64 * u), "github.com/mamesj/fulldex", open);
+        link(px + ip, y, pw - 2 * ip, (int)(64 * u), "https://github.com/mamesj/fulldex");
         y += (int)(84 * u);
         para("Tips are welcome but never expected: see Support, at the top of this page.");
     }
@@ -7197,6 +7415,8 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
                     + "/b" + std::to_string(Focus().banner) + "/q" + std::to_string(Focus().popup) + "/m" + std::to_string(menuGame)
                     + (Focus().page == SIDE_ROMS ? "/r" + std::to_string(Focus().pact) + "," + std::to_string(RomList().size()) + ","
                        + std::to_string(std::count_if(RomList().begin(), RomList().end(), [](const Game& g) { return g.hidden; })) : std::string());
+    if (Focus().page == SIDE_ABOUT) // (the Copy Diagnostics card's press and result: the page may be a cached picture)
+        key += "/diag" + std::to_string(DiagnosticsDone() ? DiagnosticsResult() : 0) + (DiagnosticsPressed() ? "p" : "");
     if (Focus().page >= 0) key += "/scroll" + std::to_string(Focus().dScroll) + "," + std::to_string(Focus().rScroll) + "," + std::to_string(Focus().nScroll);
     key += GridOnly() ? "/grid-only" : "/banner";
     for (const Game& g : games) key += "|" + g.rom + g.customName + (g.favourite ? "*" : "") + sig(g) + (g.soonAt ? ComingSoonText(g) : std::string());
@@ -7219,7 +7439,7 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
             DrawCover(c, g, tx0, ty0, t, t, 8 * u);
             if (g.comingSoon) Glass::Round(c, tx0, ty0, t, t, 8 * u, 0x99000000u);
             const int nx = tx0 + t + (int)(14 * u);
-            const std::string sub = g.comingSoon ? std::string("Coming Soon") : !g.known ? std::string("Not Playable") : g.platform == N3DS ? std::string(g.built ? "3DS Beta \xC2\xB7 Built" : "3DS Beta") : std::string(PlatformName(g.platform));
+            const std::string sub = g.comingSoon ? std::string(g.addRom ? "Add ROM" : "Coming Soon") : !g.known ? std::string("Not Playable") : g.platform == N3DS ? std::string(g.built ? "3DS Beta \xC2\xB7 Built" : "3DS Beta") : std::string(PlatformName(g.platform));
             const int sw = GW(sub, 13 * u, true);
             GTFit(c, nx, y + rh * 0.5f, ShortName(g), 17 * u, x + grid.cw - nx - sw - (int)(30 * u), text, true);
             GT(c, x + grid.cw - (int)(16 * u) - sw, y + rh * 0.5f, sub, 13 * u, !g.known && !g.comingSoon ? 0xFFF2A08Au : hint, true);
@@ -7240,7 +7460,17 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
         std::string name = ShortName(g);
         float npx = 17 * u;
         // (A 3DS game whose code is built says so beside 3DS.)
-        const std::string tag = g.platform == N3DS ? (g.built ? "3DS Beta \xC2\xB7 Built" : "3DS Beta") : PlatformName(g.platform);
+        std::string tag = g.platform == N3DS ? (g.built ? "3DS Beta \xC2\xB7 Built" : "3DS Beta") : PlatformName(g.platform);
+        // (A long name keeps its size: a 3DS game's tag gets shorter first, 3DS Beta \xC2\xB7 Built, 3DS \xC2\xB7 Built, Built, or 3DS Beta, 3DS.)
+        if (g.platform == N3DS)
+        {
+            static const char* const builtTags[] = { "3DS \xC2\xB7 Built", "Built" };
+            static const char* const plainTags[] = { "3DS" };
+            const char* const* tags = g.built ? builtTags : plainTags;
+            const int count = g.built ? 2 : 1;
+            for (int i = 0; i < count; i++)
+                if (GW(name, npx, true) > iw - GW(tag, 13 * u, true) - (int)(14 * u)) tag = tags[i];
+        }
         const int room = iw - GW(tag, 13 * u, true) - (int)(14 * u);
         while (npx > 10 * u && GW(name, npx, true) > room) npx -= u;
         GT(c, ix + (int)(4 * u), cy, name, npx, text, true);
@@ -7332,8 +7562,8 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
         const std::string nm = ShortName(g);
         const int nw = std::min(GW(nm, 34 * u, true), (int)(c.w * 0.7f));
         GTFit(c, cx - nw / 2, (float)tb.nameY, nm, 34 * u, nw, text, true);
-        const std::string saveS = HubCloudOf(g) == 2 ? "Cloud Save: Changed On Both" : HubCloudOf(g) ? "Cloud Save" : g.hasSave ? "Save Found" : "New Game";
-        const std::string meta = g.comingSoon ? std::string("Coming Soon") : !g.known ? std::string("Not Playable") : std::string(PlatformName(g.platform)) + "   \xC2\xB7   " + saveS;
+        const std::string saveS = g.needsSetup ? std::string("Needs A One-Time Setup") : HubCloudOf(g) == 2 ? "Cloud Save: Changed On Both" : HubCloudOf(g) ? "Cloud Save" : g.hasSave ? "Save Found" : "New Game";
+        const std::string meta = g.comingSoon ? std::string(g.addRom ? "Add ROM" : "Coming Soon") : !g.known ? std::string("Not Playable") : std::string(PlatformName(g.platform)) + "   \xC2\xB7   " + saveS;
         GT(c, cx - GW(meta, 16 * u, true) / 2, (float)tb.metaY, meta, 16 * u, hint, true);
     };
     auto drawTiles = [&]() {
@@ -7472,10 +7702,10 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
         const int tx = phP ? ax : ax + aw + (int)(24 * u);
         const bool played = !ContinueRom().empty() && g.rom == ContinueRom();
         const std::string meta = std::string(played ? "Continue Playing" : "Ready To Play") + "   \xC2\xB7   " + PlatformName(g.platform)
-                               + "   \xC2\xB7   " + (HubCloudOf(g) == 2 ? "Cloud Save: Changed On Both" : HubCloudOf(g) ? "Cloud Save" : g.hasSave ? "Save Found" : "New Game");
+                               + "   \xC2\xB7   " + (g.needsSetup ? std::string("Needs A One-Time Setup") : HubCloudOf(g) == 2 ? "Cloud Save: Changed On Both" : HubCloudOf(g) ? "Cloud Save" : g.hasSave ? "Save Found" : "New Game");
         if (phP)
         {
-            const std::string sv = HubCloudOf(g) == 2 ? "Cloud Save: Changed On Both" : HubCloudOf(g) ? "Cloud Save" : g.hasSave ? "Save Found" : "New Game";
+            const std::string sv = g.needsSetup ? std::string("Needs A One-Time Setup") : HubCloudOf(g) == 2 ? "Cloud Save: Changed On Both" : HubCloudOf(g) ? "Cloud Save" : g.hasSave ? "Save Found" : "New Game";
             GT(c, tx, ay + ah + 18 * u, played ? "Continue Playing" : "Ready To Play", 13 * u, hint, true);
             GTFit(c, tx, ay + ah + 46 * u, ShortName(g), 28 * u, sp.contX - tx - (int)(10 * u), text, true);
             GT(c, tx, ay + ah + 74 * u, std::string(PlatformName(g.platform)) + "   \xC2\xB7   " + sv, 13 * u, hint, true);
@@ -7495,27 +7725,86 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
 
     if (Focus().page < 0)
     {
+    // (No games at all, and no search: the page is one card saying where they go, not "Your Games, 0 Games"
+    // over an empty grid.)
+    bool anyGame = !SearchText().empty();
+    for (const Game& g : games) anyGame |= !g.comingSoon;
     // "Your Games" and how many.
-    if (!PanelOn() && !TilesOn() && !PhoneLook()) GT(c, sp.tabsX, sp.headY + 14 * u, SearchText().empty() ? std::string("Your Games") : "Results For \"" + SearchText() + "\"", 24 * u, text, true);
-    if (!PanelOn() && !TilesOn() && !PhoneLook())
+    if (anyGame && !PanelOn() && !TilesOn() && !PhoneLook()) GT(c, sp.tabsX, sp.headY + 14 * u, SearchText().empty() ? std::string("Your Games") : "Results For \"" + SearchText() + "\"", 24 * u, text, true);
+    if (anyGame && !PanelOn() && !TilesOn() && !PhoneLook())
     {
         const std::string n = std::to_string(v.spots.size()) + (v.spots.size() == 1 ? " Game" : " Games");
         GT(c, sp.bannerX + sp.bannerW - GW(n, 16 * u, true), sp.headY + 14 * u, n, 16 * u, hint, true);
     }
 
     // The cards (none chosen: the chosen one is drawn over them below).
+    AddRomsShown(0);
     for (const View::Head& h : v.heads)
         if (h.empty)
         {
             // (No games at all: where they go, whichever tab is open.)
             bool any = false;
             for (const Game& g : games) any |= !g.comingSoon;
+            if (!any && SearchText().empty())
+            {
+                // (The card: the ROMs page's icon, Add Your Games, where to put them, and Add ROMs, in the
+                // middle of the space the games would fill.)
+                const int ax = TilesHome() ? grid.gx : sp.tabsX, aw = grid.cols * grid.colStep;
+                const int top = std::min(sp.bannerY, sp.headY), bottom = grid.bottom;
+                const int cw = std::min(aw, (int)(600 * u)), pad = (int)(28 * u), is = (int)(72 * u);
+                std::vector<std::string> lines;
+                {
+                    std::string line, word;
+                    const int avail = cw - 2 * pad;
+                    const std::string msg = AddRomsWhere();
+                    auto flush = [&]() {
+                        if (word.empty()) return;
+                        const std::string t = line.empty() ? word : line + " " + word;
+                        if (!line.empty() && GW(t, 16 * u, false) > avail) { lines.push_back(line); line = word; } else line = t;
+                        word.clear();
+                    };
+                    for (char ch : msg) { if (ch == ' ') flush(); else word += ch; }
+                    flush();
+                    if (!line.empty()) lines.push_back(line);
+                }
+                const int bh = (int)(48 * u), lineH = (int)(24 * u);
+                const int ch = pad + is + (int)(22 * u) + (int)(30 * u) + (int)(14 * u) + (int)lines.size() * lineH + (int)(22 * u) + bh + pad;
+                const int cx = ax + (aw - cw) / 2, cy = top + std::max(0, (bottom - top - ch) / 2);
+                Menu::FrostBox(c, solid, cx, cy, cw, ch, 22 * u);
+                int y = cy + pad;
+                Glass::Round(c, cx + (cw - is) / 2, y, is, is, is * 0.5f, 0x1AFFFFFFu, 0x30FFFFFFu, std::max(1.0f, u));
+                Glass::DrawIcon(c, Glass::I_CHIP, cx + cw * 0.5f, y + is * 0.5f, 15 * u, text);
+                y += is + (int)(22 * u);
+                const std::string head = "Add Your Games";
+                GT(c, cx + (cw - GW(head, 24 * u, true)) / 2, y + 12 * u, head, 24 * u, text, true);
+                y += (int)(30 * u) + (int)(14 * u);
+                for (const std::string& l : lines) { GT(c, cx + (cw - GW(l, 16 * u, false)) / 2, y + 8 * u, l, 16 * u, hint, false); y += lineH; }
+                y += (int)(22 * u);
+                const std::string b = LauncherText::Tr("Add ROMs");
+                const int bw = std::max((int)(200 * u), (int)(GW(b, 17 * u, true) + 56 * u)), bx = cx + (cw - bw) / 2;
+                Glass::Round(c, bx, y, bw, bh, bh * 0.5f, 0xFFFFFFFFu);
+                GT(c, bx + (bw - GW(b, 17 * u, true)) / 2, y + bh * 0.5f, b, 17 * u, 0xFF101722u, true);
+                AddRomsRect()[0] = bx; AddRomsRect()[1] = y; AddRomsRect()[2] = bw; AddRomsRect()[3] = bh;
+                AddRomsShown(1);
+                continue;
+            }
             const std::string none = !SearchText().empty() ? "No Games Match \"" + SearchText() + "\""
                                    : !any ? std::string("No Games Yet: Add Your ROMs On The ROMs Page")
                                    : tab >= TABS ? std::string("Add Games To This Tab From A Game's Menu (A On A Game)")
                                    : tab == TAB_HOME ? "Add Games To Home From A Game's Menu (A On A Game)"
                                    : tab == TAB_HACKS ? "No Romhacks Yet" : "No " + std::string(TabLabel(tab)) + " Games Yet";
             GT(c, (TilesHome() ? grid.gx : sp.tabsX) + (grid.cols * grid.colStep - GW(none, 16 * u, true)) / 2, (grid.top + grid.bottom) * 0.5f, none, 16 * u, hint, true);
+            if (SearchText().empty() && (!any || (tab != TAB_HOME && tab < TABS)))
+            {
+                // (Add ROMs: where they go, and Choose ROMs Folder where there is one.)
+                const std::string b = LauncherText::Tr("Add ROMs");
+                const int bw = (int)(GW(b, 16 * u, true) + 48 * u), bh = (int)(44 * u);
+                const int bx = (TilesHome() ? grid.gx : sp.tabsX) + (grid.cols * grid.colStep - bw) / 2, by = (int)((grid.top + grid.bottom) * 0.5f + 28 * u);
+                Glass::Round(c, bx, by, bw, bh, bh * 0.5f, 0x40FFFFFFu);
+                GT(c, bx + (bw - GW(b, 16 * u, true)) / 2, by + bh * 0.5f, b, 16 * u, text, true);
+                AddRomsRect()[0] = bx; AddRomsRect()[1] = by; AddRomsRect()[2] = bw; AddRomsRect()[3] = bh;
+                AddRomsShown(1);
+            }
         }
     if (TilesHome()) { /* (the carousel: over the kept picture, below, as it moves) */ }
     else for (const View::Spot& s : v.spots)
@@ -7619,7 +7908,7 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
             float ty = (float)(py0 + ph + 34 * u);
             GTFit(c, ix, ty, ShortName(g), 34 * u, iw, text, true);
             ty += 46 * u;
-            const std::string saveS = HubCloudOf(g) == 2 ? "Cloud: Changed On Both" : HubCloudOf(g) ? "Cloud Save" : g.hasSave ? "Save Found" : "New Game";
+            const std::string saveS = g.needsSetup ? std::string("Needs A One-Time Setup") : HubCloudOf(g) == 2 ? "Cloud: Changed On Both" : HubCloudOf(g) ? "Cloud Save" : g.hasSave ? "Save Found" : "New Game";
             std::string last = "Never";
             if (g.lastPlayed > 0)
             {
@@ -7717,8 +8006,11 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
         // (from the Game Options button the menu sits under it, so the game need not be in the list shown)
         if (k >= 0 || (Focus().banner == 2 && !PhoneLook()))
         {
-            static const int icons[] = { Glass::I_PLAY, Glass::I_POKEBALL, Glass::I_SPARKLE, Glass::I_WINDOW, Glass::I_SAVE, Glass::I_LAYERS, Glass::I_BACK, Glass::I_GLOBE };
+            static const int icons[] = { Glass::I_PLAY, Glass::I_POKEBALL, Glass::I_SPARKLE, Glass::I_WINDOW, Glass::I_SAVE, Glass::I_LAYERS, Glass::I_BACK, Glass::I_GLOBE, Glass::I_PAD, Glass::I_SCREENS };
             const Game& g = games[mg];
+#ifdef _WIN32 // (SSR_N3DS_PC is set by n3ds.h, after this)
+            Popup3ds() = g.platform == N3DS && !g.comingSoon;
+#endif
             const int n = PopupCount(), rowH = (int)(44 * u), rg = (int)(4 * u), pad = (int)(8 * u), pw = (int)(250 * u);
             const int ph = n * rowH + (n - 1) * rg + 2 * pad;
             int px, py;
@@ -7805,6 +8097,7 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
             if (!line.empty()) lines.push_back(line);
         }
         const int ph = pad + (int)(36 * u) + (int)lines.size() * (int)(22 * u) + (int)(16 * u) + (F.dialog == 3 ? fieldH + rg : 0) + (F.dialog == 4 ? (int)(150 * u) + 2 * rg : 0) + (F.dialog == 10 ? (int)(200 * u) + 2 * rg : 0)
+                     + (F.dialog == 21 ? SetupExtraHeight(u) : 0)
                      + (int)rows.size() * (rowH + rg) - rg + pad;
         const int px = (c.w - pw) / 2, py = (c.h - ph) / 2;
         Glass::Round(c, 0, 0, c.w, c.h, 0, 0x73000000u);
@@ -7841,6 +8134,50 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
 #endif
             DrawQr(c, kBeerQr, kBeerQrSize, px + (pw - qs) / 2, y, qs);
             y += qs + 2 * rg;
+        }
+        if (F.dialog == 21)
+        {
+            // (The 3DS setup: its steps, what it is doing and how far it has got.)
+            const SetupView& sv = SetupShown();
+            const int x0 = px + pad, w0 = pw - 2 * pad;
+            if (!sv.steps.empty())
+            {
+                const int d = (int)(24 * u);
+                int sx = x0;
+                const float cy = y + d * 0.5f;
+                for (size_t i = 0; i < sv.steps.size(); i++)
+                {
+                    const bool cur = (int)i == sv.step, done = (int)i < sv.step;
+                    Glass::Round(c, sx, y, d, d, d * 0.5f, cur ? 0xF2F2F5F9u : done ? 0xD99BE8BBu : 0x24FFFFFFu, cur || done ? 0 : 0x3DFFFFFFu, 1.0f * u);
+                    const std::string num = std::to_string(i + 1);
+                    GT(c, sx + (d - GW(num, 13 * u, true)) / 2, cy, num, 13 * u, cur || done ? 0xFF101826u : text, true);
+                    sx += d + (int)(8 * u);
+                    GT(c, sx, cy, sv.steps[i], 14 * u, cur ? text : hint, cur);
+                    sx += GW(sv.steps[i], 14 * u, cur) + (int)(12 * u);
+                    if (i + 1 < sv.steps.size()) { Glass::Round(c, sx, (int)cy, (int)(20 * u), std::max(1, (int)(2 * u)), 0, 0x33FFFFFFu); sx += (int)(32 * u); }
+                }
+                y += (int)(42 * u);
+            }
+            for (const auto& it : sv.list)
+            {
+                const int d = (int)(18 * u);
+                const float cy = y + 15 * u;
+                if (it.second == 2) Glass::Round(c, x0 + 2, (int)(cy - d * 0.5f), d, d, d * 0.5f, 0xE69BE8BBu);
+                else Glass::Round(c, x0 + 2, (int)(cy - d * 0.5f), d, d, d * 0.5f, it.second == 1 ? 0x33FFFFFFu : 0, it.second == 1 ? 0xF2FFFFFFu : 0x40FFFFFFu, (it.second == 1 ? 2.5f : 1.5f) * u);
+                GT(c, x0 + d + (int)(14 * u), cy, it.first, 15 * u, it.second == 1 ? text : hint, it.second == 1);
+                y += (int)(32 * u);
+            }
+            if (sv.progress >= 0)
+            {
+                const int bh = std::max(4, (int)(8 * u));
+                y += (int)(6 * u);
+                Glass::Round(c, x0, y, w0, bh, bh * 0.5f, 0x1FFFFFFFu);
+                Glass::Round(c, x0, y, std::max(bh, (int)(w0 * std::min(1.0f, sv.progress))), bh, bh * 0.5f, 0xF2F2F5F9u);
+                GT(c, x0, y + bh + 16 * u, sv.under, 13 * u, hint, false);
+                const std::string pc = std::to_string((int)(sv.progress * 100)) + "%";
+                GT(c, x0 + w0 - GW(pc, 13 * u, false), y + bh + 16 * u, pc, 13 * u, hint, false);
+                y += (int)(42 * u);
+            }
         }
         if (F.dialog == 3)
         {
@@ -8052,7 +8389,7 @@ inline void DrawClassic(Canvas& c, const std::vector<Game>& games, int tab, int 
         while ((g.hack || !g.problem.empty()) && name.size() > 4 && Canvas::TextWidth(name, ns) > tile) name = name.substr(0, name.size() - 3) + "..";
         c.Text(x + (tile - Canvas::TextWidth(name, ns)) / 2, y + tile + 3 * s, name, ns, sel ? th.nameSel : th.name);
         if (sel && th.selBar) c.Fill(x + tile / 4, y + tile + (UiLang::Tall() ? 31 : 19) * s, tile / 2, s, th.selBar);
-        std::string sub = g.comingSoon ? "COMING SOON" : !g.problem.empty() ? "PATCH PROBLEM" : !g.known ? "NOT PLAYABLE"
+        std::string sub = g.comingSoon ? (g.addRom ? "ADD ROM" : "COMING SOON") : !g.problem.empty() ? "PATCH PROBLEM" : !g.known ? "NOT PLAYABLE"
                         : g.hack ? (g.hasSave ? "HACK: SAVE FOUND" : "HACK: NEW GAME") : g.hasSave ? "SAVE FOUND" : "NEW GAME";
         if (!g.where.empty() && g.known) sub = (g.hasSave ? "SAVE " : "NEW ") + g.where; // e.g. SAVE IN BLACK2
         if(g.favourite)c.Text(x+tile-24*s,y+4*s,"FAV",s,th.nameSel);
@@ -8116,6 +8453,11 @@ inline std::vector<Setting> SettingsList()
                   "CHECKS GITHUB FOR A NEW VERSION. CHOOSE AGAIN TO INSTALL IT: IT IS CHECKED AGAINST THE RELEASE SHA256SUMS.TXT "
                   "AND THE OLD VERSION IS KEPT IN THE UPDATE FOLDER. YOUR ROMS / SAVES AND SETTINGS STAY AS THEY ARE." });
 #endif
+#if !defined(__SWITCH__) && !defined(SSR_IOS)
+    l.push_back({ "!roms_folder", "ROMS FOLDER", { { "", "CHOOSE" } }, "",
+                  "WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT. CHOOSE TO PICK ANOTHER FOLDER. THE ROMS PAGE HAS THIS TOO." });
+    l.push_back({ "!setup", "SET UP AGAIN", { { "", "START" } }, "", "THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO." });
+#endif
 #if !defined(__ANDROID__) && !defined(__SWITCH__) && !defined(SSR_IOS)
     l.push_back({ "!saves_folder", "SAVES FOLDER", { { "", "BESIDE THE ROMS" } }, "",
                   "WHERE YOUR SAVES ARE KEPT. CHOOSE A FOLDER OF YOUR OWN: YOUR SAVES AND FULLDEX FILES ARE COPIED THERE (NOTHING THERE IS REPLACED / THE OLD FOLDER STAYS AS IT IS) "
@@ -8171,7 +8513,7 @@ inline std::vector<Setting> SettingsList()
                   "HOLD: RELEASE TO STOP. TOGGLE: PRESS ONCE TO START AND AGAIN TO STOP. APPLIES TO KEYBOARD, CONTROLLER AND ON-SCREEN FAST FORWARD." });
     l.push_back({ "aspect", "ASPECT RATIO", { { "auto", "AUTO" }, { "16:9", "16:9" }, { "16:10", "16:10" }, { "3:2", "3:2" }, { "4:3", "4:3" } }, "auto",
                   "DS GAMES: THE SHAPE OF THE PICTURE. AUTO FILLS YOUR SCREEN; A NARROWER SHAPE LEAVES BARS AT THE SIDES. THE SAME CHOICE IS IN THE GAME'S DISPLAY MENU." });
-    l.push_back({ "smooth", "SMOOTH SCALING", onOff, "0", "ON: THE PICTURE IS SOFTENED AS IT IS SCALED UP TO YOUR SCREEN. OFF: SHARP PIXELS." });
+    l.push_back({ "smooth", "PICTURE", { { "0", "SHARP PIXELS" }, { "1", "BLURRED" } }, "0", "SHARP PIXELS (RECOMMENDED): CRISP AT ANY SCREEN SIZE. BLURRED: THE PICTURE IS SOFTENED AS IT IS SCALED UP, SO TEXT AND MENUS LOOK FUZZY." });
     l.push_back({ "screen_filter", "DS SCREEN FILTER", { { "0", "OFF" }, { "1", "SCANLINES" }, { "2", "LCD GRID" } }, "0",
                   "DS GAMES: A RETRO LOOK OVER THE PICTURE. LCD GRID ADDS A FAINT PIXEL GRID. THE SAME CHOICE IS AVAILABLE IN THE GAME'S DISPLAY MENU." });
     l.push_back({ "gba_lcd", "GBA LCD EFFECT", { { "auto", "AUTO" }, { "0", "OFF" }, { "1", "ON" } }, "auto",
@@ -8254,7 +8596,14 @@ inline std::vector<Setting> SettingsList()
     l.insert(l.begin(), { "list_lang", "LANGUAGE", UiLang::Choices(), "auto",
                           "THE LANGUAGE OF THE GAME LIST, THE SETTINGS AND THE PAUSE MENU (NOT OF THE GAMES)." });
     size_t extraCount;const auto* extras=OptionalFeatures::Options(extraCount);
-    for(size_t i=0;i<extraCount;i++)l.push_back({extras[i].key,extras[i].name,onOff,"0",extras[i].help});
+    for(size_t i=0;i<extraCount;i++)
+    {
+#ifndef SSR_NET
+        // (NINTENDO WFC needs the user-mode Wi-Fi: the Switch build has none.)
+        if(extras[i].value==&OptionalFeatures::wfc)continue;
+#endif
+        l.push_back({extras[i].key,extras[i].name,onOff,"0",extras[i].help});
+    }
 #if !defined(__SWITCH__)
     // RetroAchievements from the game list too (pc_launcher.cpp: the login, as the pause menu's).
     l.push_back({ "ra", "RETROACHIEVEMENTS", onOff, "0",
@@ -8324,6 +8673,8 @@ inline int GroupOf(const Setting& s)
     if (s.key && (!strcmp(s.key, "!updates") || !strcmp(s.key, "!releases"))) return 8;
     if (s.key && !strcmp(s.key,"!favourite")) return 6;
     if (s.key && !strcmp(s.key, "!saves_folder")) return 6; // (GAME LIST)
+    if (s.key && !strcmp(s.key, "!roms_folder")) return 6;
+    if (s.key && !strcmp(s.key, "!setup")) return 6;
     if (s.key && (!strcmp(s.key, "!folders") || !strcmp(s.key, "!states_folder") || !strcmp(s.key, "!cheats_folder") || !strcmp(s.key, "!settings_folder"))) return 6;
     if (!s.key) return !strcmp(s.name, "KEYS AND BUTTONS") ? 3 : !strcmp(s.name, "RELEASE NOTES") ? 8 : 7;
     if (!strncmp(s.key,"extra_",6)) return 9;
@@ -8817,18 +9168,16 @@ inline void BuildSettingsMenu(Menu& m, std::vector<int>& map, const SettingsPage
 inline void SetConfigValues(const std::string& cfg, const std::vector<std::pair<std::string, std::string>>& values)
 {
     std::vector<std::string> lines;
-    if (FILE* f = fopen(cfg.c_str(), "r"))
+    const bool read = ConfigLines::ForEach(cfg, [&](const std::string& line) {
+        bool set = false;
+        for (const auto& kv : values)
+            set |= line.size() > kv.first.size() && !line.compare(0, kv.first.size(), kv.first) && line[kv.first.size()] == '=';
+        if (!set) lines.push_back(line);
+    });
+    if (!read)
     {
-        char line[1024];
-        while (fgets(line, sizeof line, f))
-        {
-            std::string l = line;
-            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
-            bool set = false;
-            for (const auto& kv : values) set |= l.size() > kv.first.size() && !l.compare(0, kv.first.size(), kv.first) && l[kv.first.size()] == '=';
-            if (!set) lines.push_back(l);
-        }
-        fclose(f);
+        fprintf(stderr, "[launcher] settings could not be read: %s\n", cfg.c_str());
+        return;
     }
     for (const auto& kv : values)
         if (!kv.second.empty()) lines.push_back(kv.first + "=" + kv.second);
