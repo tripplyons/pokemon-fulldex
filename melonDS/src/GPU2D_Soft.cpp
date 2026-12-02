@@ -217,18 +217,6 @@ struct LineCache
 LineCache Cache[2][192];
 u32 CacheEpoch[2] = { 1, 1 };
 
-struct SpriteCache
-{
-    bool valid;
-    u32 epoch, count;
-    u8 regs[160];
-    u32 obj[256];
-    u8 objWindow[256];
-};
-SpriteCache SpriteLines[2][192];
-u32 SpriteEpoch[2] = { 1, 1 };
-u8 OAMSeen[2][0x400];
-
 // Whether the engine's palettes (BG and OBJ, 1 KB) differ from when this was last asked.
 u8 PaletteSeen[2][0x400];
 bool PaletteChanged(const u8* palette, u32 num)
@@ -1781,7 +1769,14 @@ void SoftRenderer::ApplySpriteMosaicX()
 
     if (CurUnit->OBJMosaicSize[0] == 0) return;
 
-    u32* objLine = OBJLine[CurUnit->Num];
+    const u32 num = CurUnit->Num;
+    u32* objLine = OBJLine[num];
+    // Keep the cached row in its original form: the mosaic size can change after DrawSprites.
+    if (objLine != OBJLineScratch[num])
+    {
+        memcpy(OBJLineScratch[num], objLine, sizeof(OBJLineScratch[num]));
+        objLine = OBJLine[num] = OBJLineScratch[num];
+    }
 
     u8* curOBJXMosaicTable = MosaicTable[CurUnit->OBJMosaicSize[0]].data();
 
@@ -1894,20 +1889,23 @@ void SoftRenderer::DrawSprites(u32 line, Unit* unit)
     // ssrecomp: like the lines in DrawScanline, a line's sprites are only drawn again if
     // the OAM, the sprite VRAM or the registers changed (see LineCache).
     const u8* oamNow = &GPU.OAM[num ? 0x400 : 0];
-    if (changed || memcmp(OAMSeen[num], oamNow, 0x400))
+    if (GPU.TakeOAMDirty(num) && memcmp(OAMSeen[num], oamNow, sizeof(OAMSeen[num])))
     {
-        memcpy(OAMSeen[num], oamNow, 0x400);
-        SpriteEpoch[num]++;
+        memcpy(OAMSeen[num], oamNow, sizeof(OAMSeen[num]));
+        changed = true;
     }
+    if (changed) SpriteEpoch[num]++;
     SpriteCache* cache = line < 192 ? &SpriteLines[num][line] : nullptr;
+    // Draw into the cache on a miss and read it in place on a hit. Scratch holds lines
+    // outside the cache and any later changes made during compositing.
+    OBJLine[num] = cache ? cache->obj : OBJLineScratch[num];
+    OBJWindow[num] = cache ? cache->window : OBJWindowScratch[num];
     if (cache)
     {
         u8 regs[sizeof(SpriteCache::regs)] = {};
         UnitRegs(CurUnit, regs);
         if (cache->valid && cache->epoch == SpriteEpoch[num] && !memcmp(cache->regs, regs, sizeof(regs)))
         {
-            memcpy(OBJLine[num], cache->obj, sizeof(cache->obj));
-            memcpy(OBJWindow[num], cache->objWindow, sizeof(cache->objWindow));
             NumSprites[num] = cache->count;
             return;
         }
@@ -1917,8 +1915,6 @@ void SoftRenderer::DrawSprites(u32 line, Unit* unit)
     DrawSpritesLine(line);
     if (cache)
     {
-        memcpy(cache->obj, OBJLine[num], sizeof(cache->obj));
-        memcpy(cache->objWindow, OBJWindow[num], sizeof(cache->objWindow));
         cache->count = NumSprites[num];
         cache->valid = true;
     }

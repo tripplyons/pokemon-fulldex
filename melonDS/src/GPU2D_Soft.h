@@ -72,10 +72,23 @@ private:
 
     alignas(8) u8 WindowMask[256];
 
-    alignas(8) u32 OBJLine[2][256];
-    alignas(8) u8 OBJWindow[2][256];
+    struct SpriteCache
+    {
+        bool valid;
+        u32 epoch, count;
+        u8 regs[160];
+        alignas(8) u32 obj[256];
+        alignas(8) u8 window[256];
+    };
+    SpriteCache SpriteLines[2][192] {};
+    u32 SpriteEpoch[2] = { 1, 1 };
+    u8 OAMSeen[2][0x400] {};
+    alignas(8) u32 OBJLineScratch[2][256] {};
+    alignas(8) u8 OBJWindowScratch[2][256] {};
+    u32* OBJLine[2] = { OBJLineScratch[0], OBJLineScratch[1] };
+    u8* OBJWindow[2] = { OBJWindowScratch[0], OBJWindowScratch[1] };
 
-    u32 NumSprites[2];
+    u32 NumSprites[2] {};
 
     u8* CurBGXMosaicTable;
     array2d<u8, 16, 256> MosaicTable = []() constexpr

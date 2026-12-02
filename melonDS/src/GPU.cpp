@@ -112,6 +112,8 @@ GPU::~GPU() noexcept
 
 void GPU::ResetVRAMCache() noexcept
 {
+    OAMDirty = 0x3; // Reset and savestate load can replace OAM without WriteOAM.
+
     for (int i = 0; i < 9; i++)
         VRAMDirty[i] = NonStupidBitField<128*1024/VRAMDirtyGranularity>();
 
@@ -214,7 +216,6 @@ void GPU::Reset() noexcept
 
     ResetVRAMCache();
 
-    OAMDirty = 0x3;
     PaletteDirty = 0xF;
 }
 
