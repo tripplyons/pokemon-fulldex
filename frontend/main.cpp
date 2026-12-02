@@ -10306,9 +10306,7 @@ int main(int argc, char** argv)
         // them of more than the refresh they are paced at, a millisecond over (a frame takes
         // 16.7). (Taken before presenting: how long that takes depends on the screen's own
         // refresh.)
-        // (Fast forward's count holds after it is let go: normal play's frames are one refresh
-        // apart.)
-        const double shownAt = paceTime * (emuSpeed > 1 ? ffRefreshes : 1) + 0.0008;
+        const double shownAt = paceTime * ffRefreshes + 0.0008;
         {
             const uint64_t t = SDL_GetPerformanceCounter();
             if (lastShownAt && !j.wantShot)
@@ -10600,7 +10598,7 @@ int main(int argc, char** argv)
                 if (shownGaps)
                 {
                     snprintf(extra, sizeof(extra), "; shown over %.1f ms after the last: %llu of %llu",
-                        (paceTime * (emuSpeed > 1 ? ffRefreshes : 1) + 0.0008) * 1000.0, (unsigned long long)shownGapsLong, (unsigned long long)shownGaps);
+                        (paceTime * ffRefreshes + 0.0008) * 1000.0, (unsigned long long)shownGapsLong, (unsigned long long)shownGaps);
                     tail += extra;
                     shownGaps = shownGapsLong = 0;
                 }
