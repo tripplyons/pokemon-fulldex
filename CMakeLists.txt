@@ -50,7 +50,7 @@ set(ENABLE_OGLRENDERER ${SSR_GPU3D} CACHE BOOL "" FORCE)
 option(SSR_JIT "Build melonDS's JIT in (for --jit)" OFF)
 set(ENABLE_JIT ${SSR_JIT} CACHE BOOL "" FORCE)
 set(ENABLE_GDBSTUB OFF CACHE BOOL "" FORCE)
-set(ENABLE_LTO_RELEASE OFF CACHE BOOL "" FORCE)
+set(ENABLE_LTO_RELEASE ON CACHE BOOL "" FORCE)
 add_subdirectory(melonDS EXCLUDE_FROM_ALL)
 # The Switch: the DS hardware (melonDS's core) at -O3, not the release type's -O2. Its emulation
 # thread is what limits busy places there (HeartGold's Goldenrod, #257).
@@ -172,6 +172,10 @@ if(ANDROID)
     target_include_directories(ssrecomp PRIVATE melonDS/src frontend runtime "${SSR_GENERATED_DIR}")
     target_compile_definitions(ssrecomp PRIVATE SSR_NO_PNG SSR_VERSION="${SSR_VERSION}" SSR_PHONE)
     target_link_libraries(ssrecomp PRIVATE core SDL2::SDL2 android log)
+    # (Every call between the translation units that run a frame goes through the PLT: 4% of
+    # the emulation thread's samples in a profile of fast forward on the Air X. Nothing here is
+    # meant to be interposed on, so bind them at link time.)
+    target_link_options(ssrecomp PRIVATE -Wl,-Bsymbolic-functions)
     if(SSR_GPU3D)
         target_link_libraries(ssrecomp PRIVATE EGL GLESv3)
     endif()

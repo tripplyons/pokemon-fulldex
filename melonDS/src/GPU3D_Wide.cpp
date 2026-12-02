@@ -24,6 +24,7 @@
 #include "GPU3D_WideGpu.h"
 
 extern bool rc_wide_draw_skip; // ssrecomp: GPU.cpp
+extern bool rc_wide_render_skip; // ssrecomp: GPU.cpp
 
 namespace melonDS
 {
@@ -918,6 +919,11 @@ struct WideAccess
         LookXq = zoom > 1 ? (s64)(Wide.LookX * 4096.0f) : 0;
         LookYq = zoom > 1 ? (s64)(Wide.LookY * 4096.0f) : 0;
         Dirty = true;
+        // (Fast forward: a frame whose picture is never shown, the wide draw skipped as well
+        // (rc_wide_render_skip), would have its lists built here and thrown away: at 4x that is
+        // fifteen frames of a picture. The raw lists still go round in the flush, so the next
+        // build sees what has changed.)
+        if (rc_wide_render_skip) return;
         if (ListsOnHelper())
         {
             ListHelper::Start(g, interpolate, xnum, xden, view);
