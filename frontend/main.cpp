@@ -9791,19 +9791,30 @@ int main(int argc, char** argv)
             ffMusicWait = 0;
             ffMusicEvent = gameMusic.musicEvent;
         }
+        // (The frame that draws the 3D and the widescreen world: the one before the shown frame for
+        // a picture of two frames, and the first of the batch for three or more. The graphics chip
+        // then draws the world while the frames after it run, instead of a single frame's head
+        // start and a wait of its whole time at the shown frame's line 215 (the 540-line world
+        // takes 16 ms and takes 11 of a 33 ms picture). The shown picture pairs a world up to
+        // n - 1 frames old with its 2D instead of one frame: what fast forward accepts for the
+        // rate, and both halves stay the same picture because the DS's 3D lines are drawn on the
+        // same frame and the hidden frames leave them as they are.
+        // Not where the DS-resolution picture itself is on the graphics chip (headless, the
+        // Switch): that one is handed over at the line it is read, and takes the frame before it.)
+        const int drawAt = emuSpeed > 2 && !DSPictureOnGpu(opt.headless) ? 0 : emuSpeed - 2;
         const double b1 = perfNow();
         for (int i = 0; i < emuSpeed; i++)
         {
             // (The widescreen world drawn during a frame is shown after the next one.)
             rc_frame_hidden = !ffFull && emuSpeed > 1 && i < emuSpeed - 1;
-            rc_wide_render_skip = !ffFull && emuSpeed > 1 && i < emuSpeed - 2;
+            rc_wide_render_skip = !ffFull && emuSpeed > 1 && i != drawAt && i != emuSpeed - 1;
             // (The shown frame hands on the world drawn in the frame before it and draws none for
             // the frame after, a hidden one: rc_wide_draw_skip. Drawn, it was never shown, a whole
             // picture of the world at the 3D RESOLUTION each picture of fast forward.)
-            rc_wide_draw_skip = !ffFull && emuSpeed > 1 && i == emuSpeed - 1;
+            rc_wide_draw_skip = !ffFull && emuSpeed > 1 && i != drawAt;
             // (The DS-resolution 3D picture on the graphics chip, drawn at the end of this frame
             // for the next: only the one the shown frame takes, see WideGpuDSLazy.)
-            melonDS::WideGpuDSLazy = rc_3d_render_skip = !ffFull && emuSpeed > 1 && i != emuSpeed - 2;
+            melonDS::WideGpuDSLazy = rc_3d_render_skip = !ffFull && emuSpeed > 1 && i != drawAt;
             rc_frame++;
             if (funcWatchOn) funcWatch.NextFrame();
             const double f0 = perfNow();
@@ -9826,7 +9837,7 @@ int main(int argc, char** argv)
             // each frame a picture holds.)
             if (emuSpeed > 1)
             {
-                double& part = i == emuSpeed - 1 ? ffShownMs : i == emuSpeed - 2 ? ffDrawnMs : ffHiddenMs;
+                double& part = i == emuSpeed - 1 ? ffShownMs : i == drawAt ? ffDrawnMs : ffHiddenMs;
                 const double ms = perfNow() - f0;
                 part = part > 0 ? part * 0.9 + 0.1 * ms : ms;
             }
@@ -12596,9 +12607,16 @@ int main(int argc, char** argv)
         // runs slower than the speed set over half a second of pictures: a picture's own work,
         // whose measure changes with the frames it holds, then does not choose for it. A
         // refresh comes back off when the speed set's frames fit one fewer (a heavy scene's
-        // raised count would otherwise stay, showing fewer pictures than the device can). The
-        // count stays through a menu or a text box: only the window starts again, so fast
-        // forward picks up at the speed it had.
+        // raised count would otherwise stay, showing fewer pictures than the device can).
+        // Past two refreshes it is the frames a picture that give way, not the refresh: at 8x
+        // with the widescreen world the pacer raised the picture to four refreshes, 159 ms,
+        // and the screen showed six pictures a second, which is what the eye saw whatever the
+        // DS ran at. A picture is two refreshes apart from then on (33 ms, 30 pictures a
+        // second), and it runs as many frames as the pictures themselves say fit them, four at
+        // least: two frames a picture is the one count never to choose, because the world is
+        // drawn and waited for inside those two frames and both cost their most. The count
+        // stays through a menu or a text box: only the window starts again, so fast forward
+        // picks up at the speed it had.
         // Does the game's 3D run at 30 pictures a second (the gen 4 overworld: a new 3D frame
         // every second display frame)? An odd number of frames a picture then showed the world
         // 1 and 2 frames on by turns, a judder that looked like 30 fps (GitHub #178): the
@@ -12640,35 +12658,81 @@ int main(int argc, char** argv)
             else if (!opt.headless)
             {
                 // (The refreshes a picture is shown apart, kept between frames: up while the DS is
-                // slower than the speed set, never over four. A fresh start begins at one, and the
+                // slower than the speed set, never over two. A fresh start begins at one, and the
                 // speed set's frames in the first picture.)
-                static int paceRefresh = 1, paceTarget = 0;
-                static double paceAt = 0, paceSeen = 0, paceLast = 0;
+                static int paceRefresh = 1, paceTarget = 0, paceCount = 0;
+                static double paceAt = 0, paceSeen = 0, paceLast = 0, pacePicMean = 0;
+                // (A count that just did not hold is not tried again at once: the delay doubles
+                // with each failure, and a scene change, a gap since the last picture, clears it.)
+                static double paceRetryAt = 0, paceBackoff = 0;
+                // (The same for the refreshes: one refresh that just did not hold its speed is not
+                // gone back to at once, or a scene on the edge of it shows 60 and 30 pictures a
+                // second by turns.)
+                static double paceDownAt = 0, paceDownBackoff = 0;
+                // (The pictures of the last window: how many, how long they were apart, and how
+                // many came later than the two refreshes they are paced at. Their interval is
+                // what the eye sees; the parts of a frame measured at one count do not predict
+                // another, because the fixed part is shared among however many frames there are.)
+                static int pacePics = 0, pacePicsLate = 0;
+                static double pacePicSum = 0;
                 const double now = perfNow(); // (ms)
-                if (target != paceTarget) { paceTarget = target; paceRefresh = 1; paceAt = now; paceFrames = 0; }
+                if (target != paceTarget)
+                {
+                    paceTarget = target; paceRefresh = 1; paceCount = 0; paceAt = now; paceFrames = 0;
+                    paceRetryAt = paceBackoff = 0;
+                    paceDownAt = paceDownBackoff = 0;
+                    pacePics = pacePicsLate = 0; pacePicSum = 0;
+                }
                 else if (paceAt == 0) { paceAt = now; paceFrames = 0; }
                 // (A gap since the last fast-forward picture: a menu, a text box, the wait before
                 // the first picture. The DS ran no faster then, so the window it leaves is not a
                 // measure of the speed set and is dropped. A picture at the highest count takes
                 // about 100 ms on the Air X.)
-                if (paceLast > 0 && now - paceLast > 150.0) { paceAt = now; paceFrames = 0; }
+                const double since = paceLast > 0 ? now - paceLast : 0;
+                if (since > 150.0)
+                {
+                    paceAt = now; paceFrames = 0;
+                    pacePics = pacePicsLate = 0; pacePicSum = 0;
+                    paceRetryAt = paceBackoff = 0; // (a scene change: the count it left may fit again)
+                    paceDownAt = paceDownBackoff = 0;
+                }
+                else if (paceRefresh > 1 && since > 0)
+                {
+                    // (The picture just shown, made at two refreshes: judged by the interval it
+                    // actually kept between one call and the next. Not the interval that carried
+                    // the gap above.)
+                    pacePics++;
+                    pacePicSum += since;
+                    if (since > paceTime * 2000.0 + 0.8) pacePicsLate++;
+                }
                 paceLast = now;
-                // (Down while the speed set's frames fit one fewer refresh by the last measure,
-                // with headroom: a picture a little over its refresh is a late one. Not to a count
-                // whose frames the even-step below would make fewer than the speed set: at 3x a
-                // picture of three would show two.)
+                const double hidden = ffHiddenMs > 0 ? std::min(ffHiddenMs, ffDrawnMs) : 2.0;
+                const double other = pipelined ? 1.0 + ffMusicMs : std::max(3.0, ffPictureMs);
+                const double paceMs = paceTime * 1000;
+                auto fits = [&](int n, int r) {
+                    return (ffShownMs + ffDrawnMs + std::max(0, n - 2) * hidden + other) * 1.03
+                        <= paceMs * r;
+                };
+                // (The frames a picture at two refreshes: the speed set's at most, four at least
+                // (two a picture is the count whose frames are both expensive, the world drawn
+                // and waited for inside them), and even while the game draws its 3D every other
+                // frame (halfRate3D: an odd count showed the world 1 and 2 frames on by turns).)
+                const int floorCount = std::min(4, target * 2); // (two frames are the trap, target >= 2)
+                auto pacedCount = [&](int n) {
+                    n = std::clamp(n, floorCount, target * 2);
+                    if (halfRate3D && (n & 1)) n--;
+                    return n;
+                };
                 if (paceRefresh > 1 && ffShownMs > 0 && ffDrawnMs > 0)
                 {
-                    const double hidden = ffHiddenMs > 0 ? std::min(ffHiddenMs, ffDrawnMs) : 2.0;
-                    const double other = pipelined ? 1.0 + ffMusicMs : std::max(3.0, ffPictureMs);
-                    const double paceMs = paceTime * 1000;
-                    auto fits = [&](int n, int r) {
-                        return (ffShownMs + ffDrawnMs + std::max(0, n - 2) * hidden + other) * 1.03
-                            <= paceMs * r;
-                    };
-                    while (paceRefresh > 1 && !(halfRate3D && ((target * (paceRefresh - 1)) & 1))
+                    // (Down while the speed set's frames fit one fewer refresh by the last measure,
+                    // with headroom: a picture a little over its refresh is a late one. Not to a count
+                    // whose frames the even-step below would make fewer than the speed set: at 3x a
+                    // picture of three would show two.)
+                    while (paceRefresh > 1 && now >= paceDownAt && !(halfRate3D && ((target * (paceRefresh - 1)) & 1))
                         && fits(target * (paceRefresh - 1), paceRefresh - 1))
                         paceRefresh--;
+                    if (paceRefresh <= 1) paceCount = 0; // (one refresh again: the next rise takes the measure afresh)
                 }
                 const double window = now - paceAt;
                 if (window >= 500.0)
@@ -12679,21 +12743,78 @@ int main(int argc, char** argv)
                     const double fps = paceFrames * 1000.0 / window;
                     const double want = (1.0 / frameTime) * target;
                     paceSeen = fps;
-                    if (fps < want * 0.92 && paceRefresh < 4) paceRefresh++;
+                    pacePicMean = pacePics > 0 ? pacePicSum / pacePics : 0;
+                    // (Up from one refresh while the speed set's frames do not fit it. From two,
+                    // the frames a picture give way instead, chosen by the intervals the pictures
+                    // kept: a cost measured at another count is not a measure of this one.)
+                    if (paceRefresh < 2)
+                    {
+                        if (fps < want * 0.92)
+                        {
+                            paceRefresh++;
+                            paceDownBackoff = paceDownBackoff > 0 ? std::min(paceDownBackoff * 2, 16000.0) : 2000.0;
+                            paceDownAt = now + paceDownBackoff;
+                        }
+                    }
+                    else if (paceCount > 0 && ffShownMs > 0 && ffDrawnMs > 0)
+                    {
+                        const int step = halfRate3D ? 2 : 1;
+                        const double budget = paceMs * 2;
+                        // (What the pictures took, from the parts measured at this count: the
+                        // shown frame, the one that drew the world, the hidden ones, the rest.)
+                        const double work = ffShownMs + ffDrawnMs
+                            + std::max(0, paceCount - 2) * hidden + other;
+                        const double headroom = budget - work;
+                        const bool late = pacePics > 0
+                            && (pacePicMean > budget * 1.04 || pacePicsLate * 4 > pacePics);
+                        if (late)
+                        {
+                            // (Down at once by a step, never under four, and never back to one
+                            // refresh over it: four frames at two refreshes is the slowest the
+                            // DS may run here, and the picture rate is what gives way.)
+                            const int n = std::max(floorCount, paceCount - step);
+                            if (n < paceCount)
+                            {
+                                paceCount = pacedCount(n);
+                                paceBackoff = paceBackoff > 0 ? std::min(paceBackoff * 2, 8000.0) : 1000.0;
+                                paceRetryAt = now + paceBackoff;
+                            }
+                        }
+                        // (Up a step while a window's pictures all held their count and the batch
+                        // keeps a hidden frame's measured cost of room: the frames of a picture
+                        // get cheaper as the count grows (the fixed part is shared), so that is
+                        // the least the step can take. One that still overruns shows in the next
+                        // window's intervals and is taken back above, with the retry delayed.)
+                        else if (now >= paceRetryAt && paceCount + step <= target * 2
+                            && headroom >= hidden + 1.0)
+                            paceCount = pacedCount(paceCount + step);
+                    }
                     paceAt = now;
                     paceFrames = 0;
+                    pacePics = pacePicsLate = 0;
+                    pacePicSum = 0;
                 }
-                speed = target * paceRefresh;
+                // (The first picture at two refreshes starts at the most frames the one-refresh
+                // measure suggests, never under four: the measurement of the pictures then takes
+                // over, a window at a time.)
+                if (paceRefresh > 1 && paceCount <= 0 && ffShownMs > 0 && ffDrawnMs > 0)
+                {
+                    int n = target * 2;
+                    while (n > floorCount && !fits(n, 2)) n--;
+                    paceCount = pacedCount(n);
+                }
+                speed = paceRefresh > 1 && paceCount > 0 ? paceCount : target * paceRefresh;
                 ffRefreshes = paceRefresh;
                 // (Only while the pictures are spaced by the count: elsewhere the speed is the
                 // frames that fit a refresh and nothing is being decided.)
                 paceOn = true;
-                static int toldRefresh = 1;
-                if (paceRefresh != toldRefresh)
+                static int toldRefresh = 1, toldFrames = 0;
+                if (paceRefresh != toldRefresh || speed != toldFrames)
                 {
-                    fprintf(stderr, "[ff] %d refreshes a picture, %d frames, the speed set %d: the DS ran %.1f fps, a shown frame cost %.1f ms, a hidden one %.1f\n",
-                        paceRefresh, speed, target, paceSeen, ffShownMs, ffHiddenMs);
+                    fprintf(stderr, "[ff] %d refreshes a picture, %d frames, the speed set %d: the DS ran %.1f fps, pictures %.1f ms apart, a shown frame cost %.1f ms, a drawn one %.1f, a hidden one %.1f\n",
+                        paceRefresh, speed, target, paceSeen, pacePicMean, ffShownMs, ffDrawnMs, ffHiddenMs);
                     toldRefresh = paceRefresh;
+                    toldFrames = speed;
                 }
             }
             else
