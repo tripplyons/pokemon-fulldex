@@ -6548,7 +6548,8 @@ int main(int argc, char** argv)
     bool fastLock = cfg.fastLock;
     FastForwardButton fastButton;
     bool fastInputFocused = true;
-    double ffFrameMs = 0; // emulation time of one frame while fast forwarding (see speed)
+    double ffFrameMs = 0; // emulation time of one frame while fast forwarding (the frames a
+                          // refresh holds, where the screen's own clock spaces the pictures)
     // (The same in parts: the frame that is shown, which draws its screens; the one before it,
     // which draws the 3D and the widescreen world the picture shows (ffDrawnMs); and each hidden
     // one before those, which draws nothing. Measured as one, the hidden frames cost more the
@@ -9729,7 +9730,9 @@ int main(int argc, char** argv)
     // the song, a frame of it for each frame shown. Its sound instead of the game's while there
     // is any (emuMusicGot); else the stretches of FastForwardAudio, as before.
     FfMusic ffMusic;
-    std::vector<int16_t> musicBuf(4096 * 2);
+    // (A second of the song's sound: a picture at 8x holds 32 frames of it, and a hold-up's
+    // backlog is played over the next pictures.)
+    std::vector<int16_t> musicBuf(32768 * 2);
     int emuMusicGot = 0, ffMusicWait = 0, ffMusicFind = 0;
     // (The copy is playing: its sound is the one heard, even in a picture it ran no frame for.)
     bool emuMusicOn = false;
@@ -9845,10 +9848,11 @@ int main(int argc, char** argv)
         emuMusicGot = 0;
         if (ffMusic.playing)
         {
-            // (At most 4 at once: a longer hold-up, a song starting, is not made up.)
+            // (At most the frames of a picture: a picture of sixteen at 4x is a sixth of a
+            // second of music, and a longer hold-up, a song starting, is not made up.)
             ffMusicDue += ffMusicAt > 0 ? (m0 - ffMusicAt) / (frameTime * 1000) : 1.0;
             ffMusicAt = m0;
-            const int run = std::min((int)ffMusicDue, 4);
+            const int run = std::min((int)ffMusicDue, std::max(4, emuSpeed));
             ffMusicDue = std::min(ffMusicDue - run, 1.0);
             for (int k = 0; k < run; k++)
                 emuMusicGot += ffMusic.Frame(musicBuf.data() + (size_t)emuMusicGot * 2, (int)(musicBuf.size() / 2) - emuMusicGot);
@@ -10299,14 +10303,18 @@ int main(int argc, char** argv)
             perfMark(4);
         }
         // How evenly the frames are handed to the screen, for the timing lines: gaps between
-        // them of more than 17.5 ms (a frame takes 16.7). (Taken before presenting: how long
-        // that takes depends on the screen's own refresh.)
+        // them of more than the refresh they are paced at, a millisecond over (a frame takes
+        // 16.7). (Taken before presenting: how long that takes depends on the screen's own
+        // refresh.)
+        // (Fast forward's count holds after it is let go: normal play's frames are one refresh
+        // apart.)
+        const double shownAt = paceTime * (emuSpeed > 1 ? ffRefreshes : 1) + 0.0008;
         {
             const uint64_t t = SDL_GetPerformanceCounter();
             if (lastShownAt && !j.wantShot)
             {
                 shownGaps++;
-                if ((double)(t - lastShownAt) / perfFreq > 0.0175) shownGapsLong++;
+                if ((double)(t - lastShownAt) / perfFreq > shownAt) shownGapsLong++;
             }
             lastShownAt = t;
         }
@@ -10591,8 +10599,8 @@ int main(int argc, char** argv)
                 presentIntervals.clear();
                 if (shownGaps)
                 {
-                    snprintf(extra, sizeof(extra), "; shown over 17.5 ms after the last: %llu of %llu",
-                        (unsigned long long)shownGapsLong, (unsigned long long)shownGaps);
+                    snprintf(extra, sizeof(extra), "; shown over %.1f ms after the last: %llu of %llu",
+                        (paceTime * (emuSpeed > 1 ? ffRefreshes : 1) + 0.0008) * 1000.0, (unsigned long long)shownGapsLong, (unsigned long long)shownGaps);
                     tail += extra;
                     shownGaps = shownGapsLong = 0;
                 }
@@ -12590,7 +12598,9 @@ int main(int argc, char** argv)
         // runs slower than the speed set over half a second of pictures: a picture's own work,
         // whose measure changes with the frames it holds, then does not choose for it. A
         // refresh comes back off when the speed set's frames fit one fewer (a heavy scene's
-        // raised count would otherwise stay, showing fewer pictures than the device can).
+        // raised count would otherwise stay, showing fewer pictures than the device can). The
+        // count stays through a menu or a text box: only the window starts again, so fast
+        // forward picks up at the speed it had.
         // Does the game's 3D run at 30 pictures a second (the gen 4 overworld: a new 3D frame
         // every second display frame)? An odd number of frames a picture then showed the world
         // 1 and 2 frames on by turns, a judder that looked like 30 fps (GitHub #178): the
@@ -12610,23 +12620,45 @@ int main(int argc, char** argv)
             }
             halfRate3D = evenRun >= 4;
         }
+        // (Fast forward's window of DS frames, counted as they run: a frame a picture holds is
+        // counted then, because a direction's tap and Free Flight can lower the speed after the
+        // count here chose it.)
+        static int paceFrames = 0;
+        static bool paceOn = false;
+        paceOn = false;
         if (!paused && fastRequested && (!cfg.smartFast || ((pokeActions.Flags() & PK_NDS_FIELD_SCREEN) && !(pokeActions.Flags() & (PK_NDS_FIELD_LOCKED|PK_NDS_FIELD_TEXT))) || ((pokeActions.Flags() & PK_NDS_FIELD_BATTLE) && !(pokeActions.Flags() & PK_NDS_FIELD_BATTLE_INPUT)) || (!pokeActions.Supported() && (ffInBattle || lastFieldForSpeed))))
         {
             const int target = std::max(2, cfg.fastSpeed);
-            // (The refreshes a picture is shown apart, kept between frames: up while the DS is
-            // slower than the speed set, never over four. A fresh start begins at one, and the
-            // speed set's frames in the first picture.)
-            static int paceRefresh = 1, paceTarget = 0;
-            static double paceAt = 0, paceSeen = 0;
-            static int paceFrames = 0, paceN = 0;
-            if (!opt.headless)
+            // (The Switch's queue ahead and a driver-held swap space the pictures by the screen's
+            // own clock, one refresh each: there the speed is the frames that fit a refresh, as
+            // the fix for slower PCs had it (#260). Elsewhere a picture can be held over several
+            // refreshes, and the count below chooses how many.)
+            const bool spaced = !ahead && !swapPaced;
+            if (!spaced)
             {
+                speed = ffFrameMs > 0 && !opt.headless ? std::clamp((int)(33.3 / ffFrameMs), 2, target) : target;
+                ffRefreshes = 1;
+            }
+            else if (!opt.headless)
+            {
+                // (The refreshes a picture is shown apart, kept between frames: up while the DS is
+                // slower than the speed set, never over four. A fresh start begins at one, and the
+                // speed set's frames in the first picture.)
+                static int paceRefresh = 1, paceTarget = 0;
+                static double paceAt = 0, paceSeen = 0, paceLast = 0;
                 const double now = perfNow(); // (ms)
-                if (target != paceTarget) { paceTarget = target; paceRefresh = 1; paceAt = 0; paceFrames = 0; }
-                // (Fast forward off for a second: a fresh start.)
-                if (paceAt > 0 && now - paceAt > 1000.0) { paceRefresh = 1; paceAt = 0; paceFrames = 0; }
+                if (target != paceTarget) { paceTarget = target; paceRefresh = 1; paceAt = now; paceFrames = 0; }
+                else if (paceAt == 0) { paceAt = now; paceFrames = 0; }
+                // (A gap since the last fast-forward picture: a menu, a text box, the wait before
+                // the first picture. The DS ran no faster then, so the window it leaves is not a
+                // measure of the speed set and is dropped. A picture at the highest count takes
+                // about 100 ms on the Air X.)
+                if (paceLast > 0 && now - paceLast > 150.0) { paceAt = now; paceFrames = 0; }
+                paceLast = now;
                 // (Down while the speed set's frames fit one fewer refresh by the last measure,
-                // with headroom: a picture a little over its refresh is a late one.)
+                // with headroom: a picture a little over its refresh is a late one. Not to a count
+                // whose frames the even-step below would make fewer than the speed set: at 3x a
+                // picture of three would show two.)
                 if (paceRefresh > 1 && ffShownMs > 0 && ffDrawnMs > 0)
                 {
                     const double hidden = ffHiddenMs > 0 ? std::min(ffHiddenMs, ffDrawnMs) : 2.0;
@@ -12636,37 +12668,42 @@ int main(int argc, char** argv)
                         return (ffShownMs + ffDrawnMs + std::max(0, n - 2) * hidden + other) * 1.03
                             <= paceMs * r;
                     };
-                    while (paceRefresh > 1 && fits(target * (paceRefresh - 1), paceRefresh - 1))
+                    while (paceRefresh > 1 && !(halfRate3D && ((target * (paceRefresh - 1)) & 1))
+                        && fits(target * (paceRefresh - 1), paceRefresh - 1))
                         paceRefresh--;
                 }
-                if (paceAt > 0)
+                const double window = now - paceAt;
+                if (window >= 500.0)
                 {
-                    paceFrames += paceN;
-                    const double window = now - paceAt;
-                    if (window >= 500.0)
-                    {
-                        const double fps = paceFrames * 1000.0 / window;
-                        const double want = (1.0 / frameTime) * target;
-                        paceSeen = fps;
-                        if (fps < want * 0.97 && paceRefresh < 4) paceRefresh++;
-                        paceAt = now;
-                        paceFrames = 0;
-                    }
+                    // (A few percent short is not worth another refresh: at 2x, two refreshes
+                    // that run 4% short show 30 pictures a second and three that run exact show
+                    // 20, and the pictures are what the eye has.)
+                    const double fps = paceFrames * 1000.0 / window;
+                    const double want = (1.0 / frameTime) * target;
+                    paceSeen = fps;
+                    if (fps < want * 0.92 && paceRefresh < 4) paceRefresh++;
+                    paceAt = now;
+                    paceFrames = 0;
                 }
-                else paceAt = now;
+                speed = target * paceRefresh;
+                ffRefreshes = paceRefresh;
+                // (Only while the pictures are spaced by the count: elsewhere the speed is the
+                // frames that fit a refresh and nothing is being decided.)
+                paceOn = true;
+                static int toldRefresh = 1;
+                if (paceRefresh != toldRefresh)
+                {
+                    fprintf(stderr, "[ff] %d refreshes a picture, %d frames, the speed set %d: the DS ran %.1f fps, a shown frame cost %.1f ms, a hidden one %.1f\n",
+                        paceRefresh, speed, target, paceSeen, ffShownMs, ffHiddenMs);
+                    toldRefresh = paceRefresh;
+                }
             }
-            speed = target * paceRefresh;
-            if (halfRate3D && (speed & 1)) speed--;
-            if (speed < 2) speed = 2;
-            paceN = speed;
-            ffRefreshes = paceRefresh;
-            static int toldRefresh = 0;
-            if (paceRefresh != toldRefresh)
+            else
             {
-                fprintf(stderr, "[ff] %d refreshes a picture, %d frames: the DS ran %.1f fps, the speed set %.1f\n",
-                    paceRefresh, speed, paceSeen, (1.0 / frameTime) * target);
-                toldRefresh = paceRefresh;
+                speed = target;
+                ffRefreshes = 1;
             }
+            if (halfRate3D && (speed & 1)) speed--;
         }
         // A direction just pressed runs at normal speed for its first quarter of a second. The
         // games repeat a held direction in menus after a few frames: at 4x a quick tap lasted
@@ -13972,6 +14009,7 @@ int main(int argc, char** argv)
             }
 #endif
             perfDsFrames += emuSpeed;
+            if (paceOn) paceFrames += emuSpeed;
             if (emuSpeed > 1) ffFrameMs = ffFrameMs > 0 ? ffFrameMs * 0.8 + 0.2 * emuMs / emuSpeed : emuMs / emuSpeed;
             // (Silent while the C-Gear's question is answered unseen.)
             if (cgearHidden && got > 0) std::fill(audioBuf.begin(), audioBuf.begin() + (size_t)got * 2, (int16_t)0);

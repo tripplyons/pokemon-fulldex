@@ -16,11 +16,11 @@
 //
 // The processor still needs the pixels now and then. The worker reads back both outermost
 // columns of every picture (2 x H pixels); when a row has nothing at an end, MergedFillWideHoles
-// may fill it, and the whole picture is read back as before. Fast forward, a battle's widened
-// screen, frames shown a frame later (`ahead`), screenshots, SSR_CPU_COMPOSE and --log-sections
-// ask the worker for pixels (WideZcWantPixels): it then reads the picture back as before. Where
-// a picture without pixels is needed after all (the frame after one of those starts), it is read
-// back here, on this thread (EnsurePixels), as is the picture under a top screen with backdrop
+// may fill it, and the whole picture is read back as before. A battle's widened screen, frames
+// shown a frame later (`ahead`), screenshots, SSR_CPU_COMPOSE and --log-sections ask the worker
+// for pixels (WideZcWantPixels): it then reads the picture back as before. Where a picture
+// without pixels is needed after all (the frame after one of those starts), it is read back here,
+// on this thread (EnsurePixels), as is the picture under a top screen with backdrop
 // in it (gpucompose.h, for MergedWideCovers). The last world picture stays in its texture
 // until needed beside a still picture on the top screen (Hold and ReadHeld).
 #pragma once
