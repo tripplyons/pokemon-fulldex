@@ -815,6 +815,7 @@ public:
                 const uint8_t c = LayerClass(top.flags[i]);
                 if (!(Label[i] && shift[Label[i]]) && c < LAYER_OBJ && !(c & layerMask)) boxLayers |= c;
             }
+        int translucentLeft = 256, translucentRight = -1;
         Ui.assign((size_t)w * 192, 0);
         for (int y = 0; y < 192; y++)
         {
@@ -856,6 +857,11 @@ public:
                         const uint8_t f = top.flags[i], c = LayerClass(f);
                         Ui[(size_t)y * w + x] = (c & windowLayers) != 0;
                         fg[x] = c == LAYER_3D || c == LAYER_OBJ || (c != LAYER_BACKDROP && !(c & layerMask) && !(c & boxLayers));
+                        if (c == LAYER_3D && (f & 31) < 31 && y < EnemyBottom)
+                        {
+                            translucentLeft = std::min(translucentLeft, sx);
+                            translucentRight = std::max(translucentRight, sx);
+                        }
                         ofg[x] = (c == LAYER_3D && (f & 0x1F) >= 28) || c == LAYER_OBJ ||
                                  (c != LAYER_BACKDROP && c != LAYER_3D && !(c & layerMask) && !(c & boxLayers));
                     }
@@ -883,7 +889,11 @@ public:
         Move.assign((size_t)w * 192, 0);
         Bridge.assign((size_t)w * 192, 0);
         int streamL = w, streamR = -1;
-        if (enemyShift > 0)
+        // A translucent 3D attack spread across the arena contains the terrain it
+        // was blended over. Position this picture together, including the wings.
+        const bool wideEffect = enemyShift > 0 && !effectBg && translucentLeft <= EnemyGapLeft &&
+                                translucentRight >= EnemyGapRight && translucentRight - translucentLeft >= 64;
+        if (enemyShift > 0 && !wideEffect)
         {
             // (The pieces that are neither Pokémon's, each with its middle: see below.)
             std::vector<int> parts;
@@ -1059,7 +1069,25 @@ public:
             const uint8_t* bridge = &Bridge[(size_t)y * w];
             const uint8_t* ui = &Ui[(size_t)y * w];
             const uint32_t* plain = &Plain[(size_t)y * w];
-            if (enemyShift > 0)
+            if (wideEffect && y < 144)
+            {
+                // Leave the near platform at its own width where it extends farther
+                // across the lower rows. Only the space between the platforms grows.
+                const int lowerInset = 2 * std::max(0, y - EnemyBottom);
+                const int gapLeft = std::min(EnemyGapLeft, PlayerX + std::max(0, y - EnemyY)) + lowerInset;
+                const int gapWidth = EnemyGapRight + lowerInset - gapLeft;
+                for (int x = 0; x < w; x++)
+                {
+                    const int fromGap = x - extend - gapLeft;
+                    const int offset = fromGap <= 0 ? 0 : fromGap >= gapWidth + enemyShift ? enemyShift :
+                                       fromGap - fromGap * gapWidth / (gapWidth + enemyShift);
+                    const int source = x - offset;
+                    if (!offset || ui[x]) row[x] = pic[x];
+                    else if (ui[source]) row[x] = bgPixel(source - extend, y);
+                    else row[x] = pic[source];
+                }
+            }
+            else if (enemyShift > 0 && !wideEffect)
             {
                 // The backgrounds, those of the wild Pokémon's rows moved, with the gap between
                 // the two Pokémon stretched to fill. Not a move's effect drawn in place of the

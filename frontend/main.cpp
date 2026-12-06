@@ -18,6 +18,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <chrono>
 #include <thread>
 #include <atomic>
@@ -4331,37 +4332,16 @@ int main(int argc, char** argv)
                     const int rows = left || right ? 2 : 0;
                     put(x0 - left, 5 - rows, size + left + right, size + 2 * rows, x - left * scale, y - rows * scale, scale);
                 };
-                if (hgssStyle)
+                const float ball = 17, ballGapX = 4, ballGapY = 4; // (source pixels)
+                const float ps = std::min(partyW / (3 * ball + 2 * ballGapX), (rowH - 1) / (2 * ball + ballGapY));
+                const float px = partyX + (partyW - (3 * ball + 2 * ballGapX) * ps) / 2;
+                const float py = rowY + (rowH - (2 * ball + ballGapY) * ps) / 2;
+                for (int i = 0; i < 6; i++)
                 {
-                    // Subtle HGSS-framed dark tray matching the message box's charcoal border, with
-                    // crisp un-eroded 16x16 party Poke Balls (keeping their original #414141 outlines).
-                    const size_t ti = fillBox(partyX, rowY, partyW, rowH, 0x2A2D30, 2.2f);
-                    sc.items[ti].border = true;
-                    sc.items[ti].borderColor = 0x494141;
-                    sc.items[ti].borderWidth = 6;
-                    const float ball = 16, ballGapX = 4, ballGapY = 3;
-                    const float ps = std::min((partyW - 4) / (3 * ball + 2 * ballGapX), (rowH - 3) / (2 * ball + ballGapY));
-                    const float px = partyX + (partyW - (3 * ball + 2 * ballGapX) * ps) / 2;
-                    const float py = rowY + (rowH - (2 * ball + ballGapY) * ps) / 2;
-                    for (int i = 0; i < 6; i++)
-                    {
-                        putBall(i, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
-                        sc.items.back().drop = drop;
-                    }
-                }
-                else
-                {
-                    const float ball = 17, ballGapX = 4, ballGapY = 4; // (source pixels)
-                    const float ps = std::min(partyW / (3 * ball + 2 * ballGapX), (rowH - 1) / (2 * ball + ballGapY));
-                    const float px = partyX + (partyW - (3 * ball + 2 * ballGapX) * ps) / 2;
-                    const float py = rowY + (rowH - (2 * ball + ballGapY) * ps) / 2;
-                    for (int i = 0; i < 6; i++)
-                    {
-                        putBall(i, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
-                        sc.items.back().drop = drop;
-                        sc.items.back().keys[0] = 0x383030;
-                        sc.items.back().keys[1] = 0x414141;
-                    }
+                    putBall(i, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
+                    sc.items.back().drop = drop;
+                    sc.items.back().keys[0] = 0x383030;
+                    sc.items.back().keys[1] = 0x414141;
                 }
             }
             else if (moves)
@@ -16526,12 +16506,17 @@ int main(int argc, char** argv)
             };
             static std::string shownName, pendingName;
             static int pending = 0;
+            auto hgssStrip = [](std::string_view name) {
+                return name == "battle-cmd" || name == "battle-moves" || name == "battle-strip";
+            };
             if (writing && !shownName.empty())
                 // The layout on screen stays until the save is written (see probeSaveWrite).
                 pending = 0;
             // Returning from Boundless's Box: commit before the field fades back in, rather
             // than drawing the field menu beside C-Gear using the old Box layout.
             else if (shownName.empty() || shownName == picked.name || pcBackOnField ||
+                // Button crops belong to the current touch-screen panel, even on its first frame.
+                (!funcWatchOn && hgssStrip(shownName) && hgssStrip(picked.name)) ||
                 // (Back from a menu to the X menu: at once, not the menu's layout over the X menu's
                 // screens for a few frames.)
                 (!strcmp(picked.name, "start-menu") && menuScene(shownName.c_str())) ||
