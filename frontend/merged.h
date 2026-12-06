@@ -155,6 +155,12 @@ struct Scene
     // Rows of a closed 2D window whose non-repeating border must stay inside the
     // original screen, including its otherwise-flat top and bottom strokes.
     uint8_t edgeWindow[2][192] = {};
+    // With `wide`: rows of a wipe made of bands that come in from the screen's sides behind a
+    // row of teeth (HeartGold's and SoulSilver's wild encounters). Per side and row, 1: the
+    // world beside the screen; 2: the band, in edgeBandColor, as far as the view's edge;
+    // 0: decided from the screen's edge column as usual.
+    uint8_t edgeBand[2][192] = {};
+    uint32_t edgeBandColor[2][192] = {};
     bool suppressIsolatedRightBackdrop = false;
     bool keepWideOverBackdrop = false;
     int isolatedBackdropRows = 2; // the longest gap suppressIsolatedRightBackdrop takes, in rows
@@ -626,6 +632,8 @@ inline EdgeContinuation MergedEdgeContinuation(const Scene& scene, const ScreenI
     const EdgeContinuation none = { 0, 0, 16 };
     // (Nor where the piece leaves the screen out: that part is drawn elsewhere.)
     if (scene.items[0].Skips(sx, sy)) return none;
+    // A wipe's band from this side, or the other side's band that has not come this far.
+    if (scene.edgeBand[side][sy]) return scene.edgeBand[side][sy] == 2 ? EdgeContinuation{ scene.edgeBandColor[side][sy] & 0xFFFFFF, 16, 0 } : none;
     // (Nor a layer that is repeated or drawn beside the screen instead: Scene::weatherRepeat, besideBg.)
     if (top.flags && (LayerClass(top.flags[sy * 256 + sx]) & (scene.weatherRepeat | scene.besideBg))) return none;
     // A sprite over a band at the edge (the badge beside a place's name, a pixel in from the

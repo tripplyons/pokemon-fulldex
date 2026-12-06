@@ -644,6 +644,63 @@ struct WideAccess
     // LOOK AROUND: the view's offset in 4096ths of half the picture (WideState::LookX/LookY), set with YNum.
     static inline s64 LookXq = 0, LookYq = 0;
 
+    // Neighboring tree cards on Route 32 overlap on the same tilted plane. The DS
+    // computes the same depth across each scanline, so the first opaque polygon wins.
+    // Triangle rasterizers can round the two interpolations differently as the camera
+    // moves. Separate those ties within one step of the DS vertex Z (0x200).
+    static void OrderCoplanarCards(Polygon** list, u32 count)
+    {
+        struct Band
+        {
+            s32 top, bottom, bottomZ, topZ, left, right;
+        };
+        auto band = [](const Polygon& p, Band& b) {
+            if (p.NumVertices != 4 || p.WBuffer || p.Degenerate || p.Translucent ||
+                !p.TexParam || (p.Attr & (1 << 14)) || p.Type != 0 || p.IsShadow || p.IsShadowMask) return false;
+            b.top = p.Vertices[p.VTop]->HiresPosition[1];
+            b.bottom = p.Vertices[p.VBottom]->HiresPosition[1];
+            b.bottomZ = p.FinalZ[p.VBottom];
+            b.topZ = p.FinalZ[p.VTop];
+            if (b.top >= b.bottom || b.bottomZ == b.topZ) return false;
+            b.left = b.right = p.Vertices[0]->HiresPosition[0];
+            for (unsigned v = 0; v < 4; v++)
+            {
+                const auto& pos = p.Vertices[v]->HiresPosition;
+                if (!(pos[1] == b.top && p.FinalZ[v] == b.topZ) &&
+                    !(pos[1] == b.bottom && p.FinalZ[v] == b.bottomZ)) return false;
+                b.left = std::min(b.left, pos[0]);
+                b.right = std::max(b.right, pos[0]);
+            }
+            return true;
+        };
+        for (u32 i = 0; i < count;)
+        {
+            Band row;
+            if (!band(*list[i], row)) { i++; continue; }
+            u32 end = i + 1;
+            bool overlaps = false;
+            for (; end < count; end++)
+            {
+                Band next;
+                if (list[end]->TexParam != list[i]->TexParam || list[end]->TexPalette != list[i]->TexPalette ||
+                    list[end]->Attr != list[i]->Attr || !band(*list[end], next) ||
+                    row.top != next.top || row.bottom != next.bottom ||
+                    row.bottomZ != next.bottomZ || row.topZ != next.topZ) break;
+                overlaps |= next.left < row.right && next.right > row.left;
+                row.left = std::min(row.left, next.left);
+                row.right = std::max(row.right, next.right);
+            }
+            if (overlaps)
+            {
+                const u32 step = std::min(64u, 511u / (end - i));
+                for (u32 j = i + 1; j < end; j++)
+                    for (u32 v = 0; v < 4; v++)
+                        list[j]->FinalZ[v] = std::min(0xFFFFFF, list[j]->FinalZ[v] + (s32)((j - i) * step));
+            }
+            i = end;
+        }
+    }
+
     // Submits the recorded frame again into the given buffers. With `interpolate`, every
     // vertex is first moved halfway back towards where the same polygon was in the
     // previous frame; `matched` then counts the polygons found in both frames. The
@@ -653,7 +710,7 @@ struct WideAccess
     static void Replay(GPU3D& g, bool interpolate, s64 xnum, s64 xden, Vertex* vram, Polygon* pram,
         Polygon** list, u32& numPolys, u32& matched, const std::vector<GPU3D::RawPolygon>& rawCur,
         const std::vector<GPU3D::RawPolygon>& rawPrev, u32 polyLimit = 2048, u32 vertLimit = 6144,
-        const Pairing* pairing = nullptr)
+        const Pairing* pairing = nullptr, int battleEntryWidth = 0)
     {
         const u32 savedPolyLimit = g.PolygonLimit, savedVertLimit = g.VertexLimit;
         g.PolygonLimit = polyLimit;
@@ -754,6 +811,22 @@ struct WideAccess
 
             if (xnum != xden)
             {
+                // In HGSS's entry animation, polygon ID 1 draws the opponent and its
+                // shadow as textured quads. Move those before clipping and shading so the
+                // grass still passes in front of them and the trainer at its original X.
+                if (battleEntryWidth && nverts == 4 && (cur.PolygonAttr >> 24 & 63) == 1 &&
+                    ((cur.PolygonAttr >> 16) & 31) == 31 && (cur.TexParam >> 26 & 7))
+                {
+                    Vertex* v = g.TempVertexBuffer;
+                    const s64 w = v[0].Position[3];
+                    if (w > 0 && v[1].Position[3] == w && v[2].Position[3] == w && v[3].Position[3] == w)
+                    {
+                        const s64 xSum = (s64)v[0].Position[0] + v[1].Position[0] + v[2].Position[0] + v[3].Position[0];
+                        const int center = 128 + (int)(xSum * 32 / w);
+                        const s32 dx = (s32)(BattleEntryOffset(center, battleEntryWidth) * w / 128);
+                        for (int i = 0; i < 4; i++) v[i].Position[0] += dx;
+                    }
+                }
                 // A quad that exactly fills the DS's view (its corners on the corners of the
                 // view, at one depth) is a layer drawn in front of the camera on purpose: the
                 // weathers' scrolling backgrounds (Black 2's sandstorm haze, blizzard, rain;
@@ -837,6 +910,7 @@ struct WideAccess
                     list[io++] = poly;
             }
             std::stable_sort(list, list + ((g.FlushAttributes & 0x1) ? g.NumOpaquePolygons : g.NumPolygons), YSort);
+            if (xnum != xden) OrderCoplanarCards(list, g.NumOpaquePolygons);
         }
         g.PolygonLimit = savedPolyLimit;
         g.VertexLimit = savedVertLimit;
@@ -899,6 +973,7 @@ struct WideAccess
         static inline std::vector<GPU3D::RawPolygon> Cur, Prev;
         static inline s64 XNum = 1, XDen = 1;
         static inline float View = 256;
+        static inline int BattleEntryWidth = 0;
         static inline std::thread Thread;
         static inline std::mutex Mutex;
         static inline std::condition_variable Wake, Done;
@@ -935,13 +1010,13 @@ struct WideAccess
             else if (which == 1)
             {
                 Replay(*Jobs[1].Engine, true, XNum, XDen, VtxInterp.data(), PolyInterp.data(), ListInterp.data(), NumInterp, matched,
-                    Cur, Prev, MaxPolygons, MaxVertices, &Shared);
+                    Cur, Prev, MaxPolygons, MaxVertices, &Shared, BattleEntryWidth);
                 ExtendToEdges(ListInterp.data(), NumInterp, View, true);
             }
             else
             {
                 Replay(*Jobs[2].Engine, false, XNum, XDen, VtxReal.data(), PolyReal.data(), ListReal.data(), NumReal, matched,
-                    Cur, Prev, MaxPolygons, MaxVertices);
+                    Cur, Prev, MaxPolygons, MaxVertices, nullptr, BattleEntryWidth);
                 ExtendToEdges(ListReal.data(), NumReal, View, false);
             }
         }
@@ -973,6 +1048,7 @@ struct WideAccess
             XNum = xnum;
             XDen = xden;
             View = view;
+            BattleEntryWidth = Wide.BattleEntryWidth;
             NumInterp = 0;
             {
                 std::lock_guard<std::mutex> lock(Mutex);
@@ -1086,13 +1162,13 @@ struct WideAccess
         ListHelper::Stop();
         u32 matched;
         Replay(g, false, xnum, xden, VtxReal.data(), PolyReal.data(), ListReal.data(), NumReal, matched, g.RawCurrent,
-            g.RawPrevious, MaxPolygons, MaxVertices);
+            g.RawPrevious, MaxPolygons, MaxVertices, nullptr, Wide.BattleEntryWidth);
         ExtendToEdges(ListReal.data(), NumReal, view, false);
         NumInterp = 0;
         if (interpolate)
         {
             Replay(g, true, xnum, xden, VtxInterp.data(), PolyInterp.data(), ListInterp.data(), NumInterp, matched,
-                g.RawCurrent, g.RawPrevious, MaxPolygons, MaxVertices);
+                g.RawCurrent, g.RawPrevious, MaxPolygons, MaxVertices, nullptr, Wide.BattleEntryWidth);
             ExtendToEdges(ListInterp.data(), NumInterp, view, true);
         }
     }
@@ -1988,6 +2064,16 @@ struct WideAccess
 
                     const double xmin = std::min({ (double)a.X, (double)b.X, (double)c.X });
                     const double xmax = std::max({ (double)a.X, (double)b.X, (double)c.X });
+                    // On a card tilted only vertically, depth is constant across a
+                    // scanline. Evaluate it once, before the texture weights are pulled
+                    // in from the edges. Otherwise even the two halves of a quad can
+                    // disagree about depth where neighboring tree canopies overlap.
+                    const WideVertex* rowTop = &a;
+                    const WideVertex* rowBottom = a.Y == b.Y ? &c : &b;
+                    const bool rowDepth = !wbuffer && ((a.Y == b.Y && a.Z == b.Z) ||
+                        (a.Y == c.Y && a.Z == c.Z) || (b.Y == c.Y && b.Z == c.Z));
+                    if (rowTop->Y > rowBottom->Y) std::swap(rowTop, rowBottom);
+                    const double dzdy = rowDepth ? (rowBottom->Z - rowTop->Z) / (double)(rowBottom->Y - rowTop->Y) : 0;
                     const int y0 = std::max(t.Y0, rowA), y1 = std::min(t.Y1, rowB - 1);
                     for (int y = y0; y <= y1; y++)
                     {
@@ -2015,6 +2101,7 @@ struct WideAccess
                         if (x1 >= Wl) x1 = Wl - 1;
                         if (x1 < x0) continue;
 
+                        const s32 lineZ = rowDepth ? (s32)(rowTop->Z + (std::clamp(py, (double)rowTop->Y, (double)rowBottom->Y) - rowTop->Y) * dzdy) : 0;
                         u32* color = backData + (size_t)y * Wl;
                         s32* depth = depthData + (size_t)y * Wl;
                         u8* pattr = attrData + (size_t)y * Wl;
@@ -2051,7 +2138,8 @@ struct WideAccess
                             VI ok = (qs > 0) & (LaneIndex() < n);
                             const VF iq = 1.0f / qs;
                             // In W-buffer mode the stored depth is W; the vertices carry it scaled.
-                            const VI z = wbuffer ? __builtin_convertvector(wScale * iq, VI) : __builtin_convertvector(w0 * aZ + w1 * bZ + w2 * cZ, VI);
+                            const VI z = wbuffer ? __builtin_convertvector(wScale * iq, VI) :
+                                rowDepth ? VI{} + lineZ : __builtin_convertvector(w0 * aZ + w1 * bZ + w2 * cZ, VI);
                             VI dz;
                             memcpy(&dz, depth + xb, sizeof(dz));
                             if (depthEqual)

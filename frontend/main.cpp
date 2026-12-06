@@ -4307,6 +4307,30 @@ int main(int argc, char** argv)
                 // grey ring on the panel: the panel shows through it instead.
                 const float partyX = innerX + 2 * (cellW + gap), partyW = innerW - 2 * (cellW + gap);
                 const uint8_t drop = LAYER_BG0 | LAYER_BG1 | LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP;
+                // (The ball of the Pokemon whose turn it is rocks from side to side, up to 4 pixels
+                // out of its place: cut to its place alone, it lost that side. The cut takes the
+                // columns between it and the next ball while the ball is in them, and 2 rows above
+                // and below; a ball that has not moved keeps its own cut, to the pixel.)
+                auto putBall = [&](int i, int size, float x, float y, float scale) {
+                    const uint8_t* fl = screens[1].flags;
+                    const int x0 = 4 + 19 * i, gapW = 19 - size;
+                    auto column = [&](int cx) {
+                        if (!fl || cx < 0 || cx > 255) return false;
+                        for (int cy = 3; cy < 5 + size + 2; cy++)
+                            if (LayerClass(fl[cy * 256 + cx]) == LAYER_OBJ) return true;
+                        return false;
+                    };
+                    // (Moved right: its first column is empty. Moved left: its last one.)
+                    auto movedRight = [&](int k) { return k >= 0 && k < 6 && !column(4 + 19 * k) && column(4 + 19 * k + size); };
+                    auto movedLeft = [&](int k) { return k >= 0 && k < 6 && !column(4 + 19 * k + size - 1) && column(4 + 19 * k - 1); };
+                    int left = 0, right = 0;
+                    if (movedLeft(i) && !movedRight(i - 1))
+                        while (left < gapW && column(x0 - left - 1)) left++;
+                    if (movedRight(i))
+                        while (right < gapW && column(x0 + size + right)) right++;
+                    const int rows = left || right ? 2 : 0;
+                    put(x0 - left, 5 - rows, size + left + right, size + 2 * rows, x - left * scale, y - rows * scale, scale);
+                };
                 if (hgssStyle)
                 {
                     // Subtle HGSS-framed dark tray matching the message box's charcoal border, with
@@ -4321,7 +4345,7 @@ int main(int argc, char** argv)
                     const float py = rowY + (rowH - (2 * ball + ballGapY) * ps) / 2;
                     for (int i = 0; i < 6; i++)
                     {
-                        put(4 + 19 * i, 5, (int)ball, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
+                        putBall(i, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
                         sc.items.back().drop = drop;
                     }
                 }
@@ -4333,7 +4357,7 @@ int main(int argc, char** argv)
                     const float py = rowY + (rowH - (2 * ball + ballGapY) * ps) / 2;
                     for (int i = 0; i < 6; i++)
                     {
-                        put(4 + 19 * i, 5, (int)ball, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
+                        putBall(i, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
                         sc.items.back().drop = drop;
                         sc.items.back().keys[0] = 0x383030;
                         sc.items.back().keys[1] = 0x414141;
@@ -6683,30 +6707,48 @@ int main(int argc, char** argv)
         // backgrounds 2 and 3, a screen wide and scrolled across it: repeated beside the screen
         // too, instead of each leaf at its edge drawn out into a streak to the view's edge.
         if (sc.wide && probeActive(probeLeaves)) sc.weatherRepeat = LAYER_BG2 | LAYER_BG3;
-        // Wild encounter shutter/teeth wipes (overlay 120): a periodic 2D BG pattern alternating
-        // with the 3D world across rows is tiled beside the screen rather than stretching the
-        // outermost column into giant uneven slabs on the widescreen wings. (Iris/box wipes with
-        // one central opening keep solid edge continuation.)
-        if (sc.wide && sectionActive("OVY_120") && screens && screens[0].flags)
+        // Wild encounter shutter wipes (overlay 120): bands of a 2D background that come in from
+        // the screen's left or right side over the 3D world, each behind a row of teeth that get
+        // narrower towards its front. Beside the screen a band goes on to the view's edge on the
+        // side it comes from, and the world shows on the other side until the band is across:
+        // the band then comes in from the view's side, as it does from the screen's on a DS.
+        // (Decided from the edge column alone, a band whose first teeth were on the screen with
+        // a gap at that column had the world beside it; repeated beside the screen, the bands
+        // did not meet the screen's own.) Wipes with one opening have no such rows, and go on
+        // from the edge column as usual.
+        if (sc.wide && sectionActive("OVY_120") && screens && screens[0].flags && screens[0].pixels)
         {
             const uint8_t* fl = screens[0].flags;
-            int periodicRows = 0;
-            uint8_t wipeBgs = 0;
+            const auto isBg = [&](int x, int y) { return (LayerClass(fl[y * 256 + x]) & 0x0F) != 0; };
+            int toothRows = 0;
             for (int y = 0; y < 192; y += 2)
             {
                 int runs = 0;
                 bool inBg = false;
-                uint8_t rowBgs = 0;
                 for (int x = 0; x < 256; x++)
-                {
-                    const uint8_t c = LayerClass(fl[y * 256 + x]);
-                    const bool isBg = (c & 0x0F) != 0;
-                    if (isBg) rowBgs |= c;
-                    if (isBg != inBg) { inBg = isBg; runs++; }
-                }
-                if (runs >= 4) { periodicRows++; wipeBgs |= rowBgs; }
+                    if (isBg(x, y) != inBg) { inBg = !inBg; runs++; }
+                if (runs >= 4) toothRows++;
             }
-            if (periodicRows >= 8) sc.weatherRepeat |= wipeBgs;
+            if (toothRows >= 8)
+                for (int y = 0; y < 192; y++)
+                {
+                    int first = 0, last = 255;
+                    while (first < 256 && !isBg(first, y)) first++;
+                    if (first == 256) continue; // no band in this row
+                    while (!isBg(last, y)) last--;
+                    // The runs at the band's two ends: the wider one is its body, the other a tooth.
+                    int firstEnd = first, lastStart = last;
+                    while (firstEnd < 255 && isBg(firstEnd + 1, y)) firstEnd++;
+                    while (lastStart > 0 && isBg(lastStart - 1, y)) lastStart--;
+                    const bool whole = first == 0 && firstEnd == 255;
+                    bool fromLeft;
+                    if (first != 255 - last) fromLeft = first < 255 - last;
+                    else fromLeft = firstEnd - first >= last - lastStart;
+                    sc.edgeBand[0][y] = whole || fromLeft ? 2 : 1;
+                    sc.edgeBand[1][y] = whole || !fromLeft ? 2 : 1;
+                    sc.edgeBandColor[0][y] = screens[0].pixels[y * 256 + first];
+                    sc.edgeBandColor[1][y] = screens[0].pixels[y * 256 + last];
+                }
         }
         return sc;
     };
@@ -11099,10 +11141,22 @@ int main(int argc, char** argv)
         {
             if (!keepLater) return;
             keepLater = false;
+            KeepScreens();
+            if (!battleRender) KeepWide(); // (a widened battle picture: once it is made)
+        }
+        // The screens' own pixels. Also for a picture shown while several frames run (fast
+        // forward with the pipeline): the framebuffers swap at each frame's end, so the shown
+        // frame of an even count draws into the one this picture is read from, and so does any
+        // hidden frame that draws for a capture. The layer flags are the picture's own copy by
+        // then (Keep), and the two no longer matched: a sprite cut out by its flags (the battle
+        // strip's party balls, the first one rocking) took the next frame's pixels, the touch
+        // screen's background in a ring round the ball.
+        void KeepScreens()
+        {
             for (int i = 0; i < 2; i++)
             {
                 ScreenImage& sc = screens[i];
-                if (!sc.pixels) continue;
+                if (!sc.pixels || sc.pixels == screenPixels[i].data()) continue; // (none, or kept already)
                 const u32* old = sc.pixels;
                 screenPixels[i].assign(old, old + 256 * (192 + scene.extraRows[i]));
                 sc.pixels = screenPixels[i].data();
@@ -11113,11 +11167,10 @@ int main(int argc, char** argv)
             {
                 // (top and bot, where not one of the screens above: the plain layouts.)
                 const u32*& p = i ? bot : top;
-                if (!p || p == screens[0].pixels || p == screens[1].pixels) continue;
+                if (!p || p == screens[0].pixels || p == screens[1].pixels || p == plainPixels[i].data()) continue;
                 plainPixels[i].assign(p, p + 256 * 192);
                 p = plainPixels[i].data();
             }
-            if (!battleRender) KeepWide(); // (a widened battle picture: once it is made)
         }
         void KeepWide()
         {
@@ -14826,6 +14879,8 @@ int main(int argc, char** argv)
                 (funcWatchOn ? bw2KeepWide : hgssKeepWide);
             melonDS::Wide.Owner = wantWide ? &nds->GPU.GPU3D : nullptr;
             melonDS::Wide.ViewWidth = view.width;
+            melonDS::Wide.BattleEntryWidth = wantWide && !funcWatchOn && scene.edgeFill && !strcmp(scene.name, "battle") && view.width >= 300 && battleWide.Opening()
+                ? (int)std::ceil((view.width - 256) / 2) : 0;
             // (ZOOM OUT phase 1, test only: SSR_TEST_ZOOM=1.5 draws the overworld that many times smaller.)
             static const float testZoom = getenv("SSR_TEST_ZOOM") ? std::max(1.0f, (float)atof(getenv("SSR_TEST_ZOOM"))) : 1.0f;
             {
@@ -15975,6 +16030,8 @@ int main(int argc, char** argv)
                 // while waiting for it.
                 if (auto* gl = melonDS::GLThreadRenderer::Current) gl->Service();
 #endif
+                // (Several frames: they draw over the framebuffer the waiting picture reads.)
+                if (emuSpeed > 1) pendingJob.KeepScreens();
                 emuThread.Kick();
                 drawFrame(pendingJob);
                 pendingJob.valid = false;

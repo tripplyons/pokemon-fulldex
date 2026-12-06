@@ -15,6 +15,13 @@ namespace melonDS
 class GPU;
 class GPU3D;
 
+// HGSS slides the far platform from center X = -64 to X = 192 in DS pixels.
+inline int BattleEntryOffset(int center, int extra)
+{
+    const int progress = center + 64;
+    return progress <= 0 ? 0 : progress >= 256 ? extra : extra * progress / 256;
+}
+
 struct WideState
 {
     GPU3D* Owner = nullptr;   // the console whose scene is drawn wide; nullptr turns it off
@@ -31,6 +38,7 @@ struct WideState
     // and Platinum, whose overhead views have none and where it only stretched trees and opened
     // cracks between the ground's tiles.
     bool ExtendEdges = true;
+    int BattleEntryWidth = 0; // extra travel for HGSS's opponent during the opening slide
 
     // The image that belongs to the frame the 2D renderer has just output: XRGB, with
     // the top byte 0 where no polygon was drawn. Three buffers take turns, so it stays as it
