@@ -4310,14 +4310,16 @@ int main(int argc, char** argv)
                 const uint8_t drop = LAYER_BG0 | LAYER_BG1 | LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP;
                 // (The ball of the Pokemon whose turn it is rocks from side to side, up to 4 pixels
                 // out of its place: cut to its place alone, it lost that side. The cut takes the
-                // columns between it and the next ball while the ball is in them, and 2 rows above
-                // and below; a ball that has not moved keeps its own cut, to the pixel.)
+                // columns between it and the next ball while the ball is in them. In HGSS
+                // the whole animation fits in rows 5–21. The game's Fight cursor is also a
+                // sprite and can reach row 22, directly below the first ball.)
                 auto putBall = [&](int i, int size, float x, float y, float scale) {
                     const uint8_t* fl = screens[1].flags;
                     const int x0 = 4 + 19 * i, gapW = 19 - size;
+                    const int rowPad = hgssStyle ? 0 : 2;
                     auto column = [&](int cx) {
                         if (!fl || cx < 0 || cx > 255) return false;
-                        for (int cy = 3; cy < 5 + size + 2; cy++)
+                        for (int cy = 5 - rowPad; cy < 5 + size + rowPad; cy++)
                             if (LayerClass(fl[cy * 256 + cx]) == LAYER_OBJ) return true;
                         return false;
                     };
@@ -4329,7 +4331,7 @@ int main(int argc, char** argv)
                         while (left < gapW && column(x0 - left - 1)) left++;
                     if (movedRight(i))
                         while (right < gapW && column(x0 + size + right)) right++;
-                    const int rows = left || right ? 2 : 0;
+                    const int rows = left || right ? rowPad : 0;
                     put(x0 - left, 5 - rows, size + left + right, size + 2 * rows, x - left * scale, y - rows * scale, scale);
                 };
                 const float ball = 17, ballGapX = 4, ballGapY = 4; // (source pixels)
