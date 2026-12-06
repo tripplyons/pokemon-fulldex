@@ -149,7 +149,10 @@ void Semaphore_Wait(Semaphore* sema)
 bool Semaphore_TryWait(Semaphore* sema, int timeout_ms)
 {
     std::unique_lock<std::mutex> lk(sema->m);
-    if (!sema->cv.wait_for(lk, std::chrono::milliseconds(timeout_ms), [&] { return sema->count > 0; }))
+    // Fast forward polls the rasterizer without waiting. A zero-duration
+    // condition-variable wait still enters the timed-wait machinery.
+    if (timeout_ms <= 0 ? sema->count <= 0
+                        : !sema->cv.wait_for(lk, std::chrono::milliseconds(timeout_ms), [&] { return sema->count > 0; }))
         return false;
     sema->count--;
     return true;

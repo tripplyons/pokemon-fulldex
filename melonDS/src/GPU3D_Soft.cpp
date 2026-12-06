@@ -1973,6 +1973,10 @@ void SoftRenderer::RenderFrame(GPU& gpu)
 
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {
+        // Reused pictures have no work for the rasterizer. In fast forward this is
+        // most hidden frames: avoid copying their polygon lists and waking a thread
+        // only to post 192 scanline permits. The preceding render was joined above.
+        if (FrameIdentical) return;
         ThreadCopy = HandListToThread(gpu.GPU3D);
         // ssrecomp: the lines of the frame before are all taken or none are looked at (a hidden
         // frame of fast forward); what is left of its count is not this frame's.
@@ -2039,7 +2043,7 @@ u32* SoftRenderer::GetLine(int line)
         // the lines to keep the render thread's frames counted, and throws them away) is not waited
         // for. The picture it belongs to is drawn while the frame runs on (RenderFrame), and what is
         // left of its count is thrown away with the next frame's start (Sema_ScanlineCount).
-        if (line < 192 && !rc_3d_line_unseen)
+        if (line < 192 && !rc_3d_line_unseen && RenderOutstanding)
         {
             // We need a scanline, so let's wait for the render thread to finish it.
             // (both threads process scanlines from top-to-bottom,
