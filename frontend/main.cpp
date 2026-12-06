@@ -3543,6 +3543,7 @@ int main(int argc, char** argv)
     // menu layout is used although the task's probe is still silent.
     int menuReturn = 0;
     unsigned lastMenuishFrame = 0;
+    unsigned lastFlyMapFrame = 0;
     // SoulSilver and HeartGold: the Running Shoes button. The game has it on the touch screen
     // beside its menu (x 182-255, y 89-130), but greys it out while the X menu is open, and the
     // single-screen view shows the touch screen only then. So its picture is kept from the last
@@ -3895,6 +3896,12 @@ int main(int argc, char** argv)
             rgb(x, y, r, g, bl);
             return std::max({ r, g, bl }) - std::min({ r, g, bl }) < 16 && r < 200;
         };
+        auto lit = [&](int x, int y) { int r, g, bl; rgb(x, y, r, g, bl); return r > 160 && g > 160 && bl > 160; };
+        auto megaFace = [&](int x, int y) {
+            int r, g, bl;
+            rgb(x, y, r, g, bl);
+            return blue(x, y) || (bl > 230 && g > 190 && r > 100);
+        };
         // (Platinum's first battle has FIGHT alone: no Bag, no running, no party yet.)
         // (Platinum: which panel the battle drew last, when known. Its "Use next Pokemon?" is a
         // red bar on top like the first battle's FIGHT, with RUN below it in neither colour.)
@@ -3904,8 +3911,19 @@ int main(int argc, char** argv)
         battleFightOnly = pt.dp ? dpShown && ptPanel == 2
                                 : pt.on && (ptPanel == 0 || ptPanel == 2) &&
                                   red(128, 60) && !orange(40, 160) && !blue(128, 166) && !blue(40, 166);
+        // HeartGold and SoulSilver flash a pressed command button white then a pale tint for ~6
+        // frames while the other buttons stay in their normal colours. Recognising that press
+        // flash keeps the command strip alive right up to the panel swap instead of blinking to
+        // an empty strip.
+        const bool fightFlash = !pt.on && !red(128, 60) && lit(128, 60) && edge(128, 40);
+        const bool bagFlash = !pt.on && !orange(40, 160) && lit(40, 160) && edge(40, 145);
+        const bool runFlash = !pt.on && !blue(128, 166) && (lit(128, 166) || megaFace(128, 166)) && edge(128, 153);
+        const int hgCmdNorm = (red(128, 60) ? 1 : 0) + (orange(40, 160) ? 1 : 0) + (blue(128, 166) ? 1 : 0);
+        const bool hgCmd = !pt.on && hgCmdNorm >= 2 && (red(128, 60) || fightFlash) &&
+                           (orange(40, 160) || bagFlash) && (blue(128, 166) || runFlash);
         const bool cmd = pt.dp ? (dpShown && ptPanel == 1) || battleFightOnly
-                               : (red(128, 60) && orange(40, 160) && blue(128, 166) && ptPanel != 4) || battleFightOnly;
+                               : pt.on ? ((red(128, 60) && orange(40, 160) && blue(128, 166) && ptPanel != 4) || battleFightOnly)
+                                       : hgCmd;
         // HG-Engine (Heartfelt Gold and the other HeartGold and SoulSilver hacks built on it): when
         // the Pokemon can Mega Evolve, the move list's CANCEL bar is shorter (it ends at x 174) and
         // a button with the Mega Evolution symbol takes the rest of its row (x 177-246, y 153-191;
@@ -3919,19 +3937,15 @@ int main(int argc, char** argv)
         // pale blue, never grey). (The background itself did not: light green in grass, it is
         // white in a building's battles, the Gyms' among them, the white the button flashes, so
         // the move list went unrecognised there.)
-        auto megaFace = [&](int x, int y) {
-            int r, g, bl;
-            rgb(x, y, r, g, bl);
-            return blue(x, y) || (bl > 230 && g > 190 && r > 100);
-        };
-        const bool megaButton = !pt.on && blue(40, 166) && blue(128, 166) && edge(174, 166) && edge(177, 166) &&
-                                megaFace(186, 166) && megaFace(238, 166);
+        auto bar = [&](int x) { return blue(x, 166) && (pt.on || edge(x, 153)); };
+        auto barFlash = [&](int x) { return !pt.on && (blue(x, 166) || megaFace(x, 166) || lit(x, 166)) && edge(x, 153); };
+        const bool megaButton = !pt.on && (blue(40, 166) || barFlash(40)) && (blue(128, 166) || barFlash(128)) &&
+                                edge(174, 166) && edge(177, 166) && megaFace(186, 166) && megaFace(238, 166);
         // (HeartGold and SoulSilver: a button along the bottom, the move list's CANCEL bar or the commands' RUN, has
         // its outline across row 153, above its blue (dark grey, or mid grey while a press flashes it). The touch
         // screen's own background can be that blue too: in the Elite Four's Will's room it is blue all over
         // (65, 121, 154), and between the choices, with no buttons on it, it was taken for the move's targets and
         // shown whole beside the battle the whole time, and for the move list before that.)
-        auto bar = [&](int x) { return blue(x, 166) && (pt.on || edge(x, 153)); };
         // A move's targets in a double battle (HeartGold, SoulSilver and the hacks built on them, as Heartfelt
         // Gold): the same CANCEL bar along the bottom as the move list, over buttons of one colour (the
         // Pokémon: the other side's orange, those the move cannot reach grey) where a move's button is white
@@ -3943,26 +3957,38 @@ int main(int argc, char** argv)
         auto light = [&](int x, int y) { int r, g, bl; rgb(x, y, r, g, bl); return r > 200 && g > 200 && bl > 200; };
         const bool moveFace = light(16, 34) && light(16, 46);
         const bool targets = !pt.on && !cmd && bar(40) && bar(128) && !moveFace;
+        const bool cancelFlash = !pt.on && !cmd && moveFace && edge(16, 25) &&
+                                 barFlash(40) && barFlash(128) && (barFlash(216) || megaButton) && !blue(128, 166);
         const bool moves = pt.dp ? dpShown && ptPanel == 3
-                                 : !cmd && !targets && ptPanel != 4 && bar(40) && bar(128) && (blue(216, 166) || megaButton);
+                                 : !cmd && !targets && ptPanel != 4 &&
+                                   ((bar(40) && bar(128) && (blue(216, 166) || megaButton)) || cancelFlash);
         battleMega = moves && megaButton;
         // The Yes / No panel (battle-yesno, below): red above blue. It is read above the labels,
         // whose letters can be where it was read before ("Switch Pokemon" has one at (128, 64): in
         // the Switch battle style that question went unrecognised, and the whole touch screen was
         // pasted over the battle). A press flashes its button white and then a pale tint for a few
         // frames, in a grey outline, the other unchanged.
-        auto lit = [&](int x, int y) { int r, g, bl; rgb(x, y, r, g, bl); return r > 160 && g > 160 && bl > 160; };
         const bool yes = red(128, 50) || red(128, 64), no = blue(128, 124) || blue(128, 136);
         const bool yesNo = !pt.dp && !bar(128) && !orange(40, 160) &&
                            ((yes && no) || (yes && lit(128, 124) && edge(128, 112)) || (no && lit(128, 50) && edge(128, 40)));
-        const bool idle = AutoFocus::Blank(screens[1].pixels) || (!bar(128) && !red(128, 60));
+        const bool idle = AutoFocus::Blank(screens[1].pixels) || (!bar(128) && !red(128, 60) && !cmd && !moves);
         battleUnknown = (cmd || moves || idle || yesNo) ? 0 : battleUnknown + 1;
         // (Another of Platinum's panels, known for what it is: the touch screen shown at once.)
         if (ptPanel == 4 && !cmd && !moves && !AutoFocus::Blank(screens[1].pixels)) battleUnknown = std::max(battleUnknown, 20);
-        // Only after the commands (FIGHT): after a move is chosen the battle goes on and
-        // its messages must not be covered.
-        if (cmd) battleStripUntil = frame + 20;
-        else if (moves || idle) battleStripUntil = 0;
+        // Only hold the strip between commands and moves (FIGHT or B/CANCEL), never after BAG,
+        // POKeMON, RUN, or choosing a move so battle messages and submenus appear immediately.
+        if (pt.on)
+        {
+            if (cmd) battleStripUntil = frame + 20;
+            else if (moves || idle) battleStripUntil = 0;
+        }
+        else
+        {
+            if (fightFlash || cancelFlash) battleStripUntil = frame + 18;
+            else if (bagFlash || runFlash) battleStripUntil = 0;
+            else if (cmd || moves) { /* keep any pending hold set by A on FIGHT or B on CANCEL */ }
+            else if (AutoFocus::Blank(screens[1].pixels)) battleStripUntil = 0;
+        }
         const float L = 128 - viewWidth / 2;
         auto put = [&](int sx, int sy, int sw, int sh, float x, float y, float scale) {
             sc.items.push_back({ 1, sx, sy, sw, sh, x, y, scale, 0, 255, false });
@@ -4010,17 +4036,27 @@ int main(int argc, char** argv)
             const float panelX = viewL + boxW + edgeW, panelY = bandY, panelR = viewR, panelB = bandY + bandH;
             // (The margins leave room for the outlines, which are drawn outside each button: the
             // chosen one's red outline stays inside the half, clear of the scene above.)
-            const float panelW = panelR - panelX, panelH = panelB - panelY, pad = 3, gap = 4;
+            const bool hgssStyle = !pt.on;
+            const float panelW = panelR - panelX, panelH = panelB - panelY, pad = hgssStyle ? 2.5f : 3.0f, gap = 4.0f;
             // (The band's own colour around the message box.)
             sc.items.push_back(FillRect(panelX, panelY, (int)std::ceil(panelW) + 1, (int)panelH, 0x202020));
             // Each button's outline is drawn around the item listed here for it (in the order
             // of battleSel).
             std::vector<size_t> outlined;
+            struct BtnBox { float x, y, w, h; size_t backIdx; };
+            std::vector<BtnBox> hgssBoxes;
             // The buttons fill the half: FIGHT, BAG and RUN from its left (after the message
             // box) and POKeMON to the right edge of the view, the chosen one's outline on it;
             // the moves the same width.
-            const float innerX = panelX + pad, innerW = panelW - pad - 16 / 8.0f;
+            const float innerX = panelX + pad, innerW = hgssStyle ? (panelW - 2 * pad) : (panelW - pad - 16 / 8.0f);
             const float rowH = (panelH - 2 * pad - gap) / 2, rowY = panelY + pad, row2Y = rowY + rowH + gap;
+            auto fillBox = [&](float rx, float ry, float rw, float rh, uint32_t col, float radius = 0.0f) {
+                Element e = FillRect(rx, ry, 1000, std::max(1, (int)std::lround(1000 * rh / rw)), col);
+                e.scale = rw / 1000;
+                e.borderRadius = radius;
+                sc.items.push_back(e);
+                return sc.items.size() - 1;
+            };
             // A button cut from the touch screen (sx, sy, sw x sh) drawn dw wide and rowH
             // high: its label (lx0..lx1, everything that is not plain) stays as it is, and
             // the plain columns tileX..tileX+tileW (the button is one colour across there)
@@ -4033,6 +4069,88 @@ int main(int argc, char** argv)
             // (FIGHT: its label is drawn in the middle of the button's width whatever the width; see below.)
             bool centreLabel = false;
             auto button = [&](const Cut& c, float dx, float dy, float dw, uint8_t drop) {
+                auto rowColour = [&](int y) {
+                    uint32_t flat = 0;
+                    int bestN = 0;
+                    for (int x = c.tileX; x < c.tileX + c.tileW; x++)
+                    {
+                        const uint32_t col = b[y * 256 + x] & 0xFFFFFF;
+                        int n = 0;
+                        for (int x2 = c.tileX; x2 < c.tileX + c.tileW; x2++)
+                            if ((b[y * 256 + x2] & 0xFFFFFF) == col) n++;
+                        if (n > bestN) { bestN = n; flat = col; }
+                    }
+                    return flat;
+                };
+                if (hgssStyle)
+                {
+                    // Authentic HGSS command button: dark charcoal rounded outer border (#383838),
+                    // crisp white rounded inner bevel (#FBFBFB), glossy two-tone rounded face read
+                    // live from the touch screen, and the crisp DS label centred on top.
+                    const size_t bi = fillBox(dx, dy, dw, rowH, 0xFBFBFB, 2.2f);
+                    sc.items[bi].border = true;
+                    sc.items[bi].borderColor = 0x383838;
+                    sc.items[bi].borderWidth = 8;
+                    hgssBoxes.push_back({ dx, dy, dw, rowH, bi });
+                    const float bevel = 0.6f;
+                    const float ix = dx + bevel, iy = dy + bevel, iw = dw - 2 * bevel, ih = rowH - 2 * bevel;
+                    const float r = 1.6f;
+                    uint32_t flatRow[64];
+                    const int rows = std::min(c.sh, 64);
+                    for (int y = 0; y < rows; y++) flatRow[y] = rowColour(c.sy + y);
+                    const uint32_t topCol = flatRow[std::min(1, rows - 1)];
+                    const uint32_t botCol = flatRow[std::max(0, rows - 2)];
+                    int hy0 = rows, hy1 = -1;
+                    for (int y = 0; y < rows; y++)
+                    {
+                        if (flatRow[y] != topCol && hy0 == rows) hy0 = y;
+                        if (flatRow[y] != botCol) hy1 = y;
+                    }
+                    fillBox(ix, iy, iw, ih, botCol, r);
+                    if (topCol != botCol && hy0 < rows)
+                    {
+                        const float midY = std::clamp((float)hy0 / rows, 0.2f, 0.72f) * ih;
+                        fillBox(ix, iy, iw, std::min(ih - r, midY + r + 0.5f), topCol, r);
+                        const float rowStep = ih / rows;
+                        for (int y = hy0; y <= std::min(hy1, rows - 1); y++)
+                        {
+                            const float ty = iy + y * rowStep;
+                            if (ty < iy + r || ty + rowStep > iy + ih - r) continue;
+                            fillBox(ix, ty, iw, rowStep + 0.35f, flatRow[y], 0.0f);
+                        }
+                    }
+                    int lx0 = c.lx0, lx1 = c.lx1;
+                    {
+                        auto plain = [&](int x) {
+                            for (int y = 0; y < rows; y++)
+                                if ((b[(c.sy + y) * 256 + x] & 0xFFFFFF) != flatRow[y]) return false;
+                            return true;
+                        };
+                        const int end = c.sx + c.sw;
+                        int a = c.tileX + c.tileW;
+                        while (a < end && plain(a)) a++;
+                        int rr = end - 1;
+                        while (rr > a && !plain(rr)) rr--;
+                        int e = rr;
+                        while (e > a && plain(e)) e--;
+                        if (a < end && rr > a && e >= a && e < rr)
+                        {
+                            lx0 = std::min(lx0, a);
+                            lx1 = std::max(lx1, e + 1);
+                        }
+                    }
+                    const float scl = ih / c.sh;
+                    const float maxW = iw - 2 * r;
+                    const float lw = (lx1 - lx0) * scl;
+                    put(lx0, c.sy, lx1 - lx0, c.sh, ix + (iw - std::min(lw, maxW)) / 2, iy, scl);
+                    sc.items.back().drop = drop;
+                    if (lw > maxW) sc.items.back().stretchX = maxW / lw;
+                    // Invisible full-button touch area so clicking anywhere inside the button works.
+                    Element touch = { 1, c.sx, c.sy, c.sw, c.sh, dx, dy, rowH / c.sh, 0, 0, false };
+                    touch.stretchX = dw / c.sw / touch.scale;
+                    sc.items.push_back(touch);
+                    return;
+                }
                 const float scl = rowH / c.sh;
                 // (Sized exactly, not to whole base pixels, so that the edges of buttons
                 // above one another line up.)
@@ -4060,28 +4178,6 @@ int main(int argc, char** argv)
                     }
                     return;
                 }
-                // The plain columns are one colour. Widening those pixels themselves stretched any
-                // single pixel that was not (a shade at the edge of the column, one pixel of the
-                // picture beside it) into a line, and the bit of that line the label did not
-                // cover showed as a dark dot on the red FIGHT button, just left of its icon.
-                // The same columns in Platinum, SoulSilver and HeartGold. One flat colour fills
-                // the button instead; the ends and the label are drawn over it.
-                // (Worked out row by row: the buttons are lighter at the top and darker in a
-                // band at the bottom, which the ends and the label keep, so one colour for all
-                // of it left dark streaks beside them. Rows of the same colour are one fill.)
-                auto rowColour = [&](int y) {
-                    uint32_t flat = 0;
-                    int bestN = 0;
-                    for (int x = c.tileX; x < c.tileX + c.tileW; x++)
-                    {
-                        const uint32_t col = b[y * 256 + x] & 0xFFFFFF;
-                        int n = 0;
-                        for (int x2 = c.tileX; x2 < c.tileX + c.tileW; x2++)
-                            if ((b[y * 256 + x2] & 0xFFFFFF) == col) n++;
-                        if (n > bestN) { bestN = n; flat = col; }
-                    }
-                    return flat;
-                };
                 // The label as drawn, in whatever language the game is: from the first column after
                 // the plain ones that is not plain to the last before the plain columns at the right
                 // end, measured on the button itself each time. The cuts were measured on one
@@ -4211,16 +4307,37 @@ int main(int argc, char** argv)
                 // grey ring on the panel: the panel shows through it instead.
                 const float partyX = innerX + 2 * (cellW + gap), partyW = innerW - 2 * (cellW + gap);
                 const uint8_t drop = LAYER_BG0 | LAYER_BG1 | LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP;
-                const float ball = 17, ballGapX = 4, ballGapY = 4; // (source pixels)
-                const float ps = std::min(partyW / (3 * ball + 2 * ballGapX), (rowH - 1) / (2 * ball + ballGapY));
-                const float px = partyX + (partyW - (3 * ball + 2 * ballGapX) * ps) / 2;
-                const float py = rowY + (rowH - (2 * ball + ballGapY) * ps) / 2;
-                for (int i = 0; i < 6; i++)
+                if (hgssStyle)
                 {
-                    put(4 + 19 * i, 5, (int)ball, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
-                    sc.items.back().drop = drop;
-                    sc.items.back().keys[0] = 0x383030;
-                    sc.items.back().keys[1] = 0x414141;
+                    // Subtle HGSS-framed dark tray matching the message box's charcoal border, with
+                    // crisp un-eroded 16x16 party Poke Balls (keeping their original #414141 outlines).
+                    const size_t ti = fillBox(partyX, rowY, partyW, rowH, 0x2A2D30, 2.2f);
+                    sc.items[ti].border = true;
+                    sc.items[ti].borderColor = 0x494141;
+                    sc.items[ti].borderWidth = 6;
+                    const float ball = 16, ballGapX = 4, ballGapY = 3;
+                    const float ps = std::min((partyW - 4) / (3 * ball + 2 * ballGapX), (rowH - 3) / (2 * ball + ballGapY));
+                    const float px = partyX + (partyW - (3 * ball + 2 * ballGapX) * ps) / 2;
+                    const float py = rowY + (rowH - (2 * ball + ballGapY) * ps) / 2;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        put(4 + 19 * i, 5, (int)ball, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
+                        sc.items.back().drop = drop;
+                    }
+                }
+                else
+                {
+                    const float ball = 17, ballGapX = 4, ballGapY = 4; // (source pixels)
+                    const float ps = std::min(partyW / (3 * ball + 2 * ballGapX), (rowH - 1) / (2 * ball + ballGapY));
+                    const float px = partyX + (partyW - (3 * ball + 2 * ballGapX) * ps) / 2;
+                    const float py = rowY + (rowH - (2 * ball + ballGapY) * ps) / 2;
+                    for (int i = 0; i < 6; i++)
+                    {
+                        put(4 + 19 * i, 5, (int)ball, (int)ball, px + (i % 3) * (ball + ballGapX) * ps, py + (i / 3) * (ball + ballGapY) * ps, ps);
+                        sc.items.back().drop = drop;
+                        sc.items.back().keys[0] = 0x383030;
+                        sc.items.back().keys[1] = 0x414141;
+                    }
                 }
             }
             else if (moves)
@@ -4242,11 +4359,68 @@ int main(int argc, char** argv)
                 narrowToFit = battleMega;
                 for (int i = 0; i < 4; i++)
                 {
-                    // (Platinum's: the button inside its outline, its pale middle kept, the dark
-                    // band just inside its sides repeated.)
-                    const Cut c = pt.on ? Cut{ slotX[i] + 2, slotY[i] + 10, 122, 40, slotX[i] + 14, slotX[i] + 112, slotX[i] + 5, 4 }
-                                        : Cut{ slotX[i], slotY[i] + 9, 126, 38, slotX[i] + 15, slotX[i] + 109, slotX[i] + 12, 3 };
-                    button(c, innerX + (i & 1) * (cellW + gap), (i >> 1) ? row2Y : rowY, (i & 1) ? movesW - cellW - gap : cellW, LAYER_BG2);
+                    const float mx = innerX + (i & 1) * (cellW + gap);
+                    const float my = (i >> 1) ? row2Y : rowY;
+                    const float mw = (i & 1) ? movesW - cellW - gap : cellW;
+                    if (hgssStyle)
+                    {
+                        // Authentic HGSS move card: dark charcoal outer frame (#303030), crisp
+                        // white inner bevel (#FBFBFB), full 4-sided two-tone type-colored border
+                        // sampled live from the touch screen, luminous inner highlight rim, white
+                        // upper / warm-cream lower card face, and full unclipped move name/type/PP.
+                        const int sx = slotX[i], sy = slotY[i];
+                        const size_t bi = fillBox(mx, my, mw, rowH, 0xFBFBFB, 2.2f);
+                        sc.items[bi].border = true;
+                        sc.items[bi].borderColor = 0x303030;
+                        sc.items[bi].borderWidth = 8;
+                        hgssBoxes.push_back({ mx, my, mw, rowH, bi });
+                        const float bevel = 0.6f;
+                        const float ix = mx + bevel, iy = my + bevel, iw = mw - 2 * bevel, ih = rowH - 2 * bevel;
+                        const uint32_t topRim = b[(sy + 4) * 256 + (sx + 64)] & 0xFFFFFF;
+                        const uint32_t hiRim = b[(sy + 5) * 256 + (sx + 64)] & 0xFFFFFF;
+                        const uint32_t botRim = b[(sy + 49) * 256 + (sx + 64)] & 0xFFFFFF;
+                        fillBox(ix, iy, iw, ih, botRim, 1.6f);
+                        if (topRim != botRim)
+                        {
+                            fillBox(ix, iy, iw, ih * 0.56f, topRim, 1.6f);
+                            fillBox(ix, iy + ih * 0.44f, iw, ih * 0.10f, topRim, 0.0f);
+                            fillBox(ix, iy + ih * 0.52f, iw, ih * 0.10f, botRim, 0.0f);
+                        }
+                        const float rimX = 2.5f, rimY = 1.45f;
+                        const float bx = ix + rimX, by = iy + rimY, bw = iw - 2 * rimX, bh = ih - 2 * rimY;
+                        uint32_t bodyRow[32];
+                        for (int y = 0; y < 32; y++) bodyRow[y] = b[(sy + 12 + y) * 256 + (sx + 13)] & 0xFFFFFF;
+                        const uint32_t topBody = bodyRow[0];
+                        const uint32_t botBody = bodyRow[31];
+                        const size_t faceIdx = fillBox(bx, by, bw, bh, botBody, 0.7f);
+                        sc.items[faceIdx].border = true;
+                        sc.items[faceIdx].borderColor = hiRim;
+                        sc.items[faceIdx].borderWidth = 3;
+                        if (topBody != botBody)
+                        {
+                            fillBox(bx, by, bw, bh * 0.52f, topBody, 0.7f);
+                            const float rStep = bh / 32.0f;
+                            for (int y = 12; y <= 18; y++)
+                                fillBox(bx, by + y * rStep, bw, rStep + 0.3f, bodyRow[y], 0.0f);
+                        }
+                        // Move name + type badge + PP live in dy = 12..43 (32 px), dx = 13..112 (100 px).
+                        const float scl = bh / 32.0f;
+                        const float lw = 100 * scl;
+                        const float availW = bw - 0.8f;
+                        put(sx + 13, sy + 12, 100, 32, bx + (bw - std::min(lw, availW)) / 2, by, scl);
+                        sc.items.back().drop = LAYER_BG2;
+                        if (lw > availW) sc.items.back().stretchX = availW / lw;
+                        Element touch = { 1, sx + 4, sy + 4, 118, 46, mx, my, rowH / 46.0f, 0, 0, false };
+                        touch.stretchX = mw / 118.0f / touch.scale;
+                        sc.items.push_back(touch);
+                    }
+                    else
+                    {
+                        // (Platinum's: the button inside its outline, its pale middle kept, the dark
+                        // band just inside its sides repeated.)
+                        const Cut c = Cut{ slotX[i] + 2, slotY[i] + 10, 122, 40, slotX[i] + 14, slotX[i] + 112, slotX[i] + 5, 4 };
+                        button(c, mx, my, mw, LAYER_BG2);
+                    }
                 }
                 narrowToFit = false;
                 if (battleMega)
@@ -4259,21 +4433,28 @@ int main(int argc, char** argv)
                     // under it; pressing the button changes it to the coloured one that says the
                     // Pokemon will Mega Evolve.
                     const float mx = innerX + movesW + gap, mw = innerX + innerW - mx, my = rowY, mh = 2 * rowH + gap;
-                    Element backing = FillRect(mx, my, 1000, (int)std::lround(1000 * mh / mw), 0x101218);
-                    backing.scale = mw / 1000;
-                    outlined.push_back(sc.items.size());
-                    sc.items.push_back(backing);
+                    const size_t bi = fillBox(mx, my, mw, mh, 0xFBFBFB, 2.2f);
+                    sc.items[bi].border = true;
+                    sc.items[bi].borderColor = 0x303030;
+                    sc.items[bi].borderWidth = 8;
+                    hgssBoxes.push_back({ mx, my, mw, mh, bi });
+                    const float bevel = 0.6f;
+                    const float ix = mx + bevel, iy = my + bevel, iw = mw - 2 * bevel, ih = mh - 2 * bevel;
                     const int top = 157, bottom = 192, colX = 185;
-                    const float k = mh / (bottom - top);
+                    const uint32_t topCol = b[top * 256 + colX] & 0xFFFFFF;
+                    const uint32_t botCol = b[(bottom - 1) * 256 + colX] & 0xFFFFFF;
+                    fillBox(ix, iy, iw, ih, botCol, 1.6f);
+                    if (topCol != botCol)
+                        fillBox(ix, iy, iw, ih * 0.54f, topCol, 1.6f);
+                    const float k = ih / (bottom - top);
                     for (int y0 = top; y0 < bottom;)
                     {
                         const uint32_t col = b[y0 * 256 + colX] & 0xFFFFFF;
                         int y1 = y0 + 1;
                         while (y1 < bottom && (b[y1 * 256 + colX] & 0xFFFFFF) == col) y1++;
-                        const float t = (y0 - top) * k, end = y1 < bottom ? (y1 - top) * k + 0.5f : mh;
-                        Element body = FillRect(mx, my + t, 1000, (int)std::lround(1000 * (end - t) / mw), col);
-                        body.scale = mw / 1000;
-                        sc.items.push_back(body);
+                        const float t = (y0 - top) * k, end = y1 < bottom ? (y1 - top) * k + 0.5f : ih;
+                        if (t >= 1.6f && end <= ih - 1.6f)
+                            fillBox(ix, iy + t, iw, end - t, col, 0.0f);
                         y0 = y1;
                     }
                     // (Touched anywhere in the cell: the button's inside, x 181-242, y 157-191,
@@ -4286,33 +4467,84 @@ int main(int argc, char** argv)
                     sc.items.back().drop = LAYER_BG0 | LAYER_BG1 | LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP;
                 }
             }
-            // The chosen button is outlined in white and the others are shaded, so that the
-            // choice shows at a glance on any of the buttons (a red outline was lost around the
-            // red FIGHT button, and a thin one was hard to see on a TV). (The game's own cursor
-            // is not used by the panel; the keys that would bring up its red corners do not
-            // reach the game.)
-            std::vector<Element> shades;
-            for (size_t k = 0; k < outlined.size(); k++)
+            else if (hgssStyle)
             {
-                const bool chosen = (int)k == battleSel;
-                Element& el = sc.items[outlined[k]];
-                el.border = true;
-                el.borderColor = chosen ? 0xFFFFFF : 0x101218;
-                // (Outlines are drawn outside the buttons: 2 base pixels fits in the gap of 4
-                // between buttons and the panel's margins.)
-                el.borderWidth = chosen ? 16 : 6;
-                if (!chosen)
+                // Brief 2-frame tile swap between moves and commands: show a subtle framed tray
+                // matching the message box so the right half stays calm while the message box stays fixed.
+                const size_t ti = fillBox(innerX, rowY, innerW, 2 * rowH + gap, 0x26282A, 2.2f);
+                sc.items[ti].border = true;
+                sc.items[ti].borderColor = 0x494141;
+                sc.items[ti].borderWidth = 6;
+            }
+            if (hgssStyle && !hgssBoxes.empty())
+            {
+                // Authentic HGSS selection: keep unselected buttons vibrant and legible (only a
+                // very gentle shade), brighten the selected button's white bevel, and draw HGSS's
+                // signature red-and-white corner L-brackets around the chosen button.
+                for (size_t k = 0; k < hgssBoxes.size(); k++)
                 {
-                    // (A translucent black over the whole button, its backing's size: the
-                    // pieces themselves overlap, and made translucent they would show stripes.)
-                    Element shade = el;
-                    shade.border = false;
-                    shade.keys[0] = 0x000000;
-                    shade.alpha = 120;
-                    shades.push_back(shade);
+                    const auto& bx = hgssBoxes[k];
+                    const bool chosen = (int)k == battleSel;
+                    sc.items[bx.backIdx].keys[0] = chosen ? 0xFFFFFF : 0xDCDCDC;
+                    sc.items[bx.backIdx].borderColor = chosen ? 0x242424 : 0x383838;
+                    if (!chosen)
+                    {
+                        const size_t si = fillBox(bx.x, bx.y, bx.w, bx.h, 0x000000, 2.2f);
+                        sc.items[si].alpha = 28;
+                    }
+                }
+                if (battleSel >= 0 && (size_t)battleSel < hgssBoxes.size())
+                {
+                    const auto& bx = hgssBoxes[(size_t)battleSel];
+                    const float out = 0.8f, armX = 5.5f, armY = 4.3f, thick = 1.25f, rim = 0.5f;
+                    const float x0 = bx.x - out, y0 = bx.y - out;
+                    const float x1 = bx.x + bx.w + out, y1 = bx.y + bx.h + out;
+                    auto corner = [&](float cx, float cy, float sx, float sy) {
+                        const float hx = sx > 0 ? cx : cx - armX;
+                        const float hy = sy > 0 ? cy : cy - thick;
+                        const float vx = sx > 0 ? cx : cx - thick;
+                        const float vy = sy > 0 ? cy : cy - armY;
+                        fillBox(hx - rim, hy - rim, armX + 2 * rim, thick + 2 * rim, 0xFFFFFF, 0.0f);
+                        fillBox(vx - rim, vy - rim, thick + 2 * rim, armY + 2 * rim, 0xFFFFFF, 0.0f);
+                        fillBox(hx, hy, armX, thick, 0xF82828, 0.0f);
+                        fillBox(vx, vy, thick, armY, 0xF82828, 0.0f);
+                    };
+                    corner(x0, y0, +1, +1);
+                    corner(x1, y0, -1, +1);
+                    corner(x0, y1, +1, -1);
+                    corner(x1, y1, -1, -1);
                 }
             }
-            sc.items.insert(sc.items.end(), shades.begin(), shades.end());
+            else
+            {
+                // The chosen button is outlined in white and the others are shaded, so that the
+                // choice shows at a glance on any of the buttons (a red outline was lost around the
+                // red FIGHT button, and a thin one was hard to see on a TV). (The game's own cursor
+                // is not used by the panel; the keys that would bring up its red corners do not
+                // reach the game.)
+                std::vector<Element> shades;
+                for (size_t k = 0; k < outlined.size(); k++)
+                {
+                    const bool chosen = (int)k == battleSel;
+                    Element& el = sc.items[outlined[k]];
+                    el.border = true;
+                    el.borderColor = chosen ? 0xFFFFFF : 0x101218;
+                    // (Outlines are drawn outside the buttons: 2 base pixels fits in the gap of 4
+                    // between buttons and the panel's margins.)
+                    el.borderWidth = chosen ? 16 : 6;
+                    if (!chosen)
+                    {
+                        // (A translucent black over the whole button, its backing's size: the
+                        // pieces themselves overlap, and made translucent they would show stripes.)
+                        Element shade = el;
+                        shade.border = false;
+                        shade.keys[0] = 0x000000;
+                        shade.alpha = 120;
+                        shades.push_back(shade);
+                    }
+                }
+                sc.items.insert(sc.items.end(), shades.begin(), shades.end());
+            }
         }
         else if (yesNo)
         {
@@ -6375,10 +6607,12 @@ int main(int argc, char** argv)
         else if (focus.wantBottom || appBottomNow)
             only("bottom", 1);
         else if ((battleSubmenuLast && battleSubmenuLast + 3 >= rc_current_frame()) ||
-                 // (Opening, the Bag or the party pauses for about 5 frames after it has started,
-                 // with neither it nor the battle running: without this the battle would flash
-                 // up at 4:3 in between.)
-                 (battleSubmenuLast && battleSubmenuLast + 12 >= rc_current_frame() && !sectionActive("OVY_12")))
+                 // (Opening or closing the in-battle Bag or party pauses overlay 8 for up to ~65
+                 // frames while resources load or unload, with neither it nor OVY_12 running: keep
+                 // battle-submenu until OVY_12, the field or an evolution resumes so the battle does
+                 // not flash up at 4:3 in between.)
+                 (battleSubmenuLast && battleSubmenuLast + 150 >= rc_current_frame() &&
+                  !sectionActive("OVY_12") && !fieldActive() && !probeActive(probeEvolution)))
             // In-battle bag and party screens (overlay 8) fill the bottom screen.
             only("battle-submenu", 1);
         else if (probeActive(probeBattleInput) ||
@@ -6397,7 +6631,8 @@ int main(int argc, char** argv)
         }
         else if (gen4BattleBlind(viewWidth, screens, sc))
             ;
-        else if (probeActive(probeStartMenu) && fieldActive())
+        else if (probeActive(probeStartMenu) && fieldActive() &&
+                 !(lastFlyMapFrame && frame >= lastFlyMapFrame && frame - lastFlyMapFrame < 90))
             startMenu();
         else if (spreadFrames >= 40)
             // Safety net for screens without a layout of their own: something is waiting for a
@@ -6448,6 +6683,31 @@ int main(int argc, char** argv)
         // backgrounds 2 and 3, a screen wide and scrolled across it: repeated beside the screen
         // too, instead of each leaf at its edge drawn out into a streak to the view's edge.
         if (sc.wide && probeActive(probeLeaves)) sc.weatherRepeat = LAYER_BG2 | LAYER_BG3;
+        // Wild encounter shutter/teeth wipes (overlay 120): a periodic 2D BG pattern alternating
+        // with the 3D world across rows is tiled beside the screen rather than stretching the
+        // outermost column into giant uneven slabs on the widescreen wings. (Iris/box wipes with
+        // one central opening keep solid edge continuation.)
+        if (sc.wide && sectionActive("OVY_120") && screens && screens[0].flags)
+        {
+            const uint8_t* fl = screens[0].flags;
+            int periodicRows = 0;
+            uint8_t wipeBgs = 0;
+            for (int y = 0; y < 192; y += 2)
+            {
+                int runs = 0;
+                bool inBg = false;
+                uint8_t rowBgs = 0;
+                for (int x = 0; x < 256; x++)
+                {
+                    const uint8_t c = LayerClass(fl[y * 256 + x]);
+                    const bool isBg = (c & 0x0F) != 0;
+                    if (isBg) rowBgs |= c;
+                    if (isBg != inBg) { inBg = isBg; runs++; }
+                }
+                if (runs >= 4) { periodicRows++; wipeBgs |= rowBgs; }
+            }
+            if (periodicRows >= 8) sc.weatherRepeat |= wipeBgs;
+        }
         return sc;
     };
     Scene scene;
@@ -14545,17 +14805,25 @@ int main(int argc, char** argv)
             // which can be up for longer: going back from them to the X menu showed the
             // overworld at 4:3 for a few frames while the renderer started again. It draws
             // nothing meanwhile, the world being paused.)
-            static const char* const keepNames[] = { "bag", "party", "pokedex", "pokedex-cover", "pokedex-list", "trainer-card", "options",
-                "summary", "town-map", "start-menu" };
+            static const char* const keepNames[] = { "bag", "party", "pokedex", "pokedex-cover", "pokedex-list", "pokedex-page",
+                "trainer-card", "options", "summary", "town-map", "map", "phone", "radio", "mart", "save", "pc-box",
+                "bottom", "start-menu", "battle-submenu", "choice" };
             // Boundless also comes back from Box to a live field menu. Keep the renderer ready
             // during the Box, even if the player spent longer than the usual warm window there.
             const bool fromMenu = (boundlessPresentation && !strcmp(scene.name, "pc-box")) ||
                 std::any_of(std::begin(keepNames), std::end(keepNames), [&](const char* n) { return !strcmp(scene.name, n); });
+            const bool hgssWideNow = !funcWatchOn && (fieldActive() || menuReturn > 0 || scene.edgeFill ||
+                (singleView() && singleFieldFrame && rc_current_frame() - singleFieldFrame < 20));
             if (funcWatchOn && (scene.wide || (fromMenu && lastWideScene && frame - lastWideScene < 300))) lastWideScene = frame;
+            // (HGSS too: keep the widescreen renderer warm through menus, Fly and battle-to-field
+            // fades so the first visible frame back on the overworld is already widescreen instead
+            // of flashing 4:3 black bars for 4 frames while wideFrames warms up.)
+            if (!funcWatchOn && (hgssWideNow || (fromMenu && lastWideScene && frame - lastWideScene < 300))) lastWideScene = frame;
             const bool bw2KeepWide = funcWatchOn && (scene.wide || (lastWideScene && frame - lastWideScene < 300) ||
                 funcWatch.Ran(bw2.battle, 2) || funcWatch.Ran(pt.battle, 2));
-            const bool wantWide = merged && cfg.wide && !opt.noWide && !opt.lockstep && view.width > 256.5f && (funcWatchOn ? bw2KeepWide :
-                (fieldActive() || menuReturn > 0 || scene.edgeFill || (singleView() && singleFieldFrame && rc_current_frame() - singleFieldFrame < 20)));
+            const bool hgssKeepWide = !funcWatchOn && (hgssWideNow || (lastWideScene && frame - lastWideScene < 300));
+            const bool wantWide = merged && cfg.wide && !opt.noWide && !opt.lockstep && view.width > 256.5f &&
+                (funcWatchOn ? bw2KeepWide : hgssKeepWide);
             melonDS::Wide.Owner = wantWide ? &nds->GPU.GPU3D : nullptr;
             melonDS::Wide.ViewWidth = view.width;
             // (ZOOM OUT phase 1, test only: SSR_TEST_ZOOM=1.5 draws the overworld that many times smaller.)
@@ -14655,7 +14923,8 @@ int main(int argc, char** argv)
                     return;
                 }
             }
-            else
+            else if (strcmp(scene.name, "battle-submenu") != 0 && strcmp(scene.name, "summary") != 0 &&
+                     strcmp(scene.name, "naming") != 0)
                 battleWide.Reset();
             // (Not while the screen shows no 3D at all: its display off, or the 3D layer not
             // shown. Black 2 has that for a frame between CONTINUE and the season's screen, with
@@ -15082,6 +15351,8 @@ int main(int argc, char** argv)
                     {
                         stripTouch = 4;
                         if (moves) lastMove = battleSel;
+                        if (!pt.on)
+                            battleStripUntil = (cmd && pick == 0) ? frame + 20 : 0;
                         stripTouchX = cmd ? cmdX[pick] : movX[pick];
                         stripTouchY = cmd ? cmdY[pick] : movY[pick];
                     }
@@ -15091,6 +15362,7 @@ int main(int argc, char** argv)
                 if (moves && (edge & (1 << KEY_B)))
                 {
                     stripTouch = 4;
+                    if (!pt.on) battleStripUntil = frame + 20;
                     stripTouchX = 128;
                     stripTouchY = 172;
                 }
@@ -16165,12 +16437,25 @@ int main(int argc, char** argv)
                 const bool strip = tf && (sectionActive("field") || blindMenu) && !sectionActive("OVY_12") &&
                     is2D(0, 152) && is2D(255, 152) && is2D(0, 189) && is2D(255, 189) && LayerClass(tf[170 * 256 + 128]) == LAYER_OBJ &&
                     LayerClass(tf[60 * 256 + 128]) == LAYER_3D && LayerClass(tf[100 * 256 + 20]) == LAYER_3D;
-                if (probeActive(probeStartMenu) || appBottomNow) lastMenuishFrame = frame;
+                if (appActive("TownMap"))
+                {
+                    // (Confirming Fly returns straight to the overworld cut-in, not the X menu;
+                    // cancelling returns to Party first, which sets lastMenuishFrame again.)
+                    lastFlyMapFrame = frame ? frame : 1;
+                    lastMenuishFrame = 0;
+                    menuReturn = 0;
+                }
+                else
+                {
+                    if (appBottomNow) lastFlyMapFrame = 0;
+                    if (probeActive(probeStartMenu) || appBottomNow) lastMenuishFrame = frame;
+                }
+                const bool flyReturn = lastFlyMapFrame && frame >= lastFlyMapFrame && frame - lastFlyMapFrame < 90;
                 if (probeActive(probeStartMenu) && fieldActive()) menuReturn = 0;
-                else if (strip && merged && ((lastMenuishFrame && frame - lastMenuishFrame < 180) || blindMenu))
+                else if (!flyReturn && strip && merged && ((lastMenuishFrame && frame - lastMenuishFrame < 180) || blindMenu))
                     menuReturn = 30;
                 else if (menuReturn > 0) menuReturn--;
-                bool menuOpen = merged && ((probeActive(probeStartMenu) && fieldActive()) || menuReturn > 0);
+                bool menuOpen = merged && !flyReturn && ((probeActive(probeStartMenu) && fieldActive()) || menuReturn > 0);
                 rc_hide_layers[topUnit] = menuOpen ? 0x18 : 0;
                 rc_hide_layers[1 - topUnit] = 0;
             }

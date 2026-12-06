@@ -560,6 +560,7 @@ public:
                 const uint8_t c = LayerClass(top.flags[y * 256 + (side ? 255 : 0)]);
                 if (c & 0x0F) EdgePrio[y * 2 + side] = C.bgcnt[__builtin_ctz(c)] & 3;
             }
+        int flatUpper = 0;
         for (int y = 0; y < 192; y++)
         {
             // In one colour, whatever draws it (in the opening a sprite in the same blue
@@ -577,6 +578,7 @@ public:
             RowFlat[y] = 1;
             RowColour[y] = 0xFF000000 | px[0];
             if (bg) RowPrio[y] = C.bgcnt[__builtin_ctz(bg)] & 3;
+            if (y < 144) flatUpper++;
         }
 
         // A move's effect in place of the battle's background (see Layer).
@@ -591,9 +593,11 @@ public:
             bool obj;
             const uint32_t c = layerPixel(x, y, prio, obj);
             if (!use3D || prio < prio3D || (obj && prio == prio3D)) return c;
-            // Nor what the 3D picture has there (in the opening, white pieces the game keeps
-            // just off the screen).
-            if ((x < 0 || x >= 256) && RowFlat[y]) return c;
+            // Nor what the 3D picture has there on a plain single-colour opening screen (where
+            // the game keeps white pieces just off the screen) or on the lower message band.
+            // (A single flat sky stripe during an active battle must not clip 3D Pokémon sliding
+            // in across the widescreen wings.)
+            if ((x < 0 || x >= 256) && RowFlat[y] && (flatUpper >= 120 || y >= 144)) return c;
             int wx = (int)((x + 0.5f - viewLeft) / viewWidth * world->w), wy = (int)((y + 0.5f) / 192 * world->h);
             if (wx < 0 || wx >= world->w || wy < 0 || wy >= world->h) return c;
             const uint32_t w3 = world->pixels[(size_t)wy * world->w + wx];
@@ -789,6 +793,7 @@ public:
         // backgrounds alone there.
         Picture.resize((size_t)w * 192);
         Fg.assign((size_t)w * 192, 0);
+        OpaqueFg.assign((size_t)w * 192, 0);
         Plain.resize((size_t)w * 192);
         auto plainPixel = [&](int x, int y) {
             // The background layers without the sprites.
@@ -817,6 +822,7 @@ public:
         {
             uint32_t* row = &Picture[(size_t)y * w];
             uint8_t* fg = &Fg[(size_t)y * w];
+            uint8_t* ofg = &OpaqueFg[(size_t)y * w];
             uint32_t* plain = &Plain[(size_t)y * w];
             // Where another background reaches the edge of the screen in this row (the
             // message box along the bottom), it is continued instead, in its edge colour:
@@ -845,9 +851,11 @@ public:
                     else
                     {
                         row[x] = 0xFF000000 | top.pixels[i];
-                        const uint8_t c = LayerClass(top.flags[i]);
+                        const uint8_t f = top.flags[i], c = LayerClass(f);
                         Ui[(size_t)y * w + x] = (c & windowLayers) != 0;
                         fg[x] = c == LAYER_3D || c == LAYER_OBJ || (c != LAYER_BACKDROP && !(c & layerMask) && !(c & boxLayers));
+                        ofg[x] = (c == LAYER_3D && (f & 0x1F) >= 28) || c == LAYER_OBJ ||
+                                 (c != LAYER_BACKDROP && c != LAYER_3D && !(c & layerMask) && !(c & boxLayers));
                     }
                 }
                 else if (flat[sx >= 256])
@@ -914,7 +922,54 @@ public:
                 // A move running from one Pokémon to the other is kept and drawn below, long
                 // enough to still reach: shifting only its far half left a hole, and filling
                 // that hole smeared two colours across the stream.
-                if (x0 == 0 && x1 == w - 1) continue;
+                if (x0 == 0 && x1 == w - 1)
+                {
+                    // (A full-width translucent 3D wave, such as Dark Pulse, touches the opaque
+                    // wild Pokémon and merges them into one full-width blob. Extract the opaque
+                    // Pokémon component near (EnemyX, EnemyY) so it stays on its platform instead
+                    // of snapping back to the unshifted position for the duration of the wave.)
+                    if (atEnemy)
+                    {
+                        OpaqueComp.assign((size_t)w * 192, 0);
+                        std::vector<int> oMembers;
+                        Stack.clear();
+                        for (int p : Members)
+                        {
+                            if (!OpaqueFg[p] || OpaqueComp[p]) continue;
+                            const int px = p % w - extend, py = p / w;
+                            if (std::abs(px - EnemyX) <= 14 && std::abs(py - EnemyY) <= 14)
+                            {
+                                OpaqueComp[p] = 1;
+                                Stack.push_back(p);
+                            }
+                        }
+                        int ox0 = w, ox1 = -1;
+                        bool oPlayer = false;
+                        while (!Stack.empty())
+                        {
+                            const int p = Stack.back();
+                            Stack.pop_back();
+                            oMembers.push_back(p);
+                            const int x = p % w, y = p / w;
+                            ox0 = std::min(ox0, x); ox1 = std::max(ox1, x);
+                            oPlayer |= std::abs(x - extend - PlayerX) <= 10 && std::abs(y - PlayerY) <= 10;
+                            for (int dy = -1; dy <= 1; dy++)
+                                for (int dx = -1; dx <= 1; dx++)
+                                {
+                                    if (x + dx < 0 || x + dx >= w || y + dy < 0 || y + dy > 191) continue;
+                                    const int q = p + dy * w + dx;
+                                    if (OpaqueFg[q] && !OpaqueComp[q] && !Ui[q])
+                                    {
+                                        OpaqueComp[q] = 1;
+                                        Stack.push_back(q);
+                                    }
+                                }
+                        }
+                        if (!oMembers.empty() && !oPlayer && (ox0 > 0 || ox1 < w - 1))
+                            for (int p : oMembers) Move[p] = 1;
+                    }
+                    continue;
+                }
                 const int x0s = x0 - extend, x1s = x1 - extend;
                 const int cx = (x0 + x1) / 2 - extend, cy = (y0 + y1) / 2;
                 const int bw = x1 - x0, bh = y1 - y0;
@@ -1126,7 +1181,7 @@ private:
     // Where the two Pokémon stand on the screen.
     static constexpr int EnemyX = 192, EnemyY = 56, PlayerX = 60, PlayerY = 105;
     std::vector<uint32_t> Pixels, Picture, Plain;
-    std::vector<uint8_t> Fg, Move, Bridge, Comp, Ui;
+    std::vector<uint8_t> Fg, OpaqueFg, OpaqueComp, Move, Bridge, Comp, Ui;
     std::vector<uint32_t> ScalePx;
     std::vector<uint8_t> ScaleOn;
     std::vector<int> Members;

@@ -327,8 +327,14 @@ struct WideAccess
         // object entered or left), the search skips ahead a little; an unmatched polygon is
         // drawn at its new position.
         auto sameKind = [](const RawPolygon& a, const RawPolygon& b) {
-            return a.PolygonMode == b.PolygonMode && a.PolygonAttr == b.PolygonAttr &&
-                a.TexParam == b.TexParam && a.TexPalette == b.TexPalette;
+            if (a.PolygonMode != b.PolygonMode || a.TexParam != b.TexParam || a.TexPalette != b.TexPalette) return false;
+            if (a.PolygonAttr == b.PolygonAttr) return true;
+            // (Fading translucent particles, such as HGSS's battle-intro grass blades or move
+            // particles, step their 5-bit alpha in bits 16..20 and rotate their 6-bit translucent
+            // Polygon ID in bits 24..29 each frame so overlapping particles blend cleanly.)
+            const int aa = (int)((a.PolygonAttr >> 16) & 31), ab = (int)((b.PolygonAttr >> 16) & 31);
+            if (aa == 0 || ab == 0 || (aa == 31 && ab == 31) || std::abs(aa - ab) > 8) return false;
+            return (a.PolygonAttr & ~0x3F1F0000u) == (b.PolygonAttr & ~0x3F1F0000u);
         };
         // How a polygon moved between the two frames: the mean movement of its vertices in
         // clip space relative to depth (1024 = the full screen width). Returns false if any
@@ -406,8 +412,11 @@ struct WideAccess
                         if (n > best)
                         {
                             best = n;
-                            sceneX = bx * 2 - 128;
-                            sceneY = by * 2 - 128;
+                            if (n >= 4)
+                            {
+                                sceneX = bx * 2 - 128;
+                                sceneY = by * 2 - 128;
+                            }
                         }
                     }
                 }
@@ -522,7 +531,13 @@ struct WideAccess
             // same kind was paired with it and drawn halfway towards where it had been.
             static const bool loose = getenv("SSR_PAIR_LOOSE") != nullptr;
             const s64 speed = (sceneX < 0 ? -sceneX : sceneX) + (sceneY < 0 ? -sceneY : sceneY);
-            const s64 limit = loose ? INT64_MAX : nverts * (12 + speed / 2);
+            // Small scenes with no global camera motion (e.g. battle intros and particle effects
+            // where actors slide in opposite directions) need room for independent per-sprite velocity
+            // while remaining bounded by movement()'s per-vertex cap.
+            const bool smallFree = !haveClip && rawCur.size() <= 32;
+            const s64 refX = smallFree ? 0 : sceneX, refY = smallFree ? 0 : sceneY;
+            const s64 limit = loose ? INT64_MAX : nverts * (smallFree ? 80 : 12 + speed / 2);
+            const s64 inOrderLimit = nverts * (smallFree ? 80 : 40);
             // First the polygon that follows the last partner: within an object the two
             // lists run in step, and that also pairs what moves by itself (a windmill's
             // blades, a walking person) and what is so close to the camera that it moves
@@ -537,7 +552,7 @@ struct WideAccess
                 {
                     if (movedWithScene(rawPrev[ia], cur, nverts)) how = 1;
                     else if (movement(rawPrev[ia], cur, nverts, mx, my) &&
-                             unlike(rawPrev[ia], cur, nverts, sceneX, sceneY) <= nverts * 40) how = 2;
+                             unlike(rawPrev[ia], cur, nverts, refX, refY) <= inOrderLimit) how = 2;
                     if (how)
                     {
                         bestMove = 0;
@@ -559,7 +574,7 @@ struct WideAccess
                 }
                 s64 mx, my;
                 if (!movement(rawPrev[k], cur, nverts, mx, my)) continue;
-                s64 m = unlike(rawPrev[k], cur, nverts, sceneX, sceneY);
+                s64 m = unlike(rawPrev[k], cur, nverts, refX, refY);
                 if (m > limit) continue;
                 if (bestMove < 0 || m < bestMove)
                 {
@@ -790,7 +805,17 @@ struct WideAccess
             }
 
             g.PolygonMode = cur.PolygonMode;
-            g.CurPolygonAttr = cur.PolygonAttr;
+            u32 polyAttr = cur.PolygonAttr;
+            if (interpolate && pr->Partner[ci] >= 0)
+            {
+                const u32 pa = rawPrev[pr->Partner[ci]].PolygonAttr;
+                if (pa != polyAttr && (pa & ~0x001F0000u) == (polyAttr & ~0x001F0000u))
+                {
+                    const u32 a0 = (pa >> 16) & 31, a1 = (polyAttr >> 16) & 31;
+                    polyAttr = (polyAttr & ~0x001F0000u) | (((a0 + a1) / 2) << 16);
+                }
+            }
+            g.CurPolygonAttr = polyAttr;
             g.TexParam = cur.TexParam;
             g.TexPalette = cur.TexPalette;
             memcpy(g.Viewport, cur.Viewport, sizeof(g.Viewport));
