@@ -158,6 +158,7 @@ struct Mon
     int species=0, level=0, hp=0, maxHp=0, item=0, nature=0, ability=0;
     int form=0; // (its form number: block B's byte 0x18, its top five bits)
     uint32_t personality=0, status=0, experience=0;
+    uint32_t otId=0; // (its trainer's ID and secret ID: block A's word at 4)
     bool egg=false;
     std::string nickname;
     std::array<int,4> moves{},pp{};
@@ -197,7 +198,7 @@ inline bool DecodeMon(const uint8_t* raw, size_t length, bool gen5, Mon& result,
     const uint8_t* b=blocks.data()+(strchr(order,'B')-order)*32;
     const uint8_t* c=blocks.data()+(strchr(order,'C')-order)*32;
     const int species=U16(a);
-    if(species<1 || species>(hge&&maxSpecies>0?maxSpecies:gen5?649:493))return false;
+    if(species<1 || species>(maxSpecies>0?maxSpecies:gen5?649:493))return false;
     auto sane=[](const Bytes& p) { return p[4]>=1 && p[4]<=100 && U16(p.data()+8)>0 && U16(p.data()+8)<=999 && U16(p.data()+6)<=U16(p.data()+8); };
     Bytes party(raw+136,raw+length);
     if(!(flags&1)) { auto decrypted=Crypt(raw+136,length-136,pid);if(sane(decrypted))party=std::move(decrypted); }
@@ -216,7 +217,7 @@ inline bool DecodeMon(const uint8_t* raw, size_t length, bool gen5, Mon& result,
     if(!sane(party))return false;
     result={};result.species=species;result.personality=pid;result.level=party[4];
     result.hp=U16(party.data()+6);result.maxHp=U16(party.data()+8);result.status=U32(party.data());
-    result.item=U16(a+2);result.ability=a[13];result.experience=U32(a+8);result.nature=gen5?b[25]:pid%25;
+    result.item=U16(a+2);result.otId=U32(a+4);result.ability=a[13];result.experience=U32(a+8);result.nature=gen5?b[25]:pid%25;
     result.form=b[24]>>3;
     if(hge){result.ability|=(result.experience>>31)<<8;result.experience&=0x1FFFFF;}
     uint32_t iv=U32(b+16);result.egg=(iv>>30)&1;
@@ -250,12 +251,16 @@ struct Profile
     // abilities, hg-engine's include/battle.h "moved from 0x27"; Heartfelt's battles in a savestate.)
     bool battleAbility16=false;
     bool hgssBattle=false; // (HeartGold's and SoulSilver's battles read: ProfileFor)
+    // (A Black 2 hack with more Pokemon (Boundless Black 2): the flags of those from dexExtraFirst
+    // on in memory of its own, dexExtraBytes a set (Metadata::gen5DexExtra); Black 2's Pokedex in
+    // the save the first 649's. 0: none.)
+    uint32_t dexExtra=0,dexExtraState=0;int dexExtraFirst=0,dexExtraBytes=0;
 };
 // (SSR_TEST_BATTLEDUMP: a test's look at the battle structs, each battler once.)
 inline void BattleDump(const uint8_t* b,size_t n,int who)
 {
     static const bool on=getenv("SSR_TEST_BATTLEDUMP")!=nullptr; static int done=0;
-    if(!on||(done>>who&1))return; done|=1<<who;
+    if(!on||(done>>who&1)||n<2||!(b[0]|b[1]))return; done|=1<<who; // (once each, when it holds a Pokemon)
     fprintf(stderr,"[dump] battler %d:",who);for(size_t i=0;i<n;i++)fprintf(stderr,"%s%02X",i%16?" ":"\n  ",b[i]);fprintf(stderr,"\n");
 }
 // An HG-Engine hack's save (hg-engine's ALLOW_SAVE_CHANGES, as Heartfelt's): larger bag pockets
@@ -297,6 +302,14 @@ inline Profile ProfileFor(const std::string& code, int revision)
         p={true,false,0x021C0794,0x14,0x98,0x630,0x1328,0x1280,0x68,0x8073,493,{165,50,100,12,40,64,15,30}};
     else if(family=="CPU")
         p={true,false,0x021C0794,0x14,0x98,0x630,0x1328,0x1280,0x68,0x8073,493,{165,50,100,12,40,64,15,30}};
+    // (Diamond and Pearl: PKHeX's SAV4DP, its general block as Platinum's 0xC sooner from the bag on: the
+    // party at 0x98 (its header 8 bytes before), the trainer at 0x64, the bag at 0x624, the Pokedex at
+    // 0x12DC; the save found by looking (FindSave), its place where the player last went through a door
+    // at 0x1238 (found in a Diamond save: the five place records, the exit at +0x50, as Platinum's at 0x1280). The
+    // Repel's steps at 0x73E0 (where Diamond's Action Replay Repel code writes them, through the game's pointer to its
+    // save data, which is 0x26C before the save FindSave finds).)
+    else if(family=="ADA" || family=="APA")
+        p={true,false,0,0,0x90,0x624,0x12DC,0x1238,0x64,0x73E0,493,{165,50,100,12,40,64,15,30}};
     else if(code=="IRBO" && revision==0)
         p={true,true,0x020A7298,0,0x18E00,0x18400,0x21600,0x19500,0x19400,0x21B31,649,{310,83,109,48,64}};
     // (White: the same code as Black, its globals 0x20 on; found by the same instructions in its ARM9.)
@@ -357,10 +370,17 @@ struct Battler
     // (In battle: attack, defence, special attack, special defence, speed as the battle has them (0: not read),
     // and their stat changes, -6 to +6.)
     std::array<int,5> stat{},stage{};
+    // (Its personality value and its trainer's ID, as the battle has them: Platinum's, HeartGold's and SoulSilver's
+    // BattlePokemon at +0x68 and +0x74; a wild one carries the player's ID. idKnown: read.)
+    uint32_t pid=0,otId=0;bool idKnown=false;
 };
+// Shiny: the two halves of the trainer's ID and of the personality value, XORed, under 8.
+inline bool Shiny(const Battler& m){static const bool test=getenv("SSR_TEST_SHINY")!=nullptr; // (tests: every wild one read taken as shiny)
+    if(test&&m.idKnown&&m.species>0)return true;return m.idKnown&&m.species>0&&(((m.otId>>16)^(m.otId&0xFFFF)^(m.pid>>16)^(m.pid&0xFFFF))<8);}
 struct Snapshot
 {
     bool supported=false,ready=false,dexReady=false,locationLive=false,trainerBattle=false;
+    bool shinyCheck=false; // (the battle's Pokemon carry their personality value and ID: SHINY HUNT can tell a shiny)
     bool heartGoldSave=false; // (an HG-Engine hack's save in HeartGold's own layout: see WithoutEngineSave)
     std::string message;
     int map=0,x=0,y=0,exitMap=-1,exitX=-1,exitY=-1,repel=0,invalidSlots=0,badges=0;
@@ -432,7 +452,7 @@ inline Snapshot Read(const Profile& given,const Reader& read)
         if(!base&&!p.pointer)base=FindSave(old,read);
         if(base&&!magic(base+p.dex)&&magic(base+old.dex)){p=old;s.heartGoldSave=true;}
     }
-    if(!base){s.message="START OR LOAD A GAME TO READ ITS DATA";return s;}
+    if(!base){s.message="YOUR TEAM AND BAG SHOW HERE ONCE YOU'RE IN THE GAME";return s;}
     auto head=bytes(base+p.party,8);
     if(head.size()!=8||U32(head.data())!=6||U32(head.data()+4)>6){s.message="PARTY DATA IS NOT READY";return s;}
     int count=U32(head.data()+4),stride=p.gen5?0xDC:0xEC;
@@ -478,7 +498,20 @@ inline Snapshot Read(const Profile& given,const Reader& read)
     auto repel=p.repel?bytes(base+p.repel,1):Bytes{};if(!repel.empty())s.repel=repel[0];
     const int setBytes=p.gen5?84:64;
     auto dex=bytes(base+p.dex,p.gen5?8+setBytes*5:p.dexBytes);
-    if(!dex.empty()&&U32(dex.data())==0xBEEFCAFE){s.dexReady=true;s.seen.resize(p.maxSpecies+1);s.caught.resize(p.maxSpecies+1);auto bit=[&](int at,int id){return (dex[at+(id-1)/8]>>((id-1)%8))&1;};for(int id=1;id<=p.maxSpecies&&(p.gen5||4+(id-1)/8<p.dexSeen);id++){bool seen=p.gen5?false:bit(p.dexSeen,id);bool caught=bit(p.gen5?8:4,id);if(p.gen5)for(int set=1;set<=4;set++)seen=seen||bit(8+set*setBytes,id);s.seen[id]=seen||caught;s.caught[id]=caught;}}
+    if(!dex.empty()&&U32(dex.data())==0xBEEFCAFE){s.dexReady=true;s.seen.resize(p.maxSpecies+1);s.caught.resize(p.maxSpecies+1);auto bit=[&](int at,int id){return (dex[at+(id-1)/8]>>((id-1)%8))&1;};for(int id=1;id<=(p.gen5?std::min(p.maxSpecies,649):p.maxSpecies)&&(p.gen5||4+(id-1)/8<p.dexSeen);id++){bool seen=p.gen5?false:bit(p.dexSeen,id);bool caught=bit(p.gen5?8:4,id);if(p.gen5)for(int set=1;set<=4;set++)seen=seen||bit(8+set*setBytes,id);s.seen[id]=seen||caught;s.caught[id]=caught;}}
+    // (A Black 2 hack's later Pokemon: its own sets of bits, a bit for each species by its number,
+    // while it says they are loaded, as its own getter reads them.)
+    if(s.dexReady&&p.dexExtra&&p.dexExtraBytes>0)
+    {
+        auto state=bytes(p.dexExtraState,12);auto extra=bytes(p.dexExtra,(size_t)p.dexExtraBytes*5);
+        if(state.size()==12&&U32(state.data()+4)&&!U32(state.data()+8)&&extra.size()==(size_t)p.dexExtraBytes*5)
+            for(int id=std::max(p.dexExtraFirst,1);id<=p.maxSpecies&&id/8<p.dexExtraBytes;id++)
+            {
+                auto bit=[&](int set){return (extra[(size_t)set*p.dexExtraBytes+id/8]>>(id%8))&1;};
+                const bool caught=bit(0);
+                s.caught[id]=caught;s.seen[id]=caught||bit(1)||bit(2)||bit(3)||bit(4);
+            }
+    }
     // Only battle layouts mapped in the source reference are enabled.
     uint32_t battle=0;
     if(!p.gen5 && (p.pointer==0x021C0794 || p.hgssBattle))
@@ -489,6 +522,7 @@ inline Snapshot Read(const Profile& given,const Reader& read)
         // battles in a savestate). Its data is the battle system: +0x2C the battle's type, +0x30 its
         // context, hg-engine's include/battle.h as Platinum's.)
         const bool hg=p.hgssBattle;
+        s.shinyCheck=true;
         uint32_t fs=pointer(hg?0x021D4158:0x021C07DC),manager=MainRange(fs,4)?pointer(fs):0;
         uint32_t child=MainRange(manager,8)?pointer(manager+4):0;
         if(MainRange(child,0x20)&&(hg?pointer(child+0x0C)==12&&(pointer(child)&1):pointer(child)==pointer(0x020EA358)))
@@ -506,6 +540,7 @@ inline Snapshot Read(const Profile& given,const Reader& read)
             m.status=U32(b+0x6C);m.statusKnown=true;
             m.type1=b[0x24];m.type2=b[0x25];m.ability=p.battleAbility16?U16(b+0x7A):b[0x27];m.item=U16(b+0x78);
             if(hg)m.form=b[0x26]&0x1F;
+            m.pid=U32(b+0x68);m.otId=U32(b+0x74);m.idKnown=true;
             for(int j=0;j<4;j++){m.moves[j]=U16(b+0x0C+j*2);m.pp[j]=b[0x2C+j];}
             // (BattleMon: attack, defence, speed, sp. attack, sp. defence from +2; the stages from +0x18: HP, attack,
             // defence, speed, sp. attack, sp. defence, accuracy, evasion, 6 for none.)
@@ -517,6 +552,7 @@ inline Snapshot Read(const Profile& given,const Reader& read)
     }
     if(p.gen5 && p.system && p.gen5Battle)
     {
+        s.shinyCheck=true;
         uint32_t system=pointer(p.system),procSys=MainRange(system,12)?pointer(system+8):0;
         uint32_t proc=MainRange(procSys,12)?pointer(procSys+8):0;
         uint32_t main=MainRange(proc,0x18)&&pointer(proc+4)==p.battleProc?pointer(proc+0x14):0;
@@ -536,6 +572,12 @@ inline Snapshot Read(const Profile& given,const Reader& read)
                 // (Attack, defence, sp. attack, sp. defence, speed from +0xEE; their stages from +0xFC, 6 for none:
                 // checked against a level 4 Patrat's and a level 5 Oshawott's possible stats.)
                 for(int j=0;j<5;j++){m.stat[j]=U16(b.data()+0xEE + j*2);m.stage[j]=b[0xFC+j]<=12?b[0xFC+j]-6:0;}
+                // (Its Pokemon as the party keeps it, at the pointer the battle's copy starts with: its
+                // personality value and trainer ID, for SHINY HUNT. A wild one carries the player's ID.)
+                const uint32_t src=U32(b.data());
+                if(MainRange(src,220)){auto raw=bytes(src,220);Mon whole;
+                    if(raw.size()==220&&DecodeMon(raw.data(),raw.size(),true,whole)&&whole.species==m.species){m.pid=whole.personality;m.otId=whole.otId;m.idKnown=true;}}
+                if(getenv("SSR_TEST_BATTLEDUMP")&&m.idKnown)fprintf(stderr,"[dump] battler %d: species %d pid %08X id %08X\n",client,m.species,m.pid,m.otId);
                 if(m.species<1||m.species>649||m.level<1||m.level>100||m.maxHp<1||m.hp>m.maxHp)m={};
             }
             s.battlers.push_back(m);
@@ -543,6 +585,99 @@ inline Snapshot Read(const Profile& given,const Reader& read)
     }
     s.ready=true;s.message=s.invalidSlots?"SOME PARTY SLOTS COULD NOT BE VERIFIED":"READ-ONLY SNAPSHOT";
     return s;
+}
+// POKEMON CENTER (COMPANION, PARTY): one party Pokemon healed in place, as a Pokemon Center does: its
+// HP to full, no status, each move's PP to its most (the move's PP and its PP Ups). Its blocks are
+// decrypted, changed, given their new checksum and encrypted again; its stats with its personality
+// value. One the game is part way through changing (flags), an egg, or one that does not check out,
+// is left alone. True when anything changed.
+inline bool HealMon(uint8_t* raw,size_t length,const std::function<int(int)>& basePP)
+{
+    if(length<236&&length!=0xDC)return false;
+    const uint32_t pid=U32(raw),flags=U16(raw+4),checksum=U16(raw+6);
+    if(flags&3)return false;
+    auto sum=[](const Bytes& b){uint16_t t=0;for(size_t i=0;i<128;i+=2)t+=U16(b.data()+i);return t;};
+    Bytes blocks=Crypt(raw+8,128,checksum);
+    if(sum(blocks)!=checksum)return false;
+    static const char* orders[]={"ABCD","ABDC","ACBD","ACDB","ADBC","ADCB","BACD","BADC","BCAD","BCDA","BDAC","BDCA",
+        "CABD","CADB","CBAD","CBDA","CDAB","CDBA","DABC","DACB","DBAC","DBCA","DCAB","DCBA"};
+    const char* order=orders[((pid>>13)&31)%24];
+    uint8_t* b=blocks.data()+(strchr(order,'B')-order)*32;
+    if((U32(b+16)>>30)&1)return false; // (an egg)
+    Bytes stats=Crypt(raw+136,length-136,pid);
+    const int level=stats[4],hp=U16(stats.data()+6),maxHp=U16(stats.data()+8);
+    if(level<1||level>100||maxHp<1||maxHp>999||hp>maxHp)return false;
+    bool changed=false;
+    for(int j=0;j<4;j++)
+    {
+        const int move=U16(b+j*2);
+        if(move<=0)continue;
+        const int base=basePP(move);
+        if(base<=0)continue;
+        const int most=base*(5+std::min<int>(b[12+j],3))/5;
+        if(b[8+j]!=most){b[8+j]=(uint8_t)most;changed=true;}
+    }
+    if(hp!=maxHp){stats[6]=(uint8_t)maxHp;stats[7]=(uint8_t)(maxHp>>8);changed=true;}
+    if(U32(stats.data())!=0){stats[0]=stats[1]=stats[2]=stats[3]=0;changed=true;}
+    if(!changed)return false;
+    const uint16_t fresh=sum(blocks);
+    raw[6]=(uint8_t)fresh;raw[7]=(uint8_t)(fresh>>8);
+    const Bytes enc=Crypt(blocks.data(),128,fresh),encStats=Crypt(stats.data(),stats.size(),pid);
+    std::copy(enc.begin(),enc.end(),raw+8);
+    std::copy(encStats.begin(),encStats.end(),raw+136);
+    return true;
+}
+// MOVE REMINDER (COMPANION, a party Pokemon): a move put in a slot, its PP full and no PP Ups, the
+// blocks given their new checksum. False for an egg or one that does not check out.
+inline bool SetMonMove(uint8_t* raw,size_t length,int slot,int move,int pp)
+{
+    if(slot<0||slot>3||move<=0||length<0xDC)return false;
+    const uint32_t pid=U32(raw),flags=U16(raw+4),checksum=U16(raw+6);
+    if(flags&3)return false;
+    auto sum=[](const Bytes& b){uint16_t t=0;for(size_t i=0;i<128;i+=2)t+=U16(b.data()+i);return t;};
+    Bytes blocks=Crypt(raw+8,128,checksum);
+    if(sum(blocks)!=checksum)return false;
+    static const char* orders[]={"ABCD","ABDC","ACBD","ACDB","ADBC","ADCB","BACD","BADC","BCAD","BCDA","BDAC","BDCA",
+        "CABD","CADB","CBAD","CBDA","CDAB","CDBA","DABC","DACB","DBAC","DBCA","DCAB","DCBA"};
+    const char* order=orders[((pid>>13)&31)%24];
+    uint8_t* b=blocks.data()+(strchr(order,'B')-order)*32;
+    if((U32(b+16)>>30)&1)return false;
+    b[slot*2]=(uint8_t)move;b[slot*2+1]=(uint8_t)(move>>8);b[8+slot]=(uint8_t)std::max(1,std::min(pp,64));b[12+slot]=0;
+    const uint16_t fresh=sum(blocks);
+    raw[6]=(uint8_t)fresh;raw[7]=(uint8_t)(fresh>>8);
+    const Bytes enc=Crypt(blocks.data(),128,fresh);
+    std::copy(enc.begin(),enc.end(),raw+8);
+    return true;
+}
+// The party, healed: how many changed (0: all were well already), -1 when the party could not be read.
+using Writer=std::function<bool(uint32_t,const void*,size_t)>;
+inline int HealParty(Profile p,bool heartGoldSave,uint32_t base,const Reader& read,const Writer& write,const std::function<int(int)>& basePP)
+{
+    if(heartGoldSave)p=WithoutEngineSave(p);
+    if(!base)return -1;
+    Bytes head(8);
+    if(!read(base+p.party,head.data(),8)||U32(head.data())!=6||U32(head.data()+4)>6)return -1;
+    const int count=U32(head.data()+4),stride=p.gen5?0xDC:0xEC;
+    Bytes party((size_t)count*stride);
+    if(count<=0||!read(base+p.party+8,party.data(),party.size()))return -1;
+    int healed=0;
+    for(int i=0;i<count;i++)if(HealMon(party.data()+(size_t)i*stride,stride,basePP))healed++;
+    if(healed&&!write(base+p.party+8,party.data(),party.size()))return -1;
+    return healed;
+}
+// One party Pokemon (its place in the party) changed by edit and written back; false if it could not be.
+inline bool EditPartyMon(Profile p,bool heartGoldSave,uint32_t base,const Reader& read,const Writer& write,int index,const std::function<bool(uint8_t*,size_t)>& edit)
+{
+    if(heartGoldSave)p=WithoutEngineSave(p);
+    if(!base)return false;
+    Bytes head(8);
+    if(!read(base+p.party,head.data(),8)||U32(head.data())!=6||U32(head.data()+4)>6)return false;
+    const int count=U32(head.data()+4),stride=p.gen5?0xDC:0xEC;
+    if(index<0||index>=count)return false;
+    Bytes raw(stride);
+    const uint32_t at=base+p.party+8+(uint32_t)index*stride;
+    if(!read(at,raw.data(),raw.size())||!edit(raw.data(),raw.size()))return false;
+    return write(at,raw.data(),raw.size());
 }
 inline const char* Status(uint32_t status)
 {

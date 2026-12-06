@@ -381,10 +381,15 @@ public:
         // of the next picture, hidden in this clock). The deko3D backend reports the same split
         // (GPU3D_WideGpu_Deko.cpp); on OpenGL ES the clock is GL_EXT_disjoint_timer_query, which
         // is not core, and without it the report keeps the processor's side only.)
-        if (WideGpuGLGetProc)
+        if (IsES)
         {
+            // (Only where the extension is really there: a name alone may be answered with a stub.
+            // Kept inside IsES because glGetString(GL_EXTENSIONS) raises GL_INVALID_ENUM on desktop
+            // OpenGL core profiles.)
             const char* ext = (const char*)glGetString(GL_EXTENSIONS);
-            if (ext && strstr(ext, "GL_EXT_disjoint_timer_query"))
+            if (!ext || !strstr(ext, "GL_EXT_clip_control")) ClipControl = nullptr;
+            fprintf(stderr, "[widegpu] depth from 0 to 1 (glClipControl): %s\n", ClipControl ? "yes" : "no");
+            if (WideGpuGLGetProc && ext && strstr(ext, "GL_EXT_disjoint_timer_query"))
             {
                 QueryCounter = (QueryCounterFn)WideGpuGLGetProc("glQueryCounterEXT");
                 GetQueryObject64 = (GetQueryObjectui64vFn)WideGpuGLGetProc("glGetQueryObjectui64vEXT");
@@ -405,13 +410,6 @@ public:
                     DeleteQueries = nullptr;
                 }
             }
-        }
-        if (IsES)
-        {
-            // (Only where the extension is really there: a name alone may be answered with a stub.)
-            const char* ext = (const char*)glGetString(GL_EXTENSIONS);
-            if (!ext || !strstr(ext, "GL_EXT_clip_control")) ClipControl = nullptr;
-            fprintf(stderr, "[widegpu] depth from 0 to 1 (glClipControl): %s\n", ClipControl ? "yes" : "no");
         }
         return glGetError() == GL_NO_ERROR;
     }
@@ -686,12 +684,15 @@ public:
                 else glDisablei(GL_BLEND, 0);
                 lastBlend = (int)d.Blend;
             }
-            const int colorMask = (d.WriteDepthAttr ? 1 : 0) | (d.WriteFogAttr ? 2 : 0) | (AttrPacked ? 4 : 0);
-            if (colorMask != lastColorMask)
+            if (fogTarget)
             {
-                if (AttrPacked) glColorMaski(1, d.WriteDepthAttr, d.WriteDepthAttr, d.WriteDepthAttr, d.WriteFogAttr);
-                else glColorMaski(1, d.WriteDepthAttr, d.WriteFogAttr, GL_FALSE, GL_FALSE);
-                lastColorMask = colorMask;
+                const int colorMask = (d.WriteDepthAttr ? 1 : 0) | (d.WriteFogAttr ? 2 : 0) | (AttrPacked ? 4 : 0);
+                if (colorMask != lastColorMask)
+                {
+                    if (AttrPacked) glColorMaski(1, d.WriteDepthAttr, d.WriteDepthAttr, d.WriteDepthAttr, d.WriteFogAttr);
+                    else glColorMaski(1, d.WriteDepthAttr, d.WriteFogAttr, GL_FALSE, GL_FALSE);
+                    lastColorMask = colorMask;
+                }
             }
             glDrawArrays(GL_TRIANGLES, EsPaths ? (GLint)d.First : 0, d.Count);
         }

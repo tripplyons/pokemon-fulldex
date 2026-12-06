@@ -113,7 +113,11 @@ if [ ! -f "$DEPS/$SDL_NAME/CMakeLists.txt" ]; then
     say "$SDL_NAME's source"
     mkdir -p "$DEPS"
     curl -fsSL -o "$DEPS/$SDL_NAME.tar.gz" "$SDL_URL"
-    [ "$(shasum -a 256 "$DEPS/$SDL_NAME.tar.gz" | cut -d' ' -f1)" = "$SDL_SHA256" ] ||
+    if command -v sha256sum >/dev/null 2>&1; then
+        echo "$SDL_SHA256  $DEPS/$SDL_NAME.tar.gz" | sha256sum -c --quiet
+    else
+        [ "$(shasum -a 256 "$DEPS/$SDL_NAME.tar.gz" | cut -d' ' -f1)" = "$SDL_SHA256" ]
+    fi ||
         fail "SDL2's source does not match its checksum: $DEPS/$SDL_NAME.tar.gz"
     tar -xzf "$DEPS/$SDL_NAME.tar.gz" -C "$DEPS"
 fi

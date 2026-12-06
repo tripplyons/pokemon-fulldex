@@ -144,6 +144,7 @@ struct WideBuffer
     u32* Pixels = nullptr; // Own's, or the graphics chip renderer's memory
     int W = 0, H = 0;
     bool OnGpu = false;
+    bool TransparentRear = false;
 };
 
 struct WideVertex
@@ -176,6 +177,7 @@ struct WideAccess
         WideBuffer& b = Bufs[Next];
         b.Pixels = gpu ? WideGpuCurrent->Target(Next, W, H) : nullptr;
         b.OnGpu = b.Pixels != nullptr;
+        b.TransparentRear = false;
         // (As the graphics chip renderers' Target: memory given up when the picture grows is freed a few pictures
         // later, as one can still be on its way to the screen, #129.)
         static std::vector<std::pair<std::vector<u32>, u32>> retired;
@@ -205,6 +207,7 @@ struct WideAccess
         Wide.Front = b.Pixels;
         Wide.FrontW = b.W;
         Wide.FrontH = b.H;
+        Wide.FrontTransparentRear = b.TransparentRear;
         Wide.FrontSerial++;
         Next = (Next + 1) % 3;
     }
@@ -411,6 +414,78 @@ struct WideAccess
             }
         }
 
+        // The same movement in clip space, before the division by depth. While the camera only
+        // moves (it does not turn), every vertex of the still scene moves by the same amount
+        // there, near the camera or far from it; across the screen a building's roof moves
+        // further than the ground below it, and the ground at the bottom of the picture further
+        // than at the top, which the screen-space limits below have no room for when running
+        // (Black and White's cities: buildings and curbs split on every in-between frame). A
+        // polygon that moved by just that is the same one in its new place, whatever its depth,
+        // where a neighbouring tile or tree of the same kind is a whole tile off. (The median of
+        // the pairings that moved as the scene did; SSR_PAIR_SCREEN_ONLY=1 leaves it out.)
+        static const bool screenOnly = getenv("SSR_PAIR_SCREEN_ONLY") != nullptr;
+        bool haveClip = false;
+        s64 clipMove[4] = { 0, 0, 0, 0 };
+        if (!rawPrev.empty() && !screenOnly)
+        {
+            static thread_local std::vector<s64> moves[4];
+            for (std::vector<s64>& m : moves) m.clear();
+            const size_t np = rawPrev.size(), nc = rawCur.size();
+            const size_t step = nc > 150 ? nc / 150 : 1;
+            for (size_t i = 0; i < nc && moves[0].size() < 4096; i += step)
+            {
+                const RawPolygon& cur = rawCur[i];
+                const int nverts = (cur.PolygonMode & 0x1) ? 4 : 3;
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    const s64 centre = pass == 0 ? (s64)i : (s64)i + (s64)np - (s64)nc;
+                    if (pass == 1 && np == nc) break;
+                    const s64 lo = std::max<s64>(0, centre - 48), hi = std::min<s64>((s64)np, centre + 48);
+                    for (s64 k = lo; k < hi; k++)
+                    {
+                        s64 mx, my;
+                        if (!sameKind(rawPrev[k], cur) || !movement(rawPrev[k], cur, nverts, mx, my)) continue;
+                        if (mx - sceneX > 2 || sceneX - mx > 2 || my - sceneY > 2 || sceneY - my > 2) continue;
+                        for (int c = 0; c < 4; c++)
+                        {
+                            s64 sum = 0;
+                            for (int v = 0; v < nverts; v++)
+                                sum += (s64)cur.Vertices[v].Position[c] - rawPrev[k].Vertices[v].Position[c];
+                            moves[c].push_back(sum / nverts);
+                        }
+                    }
+                }
+            }
+            if (moves[0].size() >= 16)
+            {
+                haveClip = true;
+                for (int c = 0; c < 4; c++)
+                {
+                    const auto mid = moves[c].begin() + (std::ptrdiff_t)(moves[c].size() / 2);
+                    std::nth_element(moves[c].begin(), mid, moves[c].end());
+                    clipMove[c] = *mid;
+                }
+            }
+        }
+        // Whether b is a, moved with the still scene (see clipMove). (Room for the DS's rounding:
+        // a little, and more with depth, about half a DS pixel on screen.)
+        auto movedWithScene = [&haveClip, &clipMove](const RawPolygon& a, const RawPolygon& b, int nverts) -> bool {
+            if (!haveClip) return false;
+            for (int i = 0; i < nverts; i++)
+            {
+                s64 wa = a.Vertices[i].Position[3], wb = b.Vertices[i].Position[3];
+                if (wa < 0) wa = -wa;
+                if (wb < 0) wb = -wb;
+                const s64 room = 64 + (wa > wb ? wa : wb) / 256;
+                for (int c = 0; c < 4; c++)
+                {
+                    const s64 d = (s64)b.Vertices[i].Position[c] - a.Vertices[i].Position[c] - clipMove[c];
+                    if (d > room || d < -room) return false;
+                }
+            }
+            return true;
+        };
+
         out.Partner.assign(rawCur.size(), -1);
         out.KeepStrip.assign(rawCur.size(), 1);
         out.Matched = 0;
@@ -419,7 +494,10 @@ struct WideAccess
         static const bool dbgPairOn = getenv("SSR_PAIR_DEBUG") != nullptr;
         const bool dbgPair = dbgPairOn && debug;
         s64 dbgOff = 0;
-        if (dbgPair) fprintf(stderr, "[pair] --- frame, scene motion %lld,%lld\n", (long long)sceneX, (long long)sceneY);
+        if (dbgPair) fprintf(stderr, "[pair] --- frame, scene motion %lld,%lld, clip %s%lld,%lld,%lld,%lld\n", (long long)sceneX,
+            (long long)sceneY, haveClip ? "" : "(none) ", (long long)clipMove[0], (long long)clipMove[1], (long long)clipMove[2],
+            (long long)clipMove[3]);
+        u32 dbgCount[5] = { 0, 0, 0, 0, 0 }, dbgBehind = 0, dbgBeyond = 0; // (see how, below)
         for (size_t ci = 0; ci < rawCur.size(); ci++)
         {
             const RawPolygon& cur = rawCur[ci];
@@ -449,28 +527,75 @@ struct WideAccess
             // lists run in step, and that also pairs what moves by itself (a windmill's
             // blades, a walking person) and what is so close to the camera that it moves
             // unlike the rest. A neighbouring tile or model is further off than this allows.
+            // (For SSR_PAIR_DEBUG: 1 moved with the still scene, 2 in order, 3 searched, 4 moved
+            // with the still scene, found outside the search.)
+            int how = 0;
             if (ia < rawPrev.size() && !loose)
             {
                 s64 mx, my;
-                if (sameKind(rawPrev[ia], cur) && movement(rawPrev[ia], cur, nverts, mx, my) &&
-                    unlike(rawPrev[ia], cur, nverts, sceneX, sceneY) <= nverts * 40)
+                if (sameKind(rawPrev[ia], cur))
                 {
-                    bestMove = 0;
-                    bestIndex = ia;
+                    if (movedWithScene(rawPrev[ia], cur, nverts)) how = 1;
+                    else if (movement(rawPrev[ia], cur, nverts, mx, my) &&
+                             unlike(rawPrev[ia], cur, nverts, sceneX, sceneY) <= nverts * 40) how = 2;
+                    if (how)
+                    {
+                        bestMove = 0;
+                        bestIndex = ia;
+                    }
                 }
             }
             for (size_t k = ia; bestMove < 0 && k < rawPrev.size() && k < ia + 512; k++)
             {
+                if (!sameKind(rawPrev[k], cur)) continue;
+                // (The same polygon moved with the still scene, at any depth: taken at once, also
+                // when so near the camera that it crossed more than movement allows.)
+                if (!loose && movedWithScene(rawPrev[k], cur, nverts))
+                {
+                    bestMove = 0;
+                    bestIndex = k;
+                    how = 1;
+                    break;
+                }
                 s64 mx, my;
-                if (!sameKind(rawPrev[k], cur) || !movement(rawPrev[k], cur, nverts, mx, my)) continue;
+                if (!movement(rawPrev[k], cur, nverts, mx, my)) continue;
                 s64 m = unlike(rawPrev[k], cur, nverts, sceneX, sceneY);
                 if (m > limit) continue;
                 if (bestMove < 0 || m < bestMove)
                 {
                     bestMove = m;
                     bestIndex = k;
+                    how = 3;
                     if (m <= nverts * 6) break; // within a pixel or so per vertex of the scene's movement
                 }
+            }
+            // None in the search: one that moved with the still scene anywhere else in the list.
+            // (The lists can differ by more than the search covers. On a roof above a forest in
+            // White, 20 to 90 polygons a frame were left unpaired while moving, each with an
+            // exact partner the search had passed over, and the trees jittered, drawn at their
+            // new place among the others drawn halfway. Only an exact match is taken here, so a
+            // look-alike elsewhere cannot be.)
+            if (bestMove < 0 && !loose && haveClip)
+                for (size_t k = 0; k < rawPrev.size(); k++)
+                    if ((k < ia || k >= ia + 512) && sameKind(rawPrev[k], cur) && movedWithScene(rawPrev[k], cur, nverts))
+                    {
+                        bestMove = 0;
+                        bestIndex = k;
+                        how = 4;
+                        break;
+                    }
+            if (dbgPair)
+            {
+                dbgCount[how]++;
+                // Unpaired: was there a polygon that moved with the still scene, behind where the
+                // search starts or beyond where it ends?
+                if (bestMove < 0)
+                    for (size_t k = 0; k < rawPrev.size(); k++)
+                        if (sameKind(rawPrev[k], cur) && movedWithScene(rawPrev[k], cur, nverts))
+                        {
+                            (k < ia ? dbgBehind : dbgBeyond)++;
+                            break;
+                        }
             }
             if (bestMove >= 0)
             {
@@ -492,6 +617,10 @@ struct WideAccess
             out.KeepStrip[ci] = keepStrip ? 1 : 0;
             if (prev) out.Matched++;
         }
+        if (dbgPair)
+            fprintf(stderr, "[pair] summary: %zu polygons: %u with the still scene, %u of them outside the search, %u in order, "
+                "%u searched, %u unpaired (a still partner behind the search %u, beyond it %u)\n", rawCur.size(),
+                dbgCount[1] + dbgCount[4], dbgCount[4], dbgCount[2], dbgCount[3], dbgCount[0], dbgBehind, dbgBeyond);
     }
 
     // ZOOM OUT: the vertical clip coordinate is multiplied by YNum / 4096 as the horizontal one is by
@@ -959,10 +1088,27 @@ struct WideAccess
     // to the view's edge, it ran on down it as a long rail.)
     static bool IsLayer(const Polygon* poly, s32 w0, s32 w1, s32 farW)
     {
-        if ((s64)w1 * 10 >= (s64)farW * 9) return (s64)w0 * 6 >= (s64)w1 * 5;
+        s32 x0 = INT32_MAX, x1 = INT32_MIN, y0 = INT32_MAX, y1 = INT32_MIN, s0 = INT32_MAX, s1 = INT32_MIN, t0 = INT32_MAX, t1 = INT32_MIN;
+        if ((s64)w1 * 10 >= (s64)farW * 9)
+        {
+            if ((s64)w0 * 6 < (s64)w1 * 5) return false;
+            // (Not a picture cut out by its transparent parts, drawn solid, under a quarter of the
+            // view wide: a tree, not a layer. In White, looking down on a forest from a rooftop,
+            // every treetop at the top of the view was as far as the furthest thing there, and
+            // as one went out at the left side it was continued to the view's edge, the tree
+            // drawn wide. A haze is drawn see-through, and a sky's layers are wider or solid.)
+            const u32 fmt = (poly->TexParam >> 26) & 7, alpha = (poly->Attr >> 16) & 31;
+            const bool cutOut = fmt == 1 || fmt == 6 || (fmt >= 2 && fmt <= 4 && (poly->TexParam & (1 << 29)));
+            if (!cutOut || alpha != 31) return true;
+            for (u32 v = 0; v < poly->NumVertices; v++)
+            {
+                x0 = std::min(x0, poly->Vertices[v]->HiresPosition[0]);
+                x1 = std::max(x1, poly->Vertices[v]->HiresPosition[0]);
+            }
+            return x1 - x0 >= 256 * 16 / 4;
+        }
         if (!poly->Translucent || (s64)w1 * 2 < farW) return false;
         if (!((poly->TexParam >> 26) & 7)) return true;
-        s32 x0 = INT32_MAX, x1 = INT32_MIN, y0 = INT32_MAX, y1 = INT32_MIN, s0 = INT32_MAX, s1 = INT32_MIN, t0 = INT32_MAX, t1 = INT32_MIN;
         for (u32 v = 0; v < poly->NumVertices; v++)
         {
             const Vertex* p = poly->Vertices[v];
@@ -1086,6 +1232,27 @@ struct WideAccess
                 if (p[1] == b.y0) { b.tl = std::min(b.tl, p[0]); b.tr = std::max(b.tr, p[0]); }
                 if (p[1] == b.y1) { b.bl = std::min(b.bl, p[0]); b.br = std::max(b.br, p[0]); }
             }
+        }
+        // A picture laid over the DS's whole view, a quad at one depth with W 1 (orthographic, in front of
+        // everything) from the DS screen's left edge to its right edge or further: Boundless Black 2's
+        // terrains glowing over the whole battle as they start (the electric one's yellow, as wide as the
+        // DS's view), Headlong Rush's dust (from its left edge to the wide view's right). It covers the
+        // whole wide view, its ends at the DS screen's edges moved out to the view's: it stopped there,
+        // the battle plain beside it, on one side or both. (Not a polygon the rules below look at.) Its
+        // ends may be a little past the DS screen's edges, up to 24 DS pixels: Team Plasma's battle intros
+        // draw the black above and below their band 16 pixels past both, and with only the band's blue
+        // behind it moved out, the blue showed beside the black, down the sides of the view.
+        const s32 overhang = (dsRight - dsLeft) * 24 / 256;
+        for (u32 i = 0; i < count; i++)
+        {
+            Box& b = boxes[i];
+            if (b.x1 < b.x0 || b.w0 != 4096 || b.w1 != 4096) continue;
+            const bool atLeft = b.x0 <= dsLeft + 2 && b.x0 >= dsLeft - overhang, atRight = b.x1 >= dsRight - 2 && b.x1 <= dsRight + overhang;
+            if (!(atLeft || b.x0 <= 0) || !(atRight || b.x1 >= full) || !(atLeft || atRight)) continue;
+            const s32 nearX = (b.x0 + b.x1) / 2;
+            if (atLeft) Continue(list[i], 1, nearX, dsLeft + 3, 0, false, 2);
+            if (atRight) Continue(list[i], 2, nearX, dsRight - 3, full, false, 2);
+            b.x1 = b.x0 - 1;
         }
         // The furthest W in the picture: a sky's layers are about as far as anything.
         s32 farW = 0;
@@ -1540,6 +1707,7 @@ struct WideAccess
                 }
                 WideGpuBuild(gpu, listCopy.data(), (u32)listCopy.size(), W, H, frame, WideGpuCurrent->TakesAtlas());
                 SentOk = WideGpuCurrent->Submit(frame, slot);
+                Bufs[slot].TransparentRear = SentOk && frame.ClearColor[3] == 0.0f;
                 // (Waited for on the other sending thread: the emulation then only waits for that
                 // job, in Wait.)
                 if (SentOk && WideGpuSendOnThread()) WideGpuSend(2, [slot] { WideGpuCurrent->Fetch(slot); });

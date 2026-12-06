@@ -153,11 +153,7 @@ struct PtFuncs
     void Init(const std::string& romPath, const FuncWatch& fw, std::vector<std::string>& names)
     {
         char code[5] = {};
-        if (FILE* f = fopen(romPath.c_str(), "rb"))
-        {
-            if (fseek(f, 0x0C, SEEK_SET) != 0 || fread(code, 1, 4, f) != 4) code[0] = 0;
-            fclose(f);
-        }
+        if (const std::string c = DsHackProfiles::PlayedCode(romPath); c.size() == 4) memcpy(code, c.data(), 4);
         // (Diamond and Pearl: the same engine, their table has Platinum's names: tools/port_family.py.)
         on = IsGame(code, "CPUE") || IsGame(code, "ADAE") || IsGame(code, "APAE");
         dp = IsGame(code, "ADAE") || IsGame(code, "APAE");

@@ -50,7 +50,13 @@ set(ENABLE_OGLRENDERER ${SSR_GPU3D} CACHE BOOL "" FORCE)
 option(SSR_JIT "Build melonDS's JIT in (for --jit)" OFF)
 set(ENABLE_JIT ${SSR_JIT} CACHE BOOL "" FORCE)
 set(ENABLE_GDBSTUB OFF CACHE BOOL "" FORCE)
-set(ENABLE_LTO_RELEASE ON CACHE BOOL "" FORCE)
+# (Android arm64 only: on x86_64, LTO left the thread-local variables needing __tls_get_addr, which
+# Android does not have, and the link failed.)
+if(ANDROID AND ANDROID_ABI STREQUAL "arm64-v8a")
+    set(ENABLE_LTO_RELEASE ON CACHE BOOL "" FORCE)
+else()
+    set(ENABLE_LTO_RELEASE OFF CACHE BOOL "" FORCE)
+endif()
 add_subdirectory(melonDS EXCLUDE_FROM_ALL)
 # The Switch: the DS hardware (melonDS's core) at -O3, not the release type's -O2. Its emulation
 # thread is what limits busy places there (HeartGold's Goldenrod, #257).
@@ -114,15 +120,21 @@ target_include_directories(rcheevos PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/frontend
 # SDK's decoder (public domain; frontend/thirdparty/lzma, as mGBA carries it).
 add_library(romhacks_lzma OBJECT frontend/romhacks_lzma.c frontend/thirdparty/lzma/LzmaDec.c frontend/thirdparty/lzma/Lzma2Dec.c)
 target_include_directories(romhacks_lzma PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/frontend/thirdparty/lzma")
+# zstd's decoder (frontend/thirdparty/zstd, BSD), for Azahar's compressed 3DS dumps (frontend/z3ds.cpp).
+add_library(zstd_decoder OBJECT frontend/thirdparty/zstd/zstddeclib.c)
+target_compile_definitions(zstd_decoder PRIVATE ZSTD_LEGACY_SUPPORT=0 ZSTD_DISABLE_ASM=1)
 
 set(SSRECOMP_SOURCES
     frontend/main.cpp
     $<TARGET_OBJECTS:romhacks_lzma>
+    $<TARGET_OBJECTS:zstd_decoder>
+    frontend/z3ds.cpp
     frontend/achievements.cpp
     frontend/achievements_http.cpp
     frontend/cloud_saves.cpp
     frontend/cloud_autosync.cpp
     frontend/hub_link.cpp
+    frontend/web_companion.cpp
     frontend/launcher_fonts.cpp
     frontend/launcher_cjk.cpp
     frontend/trade_evolutions.cpp
@@ -475,6 +487,18 @@ elseif(APPLE)
         target_sources(ssrecomp PRIVATE frontend/ios_orient.mm)
         set_source_files_properties(frontend/ios_orient.mm PROPERTIES LANGUAGE CXX COMPILE_FLAGS "-x objective-c++")
         target_link_libraries(ssrecomp PRIVATE "-framework UIKit" "-framework GameController" "-framework AVFoundation")
+        # The 3DS games (frontend/n3ds.h): oras-apple's iOS engine kit, unpacked (lib/libomega_ios.a,
+        # include/omega_ios.h; tools/ios/build_all.sh puts its MoltenVK.framework and titles in the app).
+        set(SSR_IOS_3DS_KIT "" CACHE PATH "The unpacked iOS engine kit (the 3DS games), empty for none")
+        if(SSR_IOS_3DS_KIT)
+            if(NOT EXISTS "${SSR_IOS_3DS_KIT}/lib/libomega_ios.a")
+                message(FATAL_ERROR "SSR_IOS_3DS_KIT: no lib/libomega_ios.a in ${SSR_IOS_3DS_KIT}")
+            endif()
+            target_compile_definitions(ssrecomp PRIVATE SSR_IOS_3DS=1)
+            target_include_directories(ssrecomp PRIVATE "${SSR_IOS_3DS_KIT}/include")
+            target_link_libraries(ssrecomp PRIVATE "${SSR_IOS_3DS_KIT}/lib/libomega_ios.a"
+                "-framework Metal" "-framework QuartzCore" "-framework IOSurface" "-framework CoreFoundation" "-framework Security")
+        endif()
     endif()
 elseif(SSR_SWITCH)
     # (devkitPro's libcurl, with its TLS library, from the portlibs.)

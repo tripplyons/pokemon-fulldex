@@ -1,4 +1,6 @@
 #pragma once
+#include <string>
+#include <cctype>
 #include "state_slots.h"
 #include <fstream>
 #include <iomanip>
@@ -30,7 +32,9 @@ public:
     template<class Game>void Apply(std::vector<Game>& games,const std::string& sort)const
     {
         for(auto& game:games){game.favourite=Favourite(game.rom);game.lastPlayed=PlayedAt(game.rom);}
-        if(sort!="favourites"&&sort!="recent")return;
-        std::stable_sort(games.begin(),games.end(),[&](const Game& a,const Game& b){if(a.platform!=b.platform)return a.platform<b.platform;if(sort=="favourites")return a.favourite>b.favourite;return a.lastPlayed>b.lastPlayed;});
+        if(sort!="favourites"&&sort!="recent"&&sort!="az")return;
+        // (az: A to Z by the name shown, capitals or not.)
+        auto before=[](const std::string& a,const std::string& b){return std::lexicographical_compare(a.begin(),a.end(),b.begin(),b.end(),[](char x,char y){return std::tolower((unsigned char)x)<std::tolower((unsigned char)y);});};
+        std::stable_sort(games.begin(),games.end(),[&](const Game& a,const Game& b){if(a.platform!=b.platform)return a.platform<b.platform;if(sort=="az")return before(a.name,b.name);if(sort=="favourites")return a.favourite>b.favourite;return a.lastPlayed>b.lastPlayed;});
     }
 };

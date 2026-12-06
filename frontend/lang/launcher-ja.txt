@@ -6,6 +6,7 @@ Delete	削除
 Close	閉じる
 Show In Folder	フォルダで表示
 Favourites First	お気に入りを先に
+A To Z	名前順(A〜Z)
 Recently Played	最近プレイした順
 Original	オリジナル
 Your Theme's Name	テーマの名前
@@ -653,6 +654,20 @@ Use This Folder	このフォルダを使う
 # 3DS: Put On My Switch, Put On My Phone
 Put On My Switch	Switchに入れる
 Put On My Phone	スマホに入れる
+# 3DS: Put On My iPhone
+Put On My iPhone	iPhoneに入れる
+Copy To Your iPhone	iPhoneにコピー
+Building {} For Your iPhone	iPhone用の{}を作成中
+Adding it to FullDex for iPhone	iPhone版FullDexに追加中
+{} For Your iPhone Is Ready	iPhone用の{}ができました
+It is in the folder that opens: {}, FullDex for iPhone and iPad with the game built in.	開いたフォルダにあります：{}（ゲーム入りのiPhone・iPad版FullDex）。
+Install it on your iPhone or iPad the way you installed FullDex, over the one you have: your games and saves stay.	FullDexを入れたときと同じ方法で、今のFullDexに上書きしてiPhoneかiPadに入れてください。ゲームとセーブはそのまま残ります。
+Then {} runs at full speed.	これで{}がフルスピードで動きます。
+Couldn't find FullDex for iPhone. Download the iPhone version of FullDex (the .ipa file) to this PC's Downloads folder and try again.	iPhone版FullDexが見つかりません。iPhone版FullDex（.ipaファイル）をこのPCのダウンロードフォルダに保存して、もう一度試してください。
+This FullDex for iPhone has no 3DS games yet. Download the newer one to this PC's Downloads folder and try again.	このiPhone版FullDexにはまだ3DSのゲームがありません。新しい版をこのPCのダウンロードフォルダに保存して、もう一度試してください。
+Couldn't add it to FullDex for iPhone. Try again; if it fails again, please report it with this PC's log.	iPhone版FullDexに追加できませんでした。もう一度試してください。また失敗したら、このPCのログを添えて報告してください。
+{} IS READY FOR YOUR IPHONE	iPhone用の{}ができました
+MAKING {} FOR YOUR IPHONE: THE GAME'S OPTIONS SHOW HOW IT IS GOING	iPhone用の{}を作成中：ゲームのオプションで進み具合がわかります
 Pick Where It Goes	入れ先を選ぶ
 Build	作成
 Copy To Your Phone	スマホにコピー
@@ -793,3 +808,14 @@ Put your ROMs in the roms folder beside FullDex on your SD card. They show up he
 Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	ROM（.nds・.gba・.3dsファイル）をROMフォルダーに入れるか、別のフォルダーを選んでください。ここに自動で表示されます。
 SET UP AGAIN	もう一度設定
 THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	最初の起動時の質問をもう一度：画面、画像の形、遊び方、ROMの場所。
+Game Info	ゲーム情報
+File, size, CRC32 and SHA-1, for a question or a bug report	ファイル、サイズ、CRC32、SHA-1。質問やバグ報告に
+Save As A Text File	テキストファイルに保存
+Saved as {}, in the exports folder beside your saves.	{} として、セーブの横の exports フォルダに保存しました。
+Could not save it in the exports folder.	exports フォルダに保存できませんでした。
+Not found	見つかりません
+Backups	バックアップ
+Quick Save	クイックセーブ
+Saves Location	セーブの場所
+A Word: Turbo, Rebind, Language...	ひとこと: ターボ、キー割り当て、言語...
+Search Settings	設定を検索

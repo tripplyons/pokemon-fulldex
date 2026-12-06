@@ -173,8 +173,9 @@ inline Bytes NcgrTiles(const Bytes& ncgr)
 // female front, front, palette, shiny palette); the picture 80 x 80 4bpp (the left of a 160-wide pair of frames), its first 3200 u16s
 // scrambled (pokepic.c's UnscanPokepic_PtHGSS: XOR with an LCG seeded by the first value).
 // Gen 5 a/0/0/4: twenty a species (front 0, female front 1; palettes 18, shiny 19); LZ-packed tiles
-// in four OAM blocks of a 96 x 96 picture.
-inline MapImage BattlePicture(const std::vector<Bytes>& pics,bool gen5,int species,bool shiny,bool female=false)
+// in four OAM blocks of a 96 x 96 picture. (first: the species' first member where it is not twenty
+// times its number, as a Black 2 hack's later Pokemon.)
+inline MapImage BattlePicture(const std::vector<Bytes>& pics,bool gen5,int species,bool shiny,bool female=false,int first=-1)
 {
     MapImage img;
     auto member=[&](size_t i)->const Bytes*{return i<pics.size()&&!pics[i].empty()?&pics[i]:nullptr;};
@@ -200,10 +201,11 @@ inline MapImage BattlePicture(const std::vector<Bytes>& pics,bool gen5,int speci
         }
         return img;
     }
-    const Bytes* pal=member(species*20+(shiny?19:18));if(!pal)return img;
+    const size_t at=first>=0?(size_t)first:(size_t)species*20;
+    const Bytes* pal=member(at+(shiny?19:18));if(!pal)return img;
     auto colours=FirstPalette(*pal);if(colours.size()<16)return img;
     Bytes tiles;
-    for(int k:{female?1:0,female?0:1})if(auto* m=member(species*20+k)){tiles=NcgrTiles(UnpackLz(*m));if(tiles.size()>=96*96/2)break;tiles.clear();}
+    for(int k:{female?1:0,female?0:1})if(auto* m=member(at+k)){tiles=NcgrTiles(UnpackLz(*m));if(tiles.size()>=96*96/2)break;tiles.clear();}
     if(tiles.size()<96*96/2)return img;
     img.width=img.height=96;img.pixels.assign(96*96,0);
     const int blocks[4][4]={{0,0,64,64},{64,0,32,64},{0,64,64,32},{64,64,32,32}};

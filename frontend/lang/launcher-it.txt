@@ -6,6 +6,7 @@ Delete	Elimina
 Close	Chiudi
 Show In Folder	Mostra nella cartella
 Favourites First	Preferiti per primi
+A To Z	Dalla A alla Z
 Recently Played	Giocati di recente
 Original	Originale
 Your Theme's Name	Nome del tuo tema
@@ -653,6 +654,20 @@ Use This Folder	Usa questa cartella
 # 3DS: Put On My Switch, Put On My Phone
 Put On My Switch	Metti sulla mia Switch
 Put On My Phone	Metti sul mio telefono
+# 3DS: Put On My iPhone
+Put On My iPhone	Metti sul mio iPhone
+Copy To Your iPhone	Copia sull'iPhone
+Building {} For Your iPhone	Creazione di {} per il tuo iPhone
+Adding it to FullDex for iPhone	Aggiunta a FullDex per iPhone
+{} For Your iPhone Is Ready	{} per il tuo iPhone è pronto
+It is in the folder that opens: {}, FullDex for iPhone and iPad with the game built in.	È nella cartella che si apre: {}, FullDex per iPhone e iPad con il gioco incluso.
+Install it on your iPhone or iPad the way you installed FullDex, over the one you have: your games and saves stay.	Installalo sul tuo iPhone o iPad come hai installato FullDex, sopra quello che hai: i tuoi giochi e salvataggi restano.
+Then {} runs at full speed.	Poi {} va a piena velocità.
+Couldn't find FullDex for iPhone. Download the iPhone version of FullDex (the .ipa file) to this PC's Downloads folder and try again.	FullDex per iPhone non trovato. Scarica la versione iPhone di FullDex (il file .ipa) nella cartella Download di questo PC e riprova.
+This FullDex for iPhone has no 3DS games yet. Download the newer one to this PC's Downloads folder and try again.	Questo FullDex per iPhone non ha ancora i giochi 3DS. Scarica quello più recente nella cartella Download di questo PC e riprova.
+Couldn't add it to FullDex for iPhone. Try again; if it fails again, please report it with this PC's log.	Impossibile aggiungerlo a FullDex per iPhone. Riprova; se fallisce ancora, segnalalo con il log di questo PC.
+{} IS READY FOR YOUR IPHONE	{} È PRONTO PER IL TUO IPHONE
+MAKING {} FOR YOUR IPHONE: THE GAME'S OPTIONS SHOW HOW IT IS GOING	CREAZIONE DI {} PER IL TUO IPHONE: LE OPZIONI DEL GIOCO MOSTRANO A CHE PUNTO È
 Pick Where It Goes	Scegli dove va
 Build	Crea
 Copy To Your Phone	Copia sul telefono
@@ -793,3 +808,14 @@ Put your ROMs in the roms folder beside FullDex on your SD card. They show up he
 Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	Metti le tue ROM (file .nds, .gba e .3ds) nella tua cartella delle ROM, o scegline un'altra. Appaiono qui da sole.
 SET UP AGAIN	CONFIGURA DI NUOVO
 THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	LE DOMANDE DEL PRIMO AVVIO DI NUOVO: I TUOI SCHERMI, LA FORMA DELL'IMMAGINE, COME GIOCHI E DOVE VANNO LE TUE ROM.
+Game Info	Info sul gioco
+File, size, CRC32 and SHA-1, for a question or a bug report	File, dimensione, CRC32 e SHA-1, per una domanda o una segnalazione
+Save As A Text File	Salva come file di testo
+Saved as {}, in the exports folder beside your saves.	Salvato come {}, nella cartella exports accanto ai tuoi salvataggi.
+Could not save it in the exports folder.	Impossibile salvarlo nella cartella exports.
+Not found	Non trovato
+Backups	Backup
+Quick Save	Salvataggio rapido
+Saves Location	Posizione dei salvataggi
+A Word: Turbo, Rebind, Language...	Una parola: turbo, rimappa, lingua...
+Search Settings	Cerca nelle impostazioni

@@ -29,6 +29,10 @@ struct TouchPad
 
     TouchLayout::Profile profile;
     bool visible = true;
+    int look = 0;           // (BUTTON LOOK: 0 glass, 1 solid, 2 outline)
+    bool buzz = false;      // (TOUCH VIBRATION: a short buzz as a finger lands on a button, phones)
+    bool fadeIdle = false;  // (FADE WHEN IDLE: down to a quarter after a few seconds with no press; any press brings them back)
+    Uint32 lastUse = 0;
     mutable bool navHeld = false; // (a finger on NAV: FULLDEX NAV; set by Apply)
     std::vector<Button> buttons;
     float dpadX = 0, dpadY = 0, dpadR = 0;
@@ -125,6 +129,27 @@ struct TouchPad
         return saved;
     }
 
+#ifdef __ANDROID__
+    // The phone's own vibrator (SDL lists it as a haptic device where the app may use it): a tick.
+    static void TapBuzz()
+    {
+        static SDL_Haptic* h = nullptr;
+        static bool tried = false;
+        if (!tried)
+        {
+            tried = true;
+            if (SDL_InitSubSystem(SDL_INIT_HAPTIC) == 0)
+                for (int i = 0; i < SDL_NumHaptics() && !h; i++)
+                    if (SDL_Haptic* o = SDL_HapticOpen(i))
+                    {
+                        if (SDL_HapticRumbleInit(o) == 0) h = o;
+                        else SDL_HapticClose(o);
+                    }
+            if (!h) fprintf(stderr, "[touch] no vibrator to buzz with\n");
+        }
+        if (h) SDL_HapticRumblePlay(h, 0.5f, 15);
+    }
+#endif
     int HitButton(float x, float y) const
     {
         for (const Button& b : buttons)
@@ -146,8 +171,12 @@ struct TouchPad
     // A finger went down; returns what it landed on (SCREEN when it is not a control).
     int Down(SDL_FingerID id, float x, float y)
     {
+        lastUse = SDL_GetTicks();
         int on = visible ? HitButton(x, y) : NONE;
         if (on == NONE) on = SCREEN;
+#ifdef __ANDROID__
+        if (buzz && on != SCREEN) TapBuzz();
+#endif
         // Android reuses finger ids: a new touch is not the release of the last one.
         lifted.erase(id);
         fingerOn[id] = on;
@@ -278,6 +307,26 @@ struct TouchPad
         v.push_back({ { x1, y1 }, col, { 0, 0 } });
         v.push_back({ { x0, y1 }, col, { 0, 0 } });
     }
+    // (OUTLINE: a ring of thickness t inside the disc's edge; a pill's edge the same.)
+    static void Ring(std::vector<SDL_Vertex>& v, float cx, float cy, float r, float t, SDL_Color col, float from = 0, float span = 6.2831853f, int n = 28)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            const float a0 = from + span * i / n, a1 = from + span * (i + 1) / n, ri = std::max(0.0f, r - t);
+            const SDL_FPoint o0 = { cx + r * cosf(a0), cy + r * sinf(a0) }, o1 = { cx + r * cosf(a1), cy + r * sinf(a1) };
+            const SDL_FPoint i0 = { cx + ri * cosf(a0), cy + ri * sinf(a0) }, i1 = { cx + ri * cosf(a1), cy + ri * sinf(a1) };
+            v.push_back({ o0, col, { 0, 0 } }); v.push_back({ o1, col, { 0, 0 } }); v.push_back({ i1, col, { 0, 0 } });
+            v.push_back({ o0, col, { 0, 0 } }); v.push_back({ i1, col, { 0, 0 } }); v.push_back({ i0, col, { 0, 0 } });
+        }
+    }
+    static void PillRing(std::vector<SDL_Vertex>& v, float cx, float cy, float pw, float ph, float t, SDL_Color col)
+    {
+        const float r = ph / 2;
+        Quad(v, cx - pw / 2 + r, cy - r, cx + pw / 2 - r, cy - r + t, col);
+        Quad(v, cx - pw / 2 + r, cy + r - t, cx + pw / 2 - r, cy + r, col);
+        Ring(v, cx - pw / 2 + r, cy, r, t, col, 1.5707963f, 3.14159265f, 14);
+        Ring(v, cx + pw / 2 - r, cy, r, t, col, -1.5707963f, 3.14159265f, 14);
+    }
     static void Pill(std::vector<SDL_Vertex>& v, float cx, float cy, float pw, float ph, SDL_Color col)
     {
         float r = ph / 2;
@@ -304,11 +353,41 @@ struct TouchPad
         MakeLabels(r);
         std::vector<SDL_Vertex> v;
         // (Visibility, from the touch controls editor: every alpha scaled by it.)
-        auto fade = [&](Uint8 a) { return (Uint8)(a * profile.visible / 100); };
-        const SDL_Color idle = { 255, 255, 255, fade(46) }, down = { 255, 255, 255, fade(110) }, dark = { 0, 0, 0, fade(70) };
+        float idleK = 1.0f;
+        {
+            bool any = menuHeld || FastHeld() || navHeld;
+            for (const Button& b : buttons) if (!b.hidden && b.pad >= 0 && b.pad < PAD_COUNT && held[b.pad]) any = true;
+            if (held[PAD_LEFT] || held[PAD_RIGHT] || held[PAD_UP] || held[PAD_DOWN]) any = true;
+            const Uint32 now = SDL_GetTicks();
+            if (any || !lastUse) lastUse = now;
+            const Uint32 quiet = now - lastUse;
+            if (fadeIdle && quiet > 5000) idleK = std::max(0.25f, 1.0f - (quiet - 5000) / 800.0f * 0.75f);
+        }
+        auto fade = [&](Uint8 a) { return (Uint8)(a * profile.visible / 100 * idleK); };
+        SDL_Color idle = { 255, 255, 255, fade(46) }, down = { 255, 255, 255, fade(110) }, dark = { 0, 0, 0, fade(70) };
+        if (look == 1) { idle = { 46, 52, 64, fade(215) }; down = { 150, 165, 190, fade(235) }; dark = { 10, 12, 16, fade(200) }; } // (SOLID)
+        const SDL_Color line = { 255, 255, 255, fade(150) }, lineDark = { 0, 0, 0, fade(90) };
+        const float lw = std::max(2.0f, dpadR * 0.04f); // (OUTLINE: the lines' width)
         // D-pad: a cross on a faint disc.
-        if (!dpadHidden) {
-        Disc(v, dpadX, dpadY, dpadR, dpadR, { 0, 0, 0, fade(40) });
+        if (!dpadHidden && look == 2) {
+            // (OUTLINE: the cross's edge, a dark line under a white one so it shows on light and dark scenery.)
+            const float a = dpadR * 0.36f, L = dpadR * 0.92f;
+            const float px[12] = { -a, a, a, L, L, a, a, -a, -a, -L, -L, -a }, py[12] = { -L, -L, -a, -a, a, a, L, L, a, a, -a, -a };
+            for (int pass = 0; pass < 2; pass++)
+                for (int i = 0; i < 12; i++)
+                {
+                    const float w = pass ? lw : lw * 2.2f;
+                    const float x0 = dpadX + px[i], y0 = dpadY + py[i], x1 = dpadX + px[(i + 1) % 12], y1 = dpadY + py[(i + 1) % 12];
+                    Quad(v, std::min(x0, x1) - w / 2, std::min(y0, y1) - w / 2, std::max(x0, x1) + w / 2, std::max(y0, y1) + w / 2, pass ? line : lineDark);
+                }
+            auto armLit = [&](float x0, float y0, float x1, float y1) { Quad(v, x0, y0, x1, y1, down); };
+            if (held[PAD_LEFT]) armLit(dpadX - L, dpadY - a, dpadX - a, dpadY + a);
+            if (held[PAD_RIGHT]) armLit(dpadX + a, dpadY - a, dpadX + L, dpadY + a);
+            if (held[PAD_UP]) armLit(dpadX - a, dpadY - L, dpadX + a, dpadY - a);
+            if (held[PAD_DOWN]) armLit(dpadX - a, dpadY + a, dpadX + a, dpadY + L);
+        }
+        else if (!dpadHidden) {
+        Disc(v, dpadX, dpadY, dpadR, dpadR, { 0, 0, 0, fade(look == 1 ? 90 : 40) });
         const float arm = dpadR * 0.36f;
         // (A dark edge around the cross, as around the buttons, so that it shows on light
         // scenery too: towns and snow.)
@@ -329,7 +408,13 @@ struct TouchPad
         {
             if (b.hidden) continue;
             bool on = b.pad == MENU ? menuHeld : b.pad == FAST ? FastHeld() : b.pad == NAV ? navHeld : held[b.pad];
-            if (b.w > 0)
+            if (look == 2)
+            {
+                // (OUTLINE: a ring, dark then white; filled faintly while held.)
+                if (b.w > 0) { if (on) Pill(v, b.x, b.y, b.w * 0.94f, b.h * 0.84f, down); PillRing(v, b.x, b.y, b.w, b.h, lw * 2.2f, lineDark); PillRing(v, b.x, b.y, b.w * 0.97f, b.h * 0.92f, lw, line); }
+                else { if (on) Disc(v, b.x, b.y, b.r * 0.9f, b.r * 0.9f, down); Ring(v, b.x, b.y, b.r, lw * 2.2f, lineDark); Ring(v, b.x, b.y, b.r * 0.97f, lw, line); }
+            }
+            else if (b.w > 0)
             {
                 Pill(v, b.x, b.y, b.w, b.h, dark);
                 Pill(v, b.x, b.y, b.w * 0.94f, b.h * 0.84f, on ? down : idle);

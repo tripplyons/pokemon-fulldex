@@ -27,7 +27,7 @@ PC, Mac, Linux and Steam Deck, Android, iPhone and iPad, and a modded Nintendo S
 | **DS** | Black 2, White 2, Black, White, HeartGold, SoulSilver, Platinum, Diamond and Pearl |
 | **GBA** | Emerald, Ruby, Sapphire, FireRed, LeafGreen and Ultra Violet |
 | **3DS** <sup>beta</sup> | Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun and Ultra Moon: Windows, Linux and Steam Deck, Android and Switch (Mac being tested, iPhone and iPad later) |
-| **ROM hacks** | Renegade Platinum, Monomyth, Volt White 2 Redux, Blaze Black, Radical Red, Unbound and more, under their own names with their own saves |
+| **ROM hacks** | Renegade Platinum, Monomyth, Volt White 2 Redux, Blaze Black, Radical Red, Unbound and more ([every hack checked](docs/ROM-HACKS.md)), under their own names with their own saves |
 
 Which languages: [Supported games](#supported-games).
 
@@ -84,6 +84,7 @@ More: [Features](#features), [Cheats](#cheats) and [the games](#the-games).
 | **Emerald** (GBA) | English | |
 | **Ruby / Sapphire** (GBA) | English (1.0, 1.1, 1.2), German, French, Spanish, Italian, Japanese | |
 | **FireRed / LeafGreen** (GBA) | English (1.0, 1.1) | |
+| **Boundless Black 2** (a Black 2 hack) | 1.0 | as its `.nds`, with a save of its own ([details](#pokémon-black-2-and-white-2)) |
 | **Ultra Violet** (GBA, a FireRed hack) | 1.22 | as its `.gba`, or its `.ips` patch beside a FireRed 1.0 ROM |
 | **Generation 3 Evolved** (GBA, a FireRed hack) | 1.0.22 | as its `.gba`, or its `.bps` patch beside a FireRed 1.0 ROM ([details](docs/GEN3-EVOLVED-WIDESCREEN.md)) |
 | **Omega Ruby / Alpha Sapphire** (3DS) | Every language on the cartridge | Beta: Windows, Linux, Android and Switch ([how](#the-3ds-games-beta)); Mac being tested; iPhone and iPad later |
@@ -262,11 +263,13 @@ Tell us how yours runs, with its `game.log`.
 
 ![The Switch game list: the DS games, the GBA games and Omega Ruby (COMING SOON) under their headings, with tabs for each console](docs/screenshots/game-list.gif)
 
-**All seven games in one program** (`pokemon-ds-wide-all-switch.zip`):
+**Every game in one program** (`pokemon-ds-wide-all-switch.zip`): the DS and GBA games, and the 3DS games
+(beta: built once on a PC, [how](#the-3ds-games-beta)).
 
 1. Unzip it to the root of the SD card. It makes `/switch/pokemon-ds-wide/`
    with an empty `roms` folder inside.
-2. Copy your ROMs into `/switch/pokemon-ds-wide/roms/` (any names).
+2. Copy your ROMs into `/switch/pokemon-ds-wide/roms/` (any names; folders inside it, such as
+   `roms/NDS`, `roms/GBA` and `roms/3DS`, are looked in too).
 3. Hold R while starting any game, pick **Pokémon Fulldex**, then the
    game (started from the album there is not enough memory).
 
@@ -453,6 +456,9 @@ The game's code is built once from your dump for the best speed; until then it c
   into FullDex once (about 2 GB) and starts. In the game's menu, **Build For Best Speed** builds it
   on the phone (about 25 minutes, keep it plugged in), or **Use Game Code From PC** takes the file
   **Put On My Phone** makes in FullDex on a Windows PC (the game's **Game Options**).
+- **Compressed dumps (`.zcci`, made by Azahar's Tools menu):** on Windows, Linux and Android a `.zcci` in your ROMs
+  folder is unpacked once to a `.3ds` beside it, which is played from then on; you can delete the `.zcci` after
+  that to get the space back. A `.zcia` is not played, as a `.cia` is not.
 - **Switch:** use FullDex 1.7 or newer on a Windows PC. Put your own `.3ds` dump in its
   ROMs folder, open the game's **Game Options**, and choose **Put On My Switch**.
   Insert the Switch's SD card and select it, or choose **Save To A Folder Instead**.
@@ -464,6 +470,13 @@ The game's code is built once from your dump for the best speed; until then it c
   failing step and its log when [reporting it](#reporting-a-bug).
 
 - **Mac:** being tested now. **iPhone and iPad:** later.
+
+**3DS ROM hacks with a title ID of their own** (Pokémon X Legacy and Y Legacy; Windows and Linux):
+put the decrypted `.3ds` in your ROMs folder. It is listed in the **3DS Beta** and **Romhacks** tabs
+beside its game, with a save of its own. The first launch copies it once into its own folder with its
+game's title ID (about 1.7 GB; your file is not changed), because the 3DS program plays only the
+games' own title IDs, and then builds it as above. For now the 3DS program's Companion shows the
+wrong Party, Bag and Pokédex for them; Location and the Mini Map are right.
 
 It is a beta: back up your saves, and please [report](#reporting-a-bug) anything that goes wrong.
 
@@ -530,14 +543,13 @@ The pause menu also has RESUME, SAVE STATE, LOAD STATE, FAST FORWARD, CHEATS
 in-game save as it is; saving in the game afterwards writes over it as usual. Not every platform has
 every setting: a phone and the Switch are always full screen, for one.
 
-When **FAST FORWARD BUTTON** is set to **HOLD**, a new direction in a DS menu or
-battle briefly runs at normal speed (up to a quarter second). This lets a quick
-tap move the cursor once instead of skipping several choices. Holding the direction
-longer resumes fast forward; ordinary walking is exempt when the field is detected.
-For continuous fast forward while choosing battle commands, turn **FAST FORWARD**
-on in the pause menu, or set **FAST FORWARD BUTTON** to **TOGGLE** and press the
-button once. Press it again, or turn the menu switch off, to stop. This uses the
-existing continuous mode and keeps the cursor assistance available in Hold mode.
+Holding the fast forward button keeps the game fast whatever you press. With **SMART FAST**
+on (Settings > Playback), a new direction in a DS menu or battle also runs at normal speed for
+its first quarter second, so a quick tap moves the cursor once instead of skipping several
+choices; holding the direction longer goes on at full speed, and walking is never slowed.
+For continuous fast forward without holding a button, turn **FAST FORWARD** on in the pause
+menu, or set **FAST FORWARD BUTTON** to **TOGGLE** and press the button once. Press it again,
+or turn the menu switch off, to stop.
 
 GBA state slots are replaced only after the new state has been written and closed
 successfully. The previous successful state stays beside the slot as `.ss.previous`;
@@ -627,6 +639,9 @@ where you already keep your games, including a library shared with another emula
 Fulldex scans its subfolders too. The games stay where they are, and changing the ROM folder
 does not move your saves. On Android, allow file access when the system asks.
 
+On Windows and Linux, **Settings > MORE ROM FOLDERS** adds more folders to look in, such as a
+second drive (choose one already added to take it out again). The ROMs stay where they are.
+
 ## Cheats
 
 Action Replay codes, turned on and off as you play: **CHEATS** in the pause menu. They go
@@ -654,6 +669,12 @@ in a `cheats` folder (make it if it isn't there):
   double EXP, no wild encounters, fast egg hatch, all badges, all TMs and HMs, a complete
   Pokédex and fly anywhere. Every one is off until you turn it on. They work on the game's
   own memory (by pret's decompilations), not as codes, so nothing needs downloading.
+  **Codes of your own** work in the GBA games too (Action Replay, GameShark or CodeBreaker, as
+  sites list them): a text file named after the game's code (`BPEE.txt` for Emerald, `BPRE.txt`
+  FireRed, `BPGE.txt` LeafGreen) or after the ROM (`My Hack.txt` for `My Hack.gba`), in the same
+  layout as the DS games' below. Put it in the `cheats` folder beside the GBA saves (`roms/GBA/cheats`
+  when the saves are in `roms/GBA/saves`), or in the cheats folder chosen in FOLDERS, with the DS
+  games' codes. They are listed after the built-in ones.
 - **A cheat database:** `usrcheat.dat` holds codes for every game. CHEATS opens this
   game's folders (a folder with any on shows how many, or the one that is on). Open a
   folder for its codes. The database's note on the chosen code shows under the menu.
@@ -749,6 +770,12 @@ players use separate cheat systems.
   at the edges of the wide view and the battle buttons beside them; menus, the
   bag and the save screen laid out for one screen; and more of the map loaded
   around you, so the wide view never runs out of land.
+- **Boundless Black 2** (a hack of Black 2 with 1,025 Pokémon, its own game code):
+  plays as a hack of Black 2 with a save of its own. Its Mega Evolution button
+  stands at the right end of the moves, its TERRAIN and WEATHER boxes in the top
+  left corner of the battle, and its DexNav's search in a panel in the top right
+  corner of the overworld; the Companion's Location page (DexNav) and Pokédex know
+  its Pokémon.
 
 ### Pokémon SoulSilver and HeartGold
 
@@ -898,6 +925,65 @@ OLED in handheld mode; a PC has room to spare, and draws the same picture up to
 - **The 3DS games out of beta**, and on the Mac, iPhone and iPad.
 - **Native ports**: the dream, hopefully for all of them. Optimistic, but we're
   aiming for it.
+
+## Questions
+
+**Will an update lose my saves?** No: the update keeps your ROMs, saves and settings where they
+are, and a `backups` folder beside your saves keeps the last 8 versions of each
+([Use your own save](#use-your-own-save)). Still, copy your `saves` folder somewhere safe before
+any update. Updating by hand:
+- **PC:** unpack the new download over the old folder (or into a new one, then copy your `saves`,
+  `states`, `cheats` and `settings` folders across).
+- **Switch:** unzip the new all-in-one to the root of the SD card, over the old one. Saves stay in
+  `/switch/pokemon-ds-wide/saves/`. Keep any older one-game folders (`/switch/pokemon-black2-wide/`
+  and so on) until the game list shows SAVE FOUND for those games: their saves are in them.
+- **Android:** install the new APK over the one you have. Don't uninstall first: Android then
+  deletes the app's own folder (`Android/data/io.github.mamesj.pokemonds`), which can hold your
+  saves. A **Saves Folder** of your own (Settings > Game List) keeps them out of it.
+- **iPhone and iPad:** sideload the new IPA over the old app; your saves stay.
+
+**I pressed SAVE STATE when I meant LOAD STATE.** The state that was in that slot is kept
+beside it, and the slot's **LOAD PREVIOUS** brings it back. A state never touches your in-game save.
+
+**My 3DS game won't copy to the SD card** (Ultra Sun and Ultra Moon dumps are over 4 GB). A
+card formatted FAT32 can't hold a file over 4 GB. Use a card formatted exFAT (formatting erases
+the card: copy everything off it first), or keep the game on the phone's internal storage on Android.
+
+**Android won't install the APK** (Play Protect). It warns about apps from outside the Play
+Store: choose **More details > Install anyway** (the words vary a little between phones).
+
+**Does it do hardcore RetroAchievements?** No, casual only: save states, fast forward and
+cheats stay available ([RetroAchievements](#retroachievements)).
+
+**A 4:3 handheld (Retroid Pocket Nova, RG35XX style)?** Leave **ASPECT RATIO** on **AUTO** (or set
+**4:3**) and use **SCREEN LAYOUT: WIDESCREEN**: the game then fills the whole screen. SIDE BY SIDE and
+STACKED show both DS screens, smaller; BIG + SMALL puts the touch screen in a corner over the game.
+Nothing is cut off in any of them (checked at 1024x768).
+
+**Which games?** The ones in [Supported games](#supported-games) and the ROM hacks built on
+them. Not Game Boy or Game Boy Color games, and not Sun and Moon (Ultra Sun and Ultra Moon are in). Which hack versions have been checked: [ROM hacks: what works](docs/ROM-HACKS.md).
+
+**Trade evolutions?** Trade through **the Hub**: a Pokémon moved or swapped with it arrives as a
+trade would, evolving on the way. Online trades and battles through the games' own menus need
+**NINTENDO WFC** ([Use your own save](#use-your-own-save)).
+
+**My save is from RetroArch** (or another emulator). A `.srm` from RetroArch's mGBA or melonDS
+core is a plain save: rename it to the game's save name (`emerald.sav`, `heartgold.sav` ...).
+A `.dsv` goes through the converter first ([Use your own save](#use-your-own-save)).
+
+**Cheats for Platinum or a ROM hack?** Every DS game has 15 built in, and a ROM hack can have its
+own: a text file named after the ROM ([Cheats](#cheats)).
+
+**Where are the Bag and the touch screen?** In the one widescreen picture, the touch screen's
+buttons are beside the action when the game needs them. The swap-screens button (on the Switch, a press
+of the right stick; set yours in **CONTROLS > KEYS AND BUTTONS**) shows the other screen at any time, and **SCREEN LAYOUT** in the settings has both DS screens side by side or stacked.
+
+**Ultra Sun or Ultra Moon on the Switch: the copy fails or the game won't start.** Their dumps
+are exactly 4 GB, one byte more than a FAT32 SD card can hold in a file. Use a trimmed dump (the
+empty padding at the end removed: the game is the same, about 3.7 GB), or format the card as exFAT.
+
+**Copying a big file to the Switch without taking the SD card out:** DBI's **Run MTP responder**
+shows the card on a computer over USB, as a drive you can copy to.
 
 ## Reporting a bug
 

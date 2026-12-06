@@ -35,6 +35,7 @@ struct Info
     int artW = 0, artH = 0;
     unsigned artVersion = 0;
     bool needAccess = false; // Android: no notification access yet, so no song (the buttons still work)
+    bool soundOn = false;    // (and then: some app's sound is playing, so YOUR MUSIC is worth showing)
 };
 
 #ifdef _WIN32
@@ -443,7 +444,7 @@ struct Watcher
                 if (utf) { text = utf; env->ReleaseStringUTFChars(js, utf); }
                 env->DeleteLocalRef(js);
             }
-            if (text == "!") now.needAccess = true;
+            if (!text.empty() && text[0] == '!') { now.needAccess = true; now.soundOn = text == "!1"; }
             else if (!text.empty())
             {
                 std::vector<std::string> f;

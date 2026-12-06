@@ -235,6 +235,48 @@ inline bool PatchFits(const std::vector<uint8_t>& rom, const WidePatch& patch, s
     return true;
 }
 
+// How nearly a patch fits a ROM it doesn't fit exactly: the number of its "same" lines (the code it
+// hooks, written over) that match, or -1 when something it can't do without is in the way (its
+// free space used, a function it calls changed, the ROM too small). A hack made from another
+// copy of its game (Monomyth put on an Emerald other than the clean US one: its patch copies much
+// of that Emerald) differs in a few of those places only, and plays as the build the patch is for;
+// another version of the hack (its code moved) matches none of them.
+inline int PatchNearFit(const std::vector<uint8_t>& rom, const WidePatch& patch, int& total)
+{
+    int same = 0;
+    total = 0;
+    const char* s = patch.safety;
+    while (*s)
+    {
+        const char* end = strchr(s, '\n');
+        const std::string line(s, end ? end - s : strlen(s));
+        s = end ? end + 1 : s + line.size();
+        char kind[8] = {}, name[96] = {};
+        unsigned off = 0, size = 0, crc = 0;
+        const int got = sscanf(line.c_str(), "%7s %x %x %x %95s", kind, &off, &size, &crc, name);
+        if (got < 3) continue;
+        if (!strcmp(kind, "free"))
+        {
+            for (unsigned i = 0; i < size && off + i < rom.size(); i++)
+                if (rom[off + i] != 0xFF) return -1;
+        }
+        else if ((size_t)off + size > rom.size())
+            return -1;
+        else if (got >= 4)
+        {
+            const bool ok = doCrc32(rom.data() + off, size) == crc;
+            if (!strcmp(kind, "same"))
+            {
+                total++;
+                same += ok;
+            }
+            else if (!ok)
+                return -1;
+        }
+    }
+    return same;
+}
+
 // Why a hack can't take its game's widescreen patch even when tried anyway, or "" if it can be
 // tried: the patch's code calls the game's own functions where they are in the original (its
 // .safety list's call lines), and is written into space left free (its free lines). A hack
@@ -458,6 +500,25 @@ inline void Identify(Game& g, const std::vector<uint8_t>& rom)
                      : !strncmp(p.name, "sapphire", 8) ? 0xFF2A4A8A : 0xFF8A3A30;
             return;
         }
+    // Nearly: three in four of the code it hooks as the patch expects, the rest only where the hack
+    // was put on another copy of its game (above). Taken as that build, "tried anyway".
+    {
+        const WidePatch* best = nullptr;
+        int bestSame = 0;
+        for (const WidePatch& p : kWidePatches)
+        {
+            int total = 0;
+            const int same = PatchNearFit(rom, p, total);
+            if (total >= 4 && same * 4 >= total * 3 && same > bestSame) best = &p, bestSame = same;
+        }
+        if (best)
+        {
+            g.patch = best->name;
+            g.forced = true;
+            g.colour = !strncmp(best->name, "monomyth", 8) ? 0xFF2A6E50 : 0xFF8A3A30;
+            return;
+        }
+    }
     const std::string code = Header(rom, 0xAC, 4);
     const WidePatch* p = PatchForVersion(code, rom.size() > 0xBC ? rom[0xBC] : 0);
     if (!p)
@@ -477,12 +538,36 @@ inline void Identify(Game& g, const std::vector<uint8_t>& rom)
             g.forced = true;
         }
     }
+    // Monomyth (its name in the header) that none of its patches fit: its patch copies much of
+    // the Emerald it is put on, so one made from another Emerald (or a pre-patched download) is
+    // a build of its own. Said plainly, with the two ways to the build FullDex knows.
+    if (g.patch.empty() && Header(rom, 0xA0, 12) == "POKEMON MONO")
+        g.why = "THIS MONOMYTH WAS MADE FROM ANOTHER EMERALD. PATCH A CLEAN EMERALD (USA), OR PUT THE .BPS IN THE ROMS FOLDER";
 }
 
 // What the ROMs in the folder were found to be, kept in a file (saves/rom-list.txt): telling a
 // game needs the whole ROM read, which takes seconds from an SD card. A line per ROM (or .ips
 // with its base): what it was keyed on (path, size and time of the files), then the Game's
 // fields, separated by tabs. Only the lines used in the last look are kept.
+// What the cache lines were made with: their format and the widescreen patches this build has. A
+// newer FullDex with a patch for a game it had none for (Monomyth 1.0) then looks at that ROM
+// again instead of keeping the old answer, "no widescreen patch".
+inline const std::string& ScanCacheVersion()
+{
+    static const std::string v = [] {
+        unsigned long h = 2166136261u;
+        for (const WidePatch& p : kWidePatches)
+        {
+            for (const char* c = p.name; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+            for (const char* c = p.safety; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
+        }
+        char b[24];
+        snprintf(b, sizeof b, "5-%08lx", h & 0xFFFFFFFFul);
+        return std::string(b);
+    }();
+    return v;
+}
+
 struct ScanCache
 {
     std::string path;
@@ -520,7 +605,7 @@ struct ScanCache
             }
             // (An older list's lines: looked at again. 13 fields since #163: a hack using the
             // widescreen patch's space is no longer listed as one to try widescreen on.)
-            if (f.size() != 13 || f[12] != "3") continue;
+            if (f.size() != 13 || f[12] != ScanCacheVersion()) continue;
             Game g;
             g.rom = f[1];
             g.ips = f[2];
@@ -574,7 +659,7 @@ struct ScanCache
             snprintf(colour, sizeof colour, "%08X", (unsigned)g.colour);
             out += clean(e.first) + "\t" + clean(g.rom) + "\t" + clean(g.ips) + "\t" + clean(g.fileName) + "\t" + clean(g.key) +
                    "\t" + clean(g.name) + "\t" + g.sha1 + "\t" + g.patch + "\t" + clean(g.why) + "\t" + colour + "\t" +
-                   (g.known ? "1" : "0") + "\t" + (g.forced ? "1" : "0") + "\t3\n";
+                   (g.known ? "1" : "0") + "\t" + (g.forced ? "1" : "0") + "\t" + ScanCacheVersion() + "\n";
         }
         WriteFile(path, std::vector<uint8_t>(out.begin(), out.end()));
         changed = false;

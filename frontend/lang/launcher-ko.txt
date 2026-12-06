@@ -6,6 +6,7 @@ Delete	삭제
 Close	닫기
 Show In Folder	폴더에서 보기
 Favourites First	즐겨찾기 먼저
+A To Z	이름순(A~Z)
 Recently Played	최근 플레이
 Original	원본
 Your Theme's Name	테마 이름
@@ -653,6 +654,20 @@ Use This Folder	이 폴더 사용
 # 3DS: Put On My Switch, Put On My Phone
 Put On My Switch	내 Switch에 넣기
 Put On My Phone	내 휴대폰에 넣기
+# 3DS: Put On My iPhone
+Put On My iPhone	내 iPhone에 넣기
+Copy To Your iPhone	iPhone에 복사
+Building {} For Your iPhone	iPhone용 {} 만드는 중
+Adding it to FullDex for iPhone	iPhone용 FullDex에 넣는 중
+{} For Your iPhone Is Ready	iPhone용 {} 준비 완료
+It is in the folder that opens: {}, FullDex for iPhone and iPad with the game built in.	열리는 폴더에 있습니다: {}, 게임이 들어간 iPhone·iPad용 FullDex입니다.
+Install it on your iPhone or iPad the way you installed FullDex, over the one you have: your games and saves stay.	FullDex를 설치했던 방법 그대로 지금 있는 FullDex 위에 iPhone이나 iPad에 설치하세요. 게임과 세이브는 그대로 남습니다.
+Then {} runs at full speed.	그러면 {}이(가) 최고 속도로 실행됩니다.
+Couldn't find FullDex for iPhone. Download the iPhone version of FullDex (the .ipa file) to this PC's Downloads folder and try again.	iPhone용 FullDex를 찾지 못했습니다. iPhone용 FullDex(.ipa 파일)를 이 PC의 다운로드 폴더에 받은 뒤 다시 시도하세요.
+This FullDex for iPhone has no 3DS games yet. Download the newer one to this PC's Downloads folder and try again.	이 iPhone용 FullDex에는 아직 3DS 게임이 없습니다. 최신 버전을 이 PC의 다운로드 폴더에 받은 뒤 다시 시도하세요.
+Couldn't add it to FullDex for iPhone. Try again; if it fails again, please report it with this PC's log.	iPhone용 FullDex에 넣지 못했습니다. 다시 시도하고, 또 실패하면 이 PC의 로그와 함께 알려 주세요.
+{} IS READY FOR YOUR IPHONE	iPhone용 {} 준비 완료
+MAKING {} FOR YOUR IPHONE: THE GAME'S OPTIONS SHOW HOW IT IS GOING	iPhone용 {} 만드는 중: 게임 옵션에서 진행 상황을 볼 수 있습니다
 Pick Where It Goes	넣을 곳 고르기
 Build	만들기
 Copy To Your Phone	휴대폰에 복사
@@ -793,3 +808,14 @@ Put your ROMs in the roms folder beside FullDex on your SD card. They show up he
 Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	ROM(.nds, .gba, .3ds 파일)을 ROM 폴더에 넣거나 다른 폴더를 선택하세요. 여기에 저절로 나타나요.
 SET UP AGAIN	다시 설정
 THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	처음 시작할 때의 질문 다시: 화면, 화면 모양, 플레이 방법, ROM 위치.
+Game Info	게임 정보
+File, size, CRC32 and SHA-1, for a question or a bug report	파일, 크기, CRC32, SHA-1. 질문이나 버그 보고용
+Save As A Text File	텍스트 파일로 저장
+Saved as {}, in the exports folder beside your saves.	{}(으)로 세이브 옆 exports 폴더에 저장했습니다.
+Could not save it in the exports folder.	exports 폴더에 저장하지 못했습니다.
+Not found	찾을 수 없음
+Backups	백업
+Quick Save	빠른 저장
+Saves Location	세이브 위치
+A Word: Turbo, Rebind, Language...	한 단어: 터보, 키 재설정, 언어...
+Search Settings	설정 검색

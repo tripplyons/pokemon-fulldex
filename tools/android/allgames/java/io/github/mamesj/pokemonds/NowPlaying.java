@@ -82,7 +82,12 @@ public final class NowPlaying {
     // "!" without notification access; "" with nothing playing or paused; otherwise the lines
     // playing (1 / 0), can go back (1 / 0), can skip (1 / 0), title, artist, app.
     public static String info() {
-        if (!allowed()) return "!";
+        if (!allowed()) {
+            // (No song names allowed: "!1" while some app's sound is playing, so the card shows only then.)
+            Context c = context();
+            AudioManager am = c == null ? null : (AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+            return am != null && am.isMusicActive() ? "!1" : "!";
+        }
         MediaController mc = current();
         if (mc == null) return "";
         PlaybackState st = mc.getPlaybackState();

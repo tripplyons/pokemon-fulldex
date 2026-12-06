@@ -26,6 +26,7 @@
 #include <vector>
 #include "NDS.h"
 #include "Savestate.h"
+#include "game_music.h"
 
 extern bool rc_frame_hidden, rc_wide_render_skip; // melonDS/src/GPU.cpp
 
@@ -43,12 +44,12 @@ struct FfMusic
     // main memory, copied straight across: Savestate::MainRAMApart.)
     std::vector<uint8_t> state;
 
-    // Windows, Linux and Android, where it has been run. A second console is memory the Switch is
-    // short of, and on Apple's processors making one changes the thread's JIT write mode: those
+    // Windows, Linux, Android and the Switch (FullDex runs there with the whole of its memory, about 3.1 GB, from
+    // sphaira or a forwarder; the copy is some tens of MB). On Apple's processors making one changes the thread's JIT write mode: those
     // keep FastForwardAudio's stretches until it has been tried there.
     static bool Supported()
     {
-#if defined(__SWITCH__) || defined(__APPLE__)
+#if defined(__APPLE__)
         return false;
 #else
         static const bool off = getenv("FULLDEX_FFMUSIC") && atoi(getenv("FULLDEX_FFMUSIC")) == 0;
@@ -208,6 +209,9 @@ struct FfMusic
     // The game's volume for each song's player (SNDPlayer.extFader, 2 bytes at +6 of the sound
     // processor's player, game_music.h) given to the copy's: the game fades a song in and out
     // from its main processor, which the copy has not got. livePlayers: the game's 16 players.
+    // The copy's players of sound effects (fewer than 4 tracks) are kept silent: it took any that
+    // were sounding as it started, and the commands that stop them never reach it. (A move's sound
+    // that loops went on long after the battle had stopped it.)
     void MirrorVolumes(melonDS::NDS& live, const uint8_t* livePlayers, uint32_t musicPlayers)
     {
         using namespace melonDS;
@@ -220,10 +224,26 @@ struct FfMusic
         {
             if (!w.from || !w.to || livePlayers < w.from || livePlayers + 16 * 0x24 > w.from + w.size) continue;
             u8* mine = w.to + (livePlayers - w.from);
+            const int16_t silent = -32768;
             for (int p = 0; p < 16; p++)
                 if (musicPlayers >> p & 1) memcpy(mine + p * 0x24 + 6, livePlayers + p * 0x24 + 6, 2);
+                else if (GameMusic::PlayerTracks(mine, p) < 4) memcpy(mine + p * 0x24 + 6, &silent, 2);
             return;
         }
+    }
+
+    // The hardware channels the game's main processor has locked for sounds it plays itself (a cry:
+    // GameMusic's sampleChannels) stopped in the copy as it starts, for the same reason: the game
+    // stops them itself, and the copy would play on what they hold.
+    void QuietChannels(uint32_t channels)
+    {
+        if (!playing || !copy) return;
+        for (int ch = 0; ch < 16; ch++)
+            if (channels >> ch & 1)
+            {
+                const melonDS::u32 at = 0x04000400 + ch * 16;
+                copy->ARM7Write32(at, copy->ARM7Read32(at) & ~(1u << 31));
+            }
     }
 
     void End()

@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
 
     const std::string root = argv[1], cfg = root + "/settings.cfg", quick = root + "/manual.state";
     DsConfig::Settings settings;
-    assert(!settings.autoState && !settings.autoResume);
+    assert(settings.autoState && settings.autoResume); // (on for a new player since 1.9)
     { std::ofstream out(cfg); out << "auto_state=1\nauto_resume=1\n"; }
     settings.Load(cfg);
     assert(settings.autoState && settings.autoResume);
@@ -67,7 +67,7 @@ int main(int argc, char** argv) {
     assert(reload.autoState && reload.autoResume);
     Launcher::SyncGbaSettings(cfg, root);
     GbaConfig::Settings gbaDefaults;
-    assert(gbaDefaults.Get("auto_state") == "0" && gbaDefaults.Get("auto_resume") == "0");
+    assert(gbaDefaults.Get("auto_state") == "1" && gbaDefaults.Get("auto_resume") == "1");
     const auto controlRows = PageKeys(P_CONTROLS);
     assert(controlRows.size() == 7);
     assert(std::find(controlRows.begin(), controlRows.end(), "auto_state") != controlRows.end());

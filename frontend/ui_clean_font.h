@@ -13,12 +13,7 @@
 #include "stb_truetype.h"
 #include "ui_clean_font_data.h"
 #include "launcher_cjk.h"
-#ifndef UI_TITLE_LANG_DEFINED
-#define UI_TITLE_LANG_DEFINED
-// (The menu language for title case: 0 is English. Outside English a lone Y, E, O or U between
-// words is "and"/"or", so it is written small, not kept as the Y button.)
-inline int& UiTitleLang() { static int l = 0; return l; }
-#endif
+#include "ui_title_lang.h"
 
 namespace CleanFont
 {
@@ -133,7 +128,15 @@ inline bool Has(bool bold, uint32_t cp) { Face& f = Get(bold); return f.ok && st
 inline float Kern(bool bold, int px, uint32_t a, uint32_t b)
 {
     Face& f = Get(bold);
-    return f.ok ? stbtt_GetCodepointKernAdvance(&f.info, (int)a, (int)b) * stbtt_ScaleForPixelHeight(&f.info, px * f.scale * SizeScale()) : 0;
+    if (!f.ok) return 0;
+    // (Each pair's kerning in the font's units, looked up once: stbtt reads the font's tables for it
+    // each time, and the menus measure every label at several sizes on each draw, a phone's pause
+    // menu taking about 25 ms.)
+    static std::map<uint64_t, int> kerns;
+    const uint64_t key = (uint64_t)FontId() << 50 ^ (uint64_t)bold << 49 ^ (uint64_t)(a & 0xFFFFFF) << 24 ^ (b & 0xFFFFFF);
+    auto it = kerns.find(key);
+    if (it == kerns.end()) it = kerns.emplace(key, stbtt_GetCodepointKernAdvance(&f.info, (int)a, (int)b)).first;
+    return it->second * stbtt_ScaleForPixelHeight(&f.info, px * f.scale * SizeScale());
 }
 
 // The PlayStation button marks the hints use (\x01 cross, \x02 circle, \x03 square, \x04 triangle):
@@ -228,7 +231,7 @@ inline std::string Title(const std::string& s)
 {
     static const char* const keep[] = { "FPS", "HD", "HUD", "GBA", "DS", "3DS", "PC", "RA", "3D", "2D", "USB", "ID", "OK", "A", "B", "X", "Y", "L", "R",
                                         "ZL", "ZR", "PP", "HP", "IV", "IVS", "EV", "EVS", "TM", "HM", "HMS", "TMS", "NDS", "SD", "UI", "LCD", "CRT",
-                                        "MB", "GB", "KB", "AI", "TV", "CPU", "GPU", "SFX", "BGM", "XP", "EXP", "PS", "XBOX", "HGSS", "BW", "B2W2", "UV", "IPS", "BPS",
+                                        "MB", "GB", "KB", "AI", "TV", "CPU", "GPU", "SFX", "BGM", "XP", "EXP", "PS", "XBOX", "HGSS", "BW", "B2W2", "UV", "IPS", "BPS", "WFC", "GTS", "ROM", "USA", "IR",
                                         "LB", "RB", "LT", "RT", "L1", "R1", "L2", "R2", "L3", "R3", "ZL", "ZR", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12" };
     static const char* const small[] = { "OF", "AND", "THE", "TO", "IN", "FOR", "OR", "AT", "BY", "WITH", "DE", "DI", "DEL", "LA", "LE", "EL", "Y",
                                          "EN", "CON", "DU", "DES", "AUX", "SUR", "UND", "IM", "VOM", "ZUM", "NEL", "NELLA", "SUL", "PER", "DELLA", "E", "O", "U" };
@@ -249,19 +252,22 @@ inline std::string Title(const std::string& s)
             while (core > 0 && (word[core - 1] == '?' || word[core - 1] == '!' || word[core - 1] == '.' || word[core - 1] == ',' || word[core - 1] == ';')) core--;
             bool kept = false;
             for (const char* k : keep) if (word.compare(0, core, k) == 0 && std::char_traits<char>::length(k) == core) kept = true;
-            if (UiTitleLang() != 0 && !firstWord && (word == "Y" || word == "E" || word == "O" || word == "U") && j < s.size() && s[j] == ' ') kept = false;
+            if (UiTitleLang() != UiLang::En && !firstWord && (word == "Y" || word == "E" || word == "O" || word == "U") && j < s.size() && s[j] == ' ') kept = false;
             bool digits = false;
             for (char ch : word) if (ch >= '0' && ch <= '9') digits = true;
             if (word == "POKEMON") word = "Pokémon";
             else if (word == "POKEDEX") word = "Pokédex";
             else if (word == "POKEDAISY") word = "PokéDaisy";
+            else if (word == "FULLDEX") word = "FullDex";
+            else if (word == "ROMS") word = "ROMs";
             else if (word == "TMS" || word == "HMS" || word == "IVS" || word == "EVS") word = word.substr(0, 2) + "s";
             else if (word == "RETROACHIEVEMENTS") word = "RetroAchievements";
+            else if (word == "STEAMGRIDDB") word = "SteamGridDB";
             else if (!kept && !digits)
             {
                 bool isSmall = false;
                 for (const char* k : small) if (word == k) isSmall = true;
-                if (UiTitleLang() == 0 && (word == "E" || word == "O" || word == "U")) isSmall = false;
+                if (UiTitleLang() == UiLang::En && (word == "E" || word == "O" || word == "U")) isSmall = false;
                 std::string w;
                 bool first = true;
                 for (size_t k = 0; k < word.size();)

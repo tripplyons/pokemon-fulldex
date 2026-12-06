@@ -16,15 +16,17 @@
 // The platform does what only it can (Saves().request): open a folder, choose a file (Windows),
 // start the game from a state (PlayState). Included by launcher.h, inside namespace Launcher.
 
-enum { SV_SAVE, SV_RESTORE, SV_EXPORT, SV_IMPORT, SV_QUICK, SV_UNDO, SV_FOLDER, SV_DELETE, SV_LINK };
+enum { SV_SAVE, SV_RESTORE, SV_EXPORT, SV_IMPORT, SV_QUICK, SV_UNDO, SV_FOLDER, SV_DELETE, SV_LINK, SV_INFO };
 struct SaveHealth { int state = 0; std::string label, why; }; // 0 no save yet, 1 looks right, 2 a problem
 struct SavesState
 {
     std::string rom, name, save, cloudKey; // the game's ROM and name, its save, that save as cloud saves name it
     bool ds = true;
     bool link = false;      // Black 2 or White 2: the Memory Link row
+    size_t dsBytes = 524288; // Named DS hacks may expand their cartridge flash.
     size_t want = 0;        // the save's size when not a DS or GBA game's (a 3DS game's: X and Y 405 KB, Omega Ruby and Alpha Sapphire 472 KB, Ultra Sun and Ultra Moon 435 KB)
     std::string deleted;    // the slot deleted last (kept as <slot>.deleted until Undo Delete)
+    std::string gameSave;   // a 3DS game's own save (its folder's data/user/savedata/<title id>/main), "" for the others
     std::string request;    // for the platform: "#folder:<dir>", "#play:<state>", "#replay" ("" nothing)
     std::string msg;        // what the last thing done here came to
     std::string playAnyway; // a ROM played once more without the save check (Play Anyway)
@@ -36,7 +38,27 @@ struct SavesState
     long long healthAt = -2; SaveHealth health; // (worked out again when the save changes)
     long long linkAt = -2; std::string linkSub;  // (the Memory Link row's line, the same way)
 };
+// Keep vanilla health checks unchanged; only the verified named hack's profile
+// uses the expanded flash. A DS save size is separate from `want`, which also
+// marks 3DS saves as having no emulator save-state slots in this UI.
+inline size_t DsSaveBytes(const Game& g)
+{
+    const auto* profile = g.platform == DS && g.known ? DsHackProfiles::Find(g.code) : nullptr;
+    return profile && profile->saveMemType == 7 ? 1048576 : 524288;
+}
+inline size_t SavesWant(const SavesState& s) { return s.ds ? s.dsBytes : s.want; }
 inline SavesState& Saves() { static SavesState s; return s; }
+// A 3DS game's save size (X and Y, Omega Ruby and Alpha Sapphire, Sun and Moon, Ultra Sun and Moon); 0 for any other
+// game. (Play's check used to take every game that is not a DS one for a GBA one: Ultra Moon's 435 KB save said
+// "this game's saves are 128 KB".)
+inline size_t SavesWant3ds(const Game& g)
+{
+    if (g.platform != N3DS) return 0;
+    return (g.code == "EKJA" || g.code == "EK2A" ? 0x65600 : g.code == "A2AA" || g.code == "A2BA" ? 0x6CC00 : 0x76000);
+}
+// A game's save size for the save checks: a DS game's (DsSaveBytes: 512 KB, Boundless Black 2's 1 MB), a 3DS
+// game's (SavesWant3ds), 0 a GBA game's (SaveHealthOfData's 128 KB). (PR #281)
+inline size_t SavesWantOf(const Game& g) { return g.platform == DS ? DsSaveBytes(g) : SavesWant3ds(g); }
 inline bool SavesDs() { return Saves().ds; }
 // The state Play From Slot starts a game from (taken by the platform's launch, then cleared).
 inline std::string& PlayState() { static std::string s; return s; }
@@ -104,14 +126,14 @@ inline const SaveHealth& SavesHealth()
 {
     SavesState& s = Saves();
     const long long at = SvTime(s.save) ^ SvSize(s.save);
-    if (at != s.healthAt) { s.healthAt = at; s.health = SaveHealthOf(s.save, s.ds, s.want); }
+    if (at != s.healthAt) { s.healthAt = at; s.health = SaveHealthOf(s.save, s.ds, SavesWant(s)); }
     return s.health;
 }
 // The newest backup that looks right ("" none), and when it was made.
 inline std::string SavesBestBackup(std::string& when)
 {
     for (const SaveBackups::Entry& e : SaveBackups::List(Saves().save))
-        if (SaveHealthOf(e.path, Saves().ds, Saves().want).state == 1) { when = SvBackupWhen(e.label); return e.path; }
+        if (SaveHealthOf(e.path, Saves().ds, SavesWant(Saves())).state == 1) { when = SvBackupWhen(e.label); return e.path; }
     return "";
 }
 // A copy of the save in the backups folder, named as the game names its own (so Restore A Backup
@@ -190,13 +212,22 @@ inline void SavesForgetJob(std::string path)
 }
 inline void SavesSay(const std::string& m) { Saves().msg = m; Hub().version++; }
 
+// The size a game's save should be (SavesState::want): a DS game's by its code, a 3DS game's; 0 a GBA game's.
 // Fills in the game the page is for (also for the check before Play, from the game list).
 inline void SavesFor(const Game& g, const std::string& save)
 {
     SavesState& s = Saves();
     if (s.rom != g.rom || s.save != save) { s.deleted.clear(); for (long long& t : s.thumbAt) t = -1; s.healthAt = -2; s.linkAt = -2; }
-    s.rom = g.rom; s.name = ShortName(g); s.save = save; s.cloudKey = HubSavePath(g); s.ds = g.platform == DS; s.want = g.platform == N3DS ? (g.code == "EKJA" || g.code == "EK2A" ? 0x65600 : g.code == "A2AA" || g.code == "A2BA" ? 0x6CC00 : 0x76000) : 0;
+    s.rom = g.rom; s.name = ShortName(g); s.save = save; s.cloudKey = HubSavePath(g); s.ds = g.platform == DS; s.dsBytes = DsSaveBytes(g); s.want = SavesWant3ds(g);
     s.link = g.platform == DS && (g.code.rfind("IRE", 0) == 0 || g.code.rfind("IRD", 0) == 0);
+    s.gameSave.clear();
+    if (g.platform == N3DS && !g.folder.empty())
+    {
+        static const char* const ids[][2] = { { "EKJA", "0004000000055D00" }, { "EK2A", "0004000000055E00" }, { "ECRA", "000400000011C400" },
+                                             { "ECLA", "000400000011C500" }, { "A2AA", "00040000001B5000" }, { "A2BA", "00040000001B5100" } };
+        for (const auto& id : ids)
+            if (g.code == id[0]) s.gameSave = g.folder + "/data/user/savedata/" + id[1] + "/main";
+    }
 }
 // Manage Saves chosen in a game's menu: its page.
 inline void OpenSaves(const Game& g, const std::string& save)
@@ -222,6 +253,7 @@ inline std::vector<int> SavesRowIds()
     if (s.link) r.push_back(SV_LINK);
     if (s.ds && StateSlots::Exists(SavesStatePath())) r.push_back(SV_QUICK);
     if (!s.deleted.empty() && SvExists(s.deleted + ".deleted")) r.push_back(SV_UNDO);
+    r.push_back(SV_INFO);
     r.push_back(SV_FOLDER);
     r.push_back(SV_DELETE);
     return r;
@@ -304,6 +336,64 @@ inline const std::string& SavesLinkSub()
 }
 
 // A on a row of the page.
+// GAME INFO: what support asks first, in one place: the ROM's file, size, CRC32 and SHA-1 (read
+// when asked: a DS ROM takes a moment), the save, its backups and save states, FullDex's version.
+// Save As A Text File writes it to the exports folder, to send with a question.
+inline std::string& SvInfoText() { static std::string t; return t; }
+inline std::string SavesInfo()
+{
+    const SavesState& s = Saves();
+    namespace fs = std::filesystem;
+    auto tr = [](const char* w) { return LauncherText::Tr(w); };
+    std::string out;
+    auto line = [&](const char* label, const std::string& v) { out += (out.empty() ? "" : "\n") + tr(label) + ": " + v; };
+    std::error_code ec;
+    const long long size = (long long)fs::file_size(fs::u8path(s.rom), ec);
+    line("ROM", SvFile(s.rom));
+    line("Folder", SvDir(s.rom));
+    if (ec) line("Size", tr("Not found"));
+    else
+    {
+        char mb[32];
+        snprintf(mb, sizeof mb, "%.1f MB (%lld bytes)", size / 1048576.0, size);
+        line("Size", mb);
+        uint32_t table[256];
+        for (uint32_t i = 0; i < 256; i++) { uint32_t c = i; for (int k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320u ^ (c >> 1) : c >> 1; table[i] = c; }
+        uint32_t crc = 0xFFFFFFFFu;
+        SHA1_CTX ctx;
+        SHA1Init(&ctx);
+        if (FILE* f = fopen(s.rom.c_str(), "rb"))
+        {
+            std::vector<unsigned char> buf(1 << 20);
+            size_t got;
+            while ((got = fread(buf.data(), 1, buf.size(), f)) > 0)
+            {
+                for (size_t i = 0; i < got; i++) crc = table[(crc ^ buf[i]) & 0xFF] ^ (crc >> 8);
+                SHA1Update(&ctx, buf.data(), (uint32_t)got);
+            }
+            fclose(f);
+            unsigned char d[20];
+            SHA1Final(d, &ctx);
+            char hex[41] = {};
+            for (int i = 0; i < 20; i++) snprintf(hex + 2 * i, 3, "%02x", d[i]);
+            char c8[16];
+            snprintf(c8, sizeof c8, "%08x", crc ^ 0xFFFFFFFFu);
+            line("CRC32", c8);
+            line("SHA-1", hex);
+        }
+    }
+    line("Save File", SvExists(s.save) ? SvFile(s.save) + ", " + SvKB(SvSize(s.save)) + ", " + StateSlots::Friendly(s.save) : tr("None yet"));
+    line("Saves Location", SvDir(s.save));
+    line("Backups", std::to_string(SaveBackups::List(s.save).size()));
+    if (s.ds)
+    {
+        int slots = 0;
+        for (int i = 0; i < 10; i++) slots += StateSlots::Exists(SavesSlot(i));
+        line("Save States", std::to_string(slots) + (StateSlots::Exists(SavesStatePath()) ? " + " + tr("Quick Save") : std::string()));
+    }
+    line("FullDex", FULLDEX_VERSION);
+    return out;
+}
 inline bool SavesEnter(int row)
 {
     SavesState& s = Saves();
@@ -341,7 +431,7 @@ inline bool SavesEnter(int row)
         std::vector<std::string> items, paths;
         for (size_t k = 0; k < list.size() && k < 6; k++)
         {
-            const SaveHealth bh = SaveHealthOf(list[k].path, s.ds, s.want);
+            const SaveHealth bh = SaveHealthOf(list[k].path, s.ds, SavesWant(s));
             items.push_back("Restore " + SvBackupWhen(list[k].label) + (bh.state == 2 ? "  (problem)" : ""));
             paths.push_back("#restore:" + list[k].path);
         }
@@ -404,6 +494,13 @@ inline bool SavesEnter(int row)
         s.deleted.clear();
     }
     else if (id == SV_FOLDER) s.request = "#folder:" + SvDir(s.save);
+    else if (id == SV_INFO)
+    {
+        SvInfoText() = SavesInfo();
+        std::string shown = SvInfoText();
+        for (size_t at; (at = shown.find('\n')) != std::string::npos;) shown.replace(at, 1, ".   ");
+        SavesDialog(17, LauncherText::Tr("Game Info") + ": " + s.name, shown, { "Save As A Text File", "Close" }, { "#info", "#close" }, 1);
+    }
     else if (id == SV_DELETE)
     {
         if (!has) { SavesSay("There is no save to delete."); return true; }
@@ -432,7 +529,7 @@ inline bool SavesPlayCheck(const Game& g, const std::string& save)
 {
     SavesState& s = Saves();
     if (s.playAnyway == g.rom) { s.playAnyway.clear(); return false; }
-    const SaveHealth h = SaveHealthOf(save, g.platform == DS);
+    const SaveHealth h = SaveHealthOf(save, g.platform == DS, g.platform == DS ? DsSaveBytes(g) : SavesWant3ds(g));
     if (h.state != 2) return false;
     SavesFor(g, save);
     std::string when;
@@ -456,6 +553,18 @@ inline void SavesPick(const std::string& pick)
     auto after = [&](const std::string& said) { close(); SavesSay(said); if (SavesCloudOn()) SavesSync(-1); };
     std::error_code ec;
     if (pick.empty() || pick == "#close") { close(); return; }
+    if (pick == "#info")
+    {
+        const std::string dir = SvDir(s.save) + "/exports";
+        fs::create_directories(fs::u8path(dir), ec);
+        const std::string out = dir + "/" + fs::u8path(s.save).stem().u8string() + " info.txt";
+        bool ok = false;
+        if (FILE* f = fopen(out.c_str(), "w")) { ok = fputs((SvInfoText() + "\n").c_str(), f) >= 0; ok = fclose(f) == 0 && ok; }
+        close();
+        if (ok) { SavesSay("Saved as " + SvFile(out) + ", in the exports folder beside your saves."); s.request = "#folder:" + dir; }
+        else SavesSay("Could not save it in the exports folder.");
+        return;
+    }
     if (pick == "#sync" || pick == "#keepthis" || pick == "#keepcloud")
     {
         close();
@@ -468,7 +577,7 @@ inline void SavesPick(const std::string& pick)
         const std::string b = pick.substr(9);
         std::string when;
         for (const SaveBackups::Entry& e : SaveBackups::List(s.save)) if (e.path == b) when = SvBackupWhen(e.label);
-        const SaveHealth bh = SaveHealthOf(b, s.ds, s.want);
+        const SaveHealth bh = SaveHealthOf(b, s.ds, SavesWant(s));
         SavesDialog(18, "Go Back To " + when + "?", (bh.state == 2 ? "This backup has a problem too: " + bh.why + " " : std::string()) +
                     "Your save as it is now is kept as a .before-restore copy" + (SavesCloudOn() ? ", and the restored one goes up to the cloud." : "."),
                     { "Restore Backup", "Cancel" }, { "#dorestore:" + b, "#close" }, 1);
@@ -492,9 +601,9 @@ inline void SavesPick(const std::string& pick)
     {
         const std::string f = pick.substr(8);
         std::vector<unsigned char> d = SaveBackups::Read(f);
-        const size_t want = s.ds ? 524288 : 131072;
+        const size_t want = s.ds ? s.dsBytes : 131072;
         if (s.ds && d.size() == want + 122) d.resize(want); // (DeSmuME's .dsv: the save, then its own footer)
-        const SaveHealth ih = SaveHealthOfData(d, s.ds, true, s.want);
+        const SaveHealth ih = SaveHealthOfData(d, s.ds, true, SavesWant(s));
         if (ih.state != 1) { close(); SavesSay("Not imported: " + SvFile(f) + ". " + (ih.why.empty() ? std::string("It cannot be read.") : ih.why)); return; }
         SavesDialog(18, "Import " + SvFile(f) + "?", "It replaces " + s.name + "'s save. Yours is backed up first, so Restore A Backup can bring it back" +
                     std::string(SavesCloudOn() ? ", and the new one goes up to the cloud." : "."), { "Import Save", "Cancel" }, { "#doimport:" + f, "#close" }, 1);
@@ -504,7 +613,7 @@ inline void SavesPick(const std::string& pick)
     {
         const std::string f = pick.substr(10);
         std::vector<unsigned char> d = SaveBackups::Read(f);
-        const size_t want = s.ds ? 524288 : 131072;
+        const size_t want = s.ds ? s.dsBytes : 131072;
         if (s.ds && d.size() == want + 122) d.resize(want);
         std::string error;
         if (SvExists(s.save) && SavesBackUp(s.save).empty()) { close(); SavesSay("Not imported: your save could not be backed up first."); return; }
@@ -550,6 +659,13 @@ inline void SavesPick(const std::string& pick)
         if (SavesBackUp(s.save).empty()) { close(); SavesSay("Not deleted: it could not be backed up first."); return; }
         fs::remove(fs::u8path(s.save), ec);
         if (ec) { close(); SavesSay("Not deleted: " + ec.message() + "."); return; }
+        // (A 3DS game keeps its own copy, which the next start would have brought back as the newer one (Discord, a new
+        // game in Omega Ruby and Y): set aside beside it too, as main.deleted.)
+        if (!s.gameSave.empty() && fs::exists(fs::u8path(s.gameSave), ec))
+        {
+            fs::rename(fs::u8path(s.gameSave), fs::u8path(s.gameSave + ".deleted"), ec);
+            fprintf(stderr, "[launcher] the game's own save set aside: %s.deleted%s\n", s.gameSave.c_str(), ec ? (" (" + ec.message() + ")").c_str() : "");
+        }
         fprintf(stderr, "[launcher] deleted %s (backed up first)\n", s.save.c_str());
         close();
         SavesSay("Save deleted. It is in the backups if you want it back.");
@@ -768,6 +884,7 @@ inline void DrawSavesPage(Canvas& c, bool solid, float u, int L, int R, int top,
         case SV_LINK: name = "Memory Link"; icon = Glass::I_SPARKLE; sub = SavesLinkSub(); break;
         case SV_QUICK: name = "Play From Quick Save"; icon = Glass::I_PLAY; sub = "Saved " + StateSlots::Friendly(SavesStatePath()); break;
         case SV_UNDO: name = "Undo Delete"; icon = Glass::I_REWIND; sub = "The slot deleted last comes back"; break;
+        case SV_INFO: name = "Game Info"; icon = Glass::I_INFO; sub = "File, size, CRC32 and SHA-1, for a question or a bug report"; break;
         case SV_FOLDER: name = "Open Saves Folder"; icon = Glass::I_LAYERS; sub = SvDir(s.save); break;
         default: name = "Delete Save"; icon = Glass::I_BACK; ink = red; sub = cloud ? "Here and in " + SavesProvider() + ". A backup is kept" : "Asks first. A backup is kept"; break;
         }

@@ -48,6 +48,7 @@
 #undef STB_IMAGE_IMPLEMENTATION
 #include "launcher.h"
 #include "diagnostics.h" // (REPORT A BUG: the version, the device and the end of game.log)
+#include "crash_note.h" // (crash.txt beside game.log when FullDex stops unexpectedly)
 #include "n3ds.h" // (Omega Ruby and Alpha Sapphire: listed and started)
 #include "now_playing.h" // (the music bar on the home screen)
 #include "discord_presence.h" // (Discord shows "In the launcher" or the game being played; needs an Application ID)
@@ -60,6 +61,7 @@
 #include "direct_rom.h"
 #include "grid_scroll.h"
 #include "achievements.h"
+#include "cover_art.h"
 #include "ssr_os.h"
 #ifdef SSR_IOS
 #include "ios_orient.h"
@@ -221,6 +223,8 @@ struct Folders
     // Linux AppImage: the folder the AppImage itself is in. ROMs put there, or in a roms folder
     // beside it (as the download's own folder is used on Windows), are found too (#150).
     std::string besideApp;
+    // MORE ROM FOLDERS (settings.cfg more_roms, separated by |): looked in as the roms folder is.
+    std::vector<std::string> moreRoms;
 };
 
 #ifdef __ANDROID__
@@ -366,8 +370,12 @@ void ExtractFuncs(const Folders& fo)
 }
 #endif
 
-#ifdef SSR_N3DS_PC
+#if defined(SSR_N3DS_PC) || defined(SSR_N3DS_IOS)
 std::string& N3dsPrepRom() { static std::string rom; return rom; } // (the game being prepared, for the card and the start)
+// (More 3DS games chosen while one is being built (Discord: set them all up at once): built one after the other, each
+// when the one before is done; then the list says they are ready, and none starts by itself.)
+std::vector<std::string>& N3dsQueue() { static std::vector<std::string> q; return q; }
+bool& N3dsQueued() { static bool b = false; return b; }
 #endif
 
 // Whether this program plays a game: SoulSilver and HeartGold need the program's own tables,
@@ -378,7 +386,7 @@ bool Playable(const Folders& fo, const Launcher::Game& g)
     if (g.platform == Launcher::N3DS) return g.known && !g.comingSoon; // (n3ds.h: listed only where it plays)
     if (!g.known || !g.problem.empty()) return false;
     if (IsGame(g.code, "IPGE") || IsGame(g.code, "IPKE")) return rc_num_chunks > 0 && rc_portable_knows(g.code.c_str());
-    return Exists(fo.funcs + "/" + g.code + ".txt");
+    return Exists(fo.funcs + "/" + FuncsCode(g.code) + ".txt");
 }
 
 std::string PrepareLaunch(const Launcher::Game& game)
@@ -567,7 +575,28 @@ std::vector<Launcher::Game> FindGames(const Folders& fo, std::map<std::string, s
         g.art = it->second;
     };
     // (Walked once: the GBA pass below uses the same folders.)
-    const std::vector<std::string> libraryDirs = RomLibrary::Folders(fo.roms, HacksFolder(fo));
+    std::vector<std::string> libraryDirs = RomLibrary::Folders(fo.roms, HacksFolder(fo));
+    for (const std::string& more : fo.moreRoms)
+        for (const std::string& f : RomLibrary::Folders(more, HacksFolder(fo)))
+            if (std::find(libraryDirs.begin(), libraryDirs.end(), f) == libraryDirs.end()) libraryDirs.push_back(f);
+    // (ROMs kept in .zip files: each unpacked beside its zip once, then listed as any other. A zip that
+    // could not be is tried again only after a restart.)
+    {
+        static std::set<std::string> zipsTried;
+        std::error_code zec;
+        for (const std::string& d : libraryDirs)
+            for (const auto& e : std::filesystem::directory_iterator(std::filesystem::u8path(d), std::filesystem::directory_options::skip_permission_denied, zec))
+            {
+                std::string n = e.path().filename().u8string(), low = n;
+                for (char& c : low) c = (char)std::tolower((unsigned char)c);
+                if (low.size() < 5 || low.compare(low.size() - 4, 4, ".zip") != 0) continue;
+                const std::string zp = e.path().u8string();
+                if (!zipsTried.insert(zp).second) continue;
+                std::string made, why;
+                if (ThemePack::ZipRomUnpack(zp, made, why)) fprintf(stderr, "[launcher] zip %s: the ROM is %s\n", n.c_str(), made.c_str());
+                else if (why != "no .nds or .gba in it") fprintf(stderr, "[launcher] zip %s: not unpacked: %s\n", n.c_str(), why.c_str());
+            }
+    }
     std::vector<std::string> romDirs = libraryDirs;
     if (std::find(romDirs.begin(), romDirs.end(), fo.dir) == romDirs.end()) romDirs.push_back(fo.dir);
     // (AppImage: the ROMs beside it and in a roms folder beside it, #150.)
@@ -645,7 +674,7 @@ std::vector<Launcher::Game> FindGames(const Folders& fo, std::map<std::string, s
             fprintf(stderr, "[launcher] GBA games: %zu in %s\n", gbaSeen, fo.roms.c_str());
     }
 #endif
-#ifdef SSR_N3DS_PC
+#if defined(SSR_N3DS_PC) || defined(SSR_N3DS_IOS)
     // Omega Ruby and Alpha Sapphire: a dump (.3ds) with the ROMs, played by the 3ds folder's program.
     N3ds::AddPc(romDirs, fo.dir, games);
     for (Launcher::Game& g : games)
@@ -660,7 +689,7 @@ std::vector<Launcher::Game> FindGames(const Folders& fo, std::map<std::string, s
     for (Launcher::Game& g : games)
         if (g.platform == Launcher::N3DS)
         {
-            g.saveName = N3ds::SaveName(g.code);
+            g.saveName = N3ds::SaveName(g); // (a ROM hack: its own, hack-....sav)
             N3ds::SyncSave(g, fo.saves + "/" + g.saveName);
             g.hasSave = N3ds::IsFile(fo.saves + "/" + g.saveName);
         }
@@ -859,8 +888,20 @@ static void FillUpdateStatus()
     }
 }
 
+// The game list's D-pad, when one press comes as both a controller's direction and an arrow key
+// (Steam Input on a Steam Deck can send both): the one seen first moves, the other is let go
+// for 150 ms, and the list moved two games a press.
+static Uint32 g_padDirAt = 0, g_keyDirAt = 0;
+static bool KeyDirMove()
+{
+    const Uint32 t = SDL_GetTicks();
+    if (g_padDirAt && t - g_padDirAt < 150) return false;
+    g_keyDirAt = t;
+    return true;
+}
 int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool& fullscreen, int winW, int winH)
 {
+    Launcher::SnowReset(); // (CHRISTMAS SNOW: the pile starts again each time the list opens, after a game too)
 #if !defined(SSR_PHONE) && !defined(__SWITCH__)
     // The Steam account/shortcuts path is found once at load and kept in settings.cfg; the
     // game menu's label is drawn every frame and must not touch Steam's folders there.
@@ -998,6 +1039,19 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         note = "FOLDERS TIDIED: SAVES, STATES, CHEATS AND SETTINGS EACH HAVE ONE. SETTINGS TO UNDO.";
         SetConfigValues(fo.cfg, { { "folders_moved", "shown" } });
     }
+    // (FullDex stopped unexpectedly last time: said once; REPORT A BUG includes crash.txt.)
+    if (note.empty() && CrashNote::TakeNote(fo.dir + "/crash.txt")) { note = "FULLDEX CLOSED UNEXPECTEDLY LAST TIME. REPORT A BUG IN SUPPORT HAS THE DETAILS"; }
+    // (WHAT'S NEW: the first start of a new version says it was updated and where the changes are.
+    // A first start ever says nothing; another note first leaves it for the next start.)
+    {
+        const std::string seen = Launcher::ConfigValue(fo.cfg, "seen_version");
+        if (seen != FULLDEX_VERSION)
+        {
+            const bool fresh = seen.empty() && Launcher::ConfigValue(fo.cfg, "view").empty();
+            if (!fresh && note.empty()) note = "FULLDEX WAS UPDATED. SEE WHAT'S NEW: SETTINGS, UPDATES, RELEASE PAGE";
+            if (fresh || note == "FULLDEX WAS UPDATED. SEE WHAT'S NEW: SETTINGS, UPDATES, RELEASE PAGE") SetConfigValues(fo.cfg, { { "seen_version", FULLDEX_VERSION } });
+        }
+    }
     // (A 3DS file with the ROMs that is not listed: why, #155.)
     if (note.empty() && !N3ds::SkipNote().empty()) note = N3ds::SkipNote();
     if (getenv("SSR_TEST_FOLDERS_SWITCH")) note = SwitchFolders(fo, games); // (tests: the FOLDERS option chosen once)
@@ -1102,6 +1156,34 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 folderBrowse = fo.roms; folderFirst = 0; showRomFolder();
 #endif
     };
+#if (defined(_WIN32) || defined(__linux__)) && !defined(__ANDROID__)
+    // MORE ROM FOLDERS: a folder chosen is added, or taken out if it is in the list already; saved, then the list looked at again.
+    auto pickMoreRoms = [&]() {
+#ifdef _WIN32
+        const std::string dir = PickFolder(window, L"Choose another folder with ROMs");
+#else
+        const auto picked = LinuxFolderPicker::Choose(fo.roms, "Choose another folder with ROMs");
+        const std::string dir = picked.available ? picked.path : std::string();
+        if (!picked.available) { note = "ROM FOLDER IS NOT AVAILABLE"; return; }
+#endif
+        if (dir.empty()) return;
+        std::error_code ec;
+        if (!std::filesystem::is_directory(std::filesystem::u8path(dir), ec)) { note = "ROM FOLDER IS NOT AVAILABLE"; return; }
+        auto at = std::find(fo.moreRoms.begin(), fo.moreRoms.end(), dir);
+        if (at != fo.moreRoms.end()) { fo.moreRoms.erase(at); note = "ROM FOLDER TAKEN OUT"; }
+        else if (dir == fo.roms) return;
+        else { fo.moreRoms.push_back(dir); note = "ROM FOLDER ADDED"; }
+        std::string joined;
+        for (const std::string& d : fo.moreRoms) joined += (joined.empty() ? "" : "|") + d;
+        SetConfigValues(fo.cfg, {{"more_roms", joined}});
+        artCache.clear();
+        games = FindGames(fo, artCache);
+        selected = -1;
+        Launcher::BuildRomList(games, fo.settings);
+        reorderLibrary();
+        selected = Launcher::FirstIn(Launcher::MakeView(canvas, games, tab));
+    };
+#endif
     std::string pictureBrowse, pictureRom;
     int pictureFirst = 0, pictureStep = 1;
     auto showPictureFolder = [&]() {
@@ -1318,6 +1400,14 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
     };
     // (SSR_LIST_GUIDE=n: the settings open, on group n (-1: the list of groups), for the test picture.)
     if (const char* gd = getenv("SSR_LIST_GUIDE")) { guide = true; page.Open(fo.cfg); if (atoi(gd) >= 0) page.Enter(atoi(gd)); }
+    // (Tests: SSR_TEST_SETTINGS_IO=export or import, as if chosen.)
+    if (const char* io = getenv("SSR_TEST_SETTINGS_IO")) fprintf(stderr, "[test] settings %s: %s\n", io, (io[0] == 'i' ? ImportSettings(fo.cfg) : ExportSettings(fo.cfg)).c_str());
+    // (SSR_LIST_SETSEARCH=words: SEARCH SETTINGS' results for them; "#kb": its keyboard open, for the test pictures.)
+    if (const char* ss = getenv("SSR_LIST_SETSEARCH"))
+    {
+        if (!strcmp(ss, "#kb")) { guide = false; Launcher::Focus().kbFor = 7; Launcher::Focus().text = "turbo"; Launcher::Focus().dialog = 3; Launcher::Focus().drow = 0; }
+        else { guide = true; page.Open(fo.cfg); Launcher::SettingsQuery() = ss; page.Search(ss); }
+    }
     // KEYS AND BUTTONS (the settings page's CONTROLS): each action's key or controller button,
     // changed as in the pause menu (main.cpp): choose one, then press what it should be (ESC or 5
     // seconds: as it was). Kept in the settings file's map_ lines (Controls::Bindings::SaveTo).
@@ -1332,7 +1422,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         keysMenu.items.push_back({ "CHANGING", keysKeyboard ? "KEYBOARD" : "CONTROLLER" });
         for (int a = 0; a < Controls::COUNT; a++)
             keysMenu.items.push_back({ Controls::ActionName(a),
-                keysCapture == a ? (keysKeyboard ? "PRESS A KEY" : "PRESS A BUTTON")
+                keysCapture == a ? std::string("PRESS A KEY OR BUTTON")
                 : keysKeyboard ? Controls::KeyName(ctl.Key(a)) : Controls::InputName(ctl.Pad(a, ctl.byLabel), keysStyle()) });
         keysMenu.items.push_back({ "RESET ALL", "" });
         keysMenu.items.push_back({ "BACK", "" });
@@ -1363,9 +1453,14 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         if (!keysOpen) return false;
         if (keysCapture >= 0)
         {
-            if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_AC_BACK) keysCapture = -1;
-            else if (sc > 0 && keysKeyboard) { ctl.SetKey(keysCapture, sc); keysCapture = -1; keysSaved(); }
-            else if (in >= 0 && !keysKeyboard) { ctl.SetPad(keysCapture, in, ctl.byLabel); keysCapture = -1; keysSaved(); }
+            // (Waiting for a controller button: Android handhelds (Ayn Thor, Retroid Pocket) send their
+            // SELECT as the system's Back key; it is SELECT here rather than "leave it as it was" (#276).)
+            if (sc == SDL_SCANCODE_AC_BACK && !keysKeyboard) { ctl.SetPad(keysCapture, Controls::IN_BACK, ctl.byLabel); keysCapture = -1; keysSaved(); }
+            else if (sc == SDL_SCANCODE_ESCAPE || sc == SDL_SCANCODE_AC_BACK) keysCapture = -1;
+            // (Whichever is pressed: a key changes the keyboard's, a button the controller's. With a controller
+            // in, CHANGING starts on CONTROLLER, and a key pressed for an action did nothing (Discord, 4 Dec).)
+            else if (sc > 0) { keysKeyboard = true; ctl.SetKey(keysCapture, sc); keysCapture = -1; keysSaved(); }
+            else if (in >= 0) { keysKeyboard = false; ctl.SetPad(keysCapture, in, ctl.byLabel); keysCapture = -1; keysSaved(); }
             keysBuild();
             return true;
         }
@@ -1483,7 +1578,27 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         if (key && !strncmp(key, "list_", 5)) Launcher::LoadLook(fo.cfg, fo.art, theme, background);
         if(key && !strcmp(key,"list_sort"))reorderLibrary();
         if(key && !strcmp(key,"!favourite"))toggleFavourite();
+        if (key && (!strcmp(key, "!settings_export") || !strcmp(key, "!settings_import")))
+        {
+            const bool imp = key[10] == 'i';
+            const int g = page.group, sel = page.selected;
+            const std::string said = imp ? ImportSettings(fo.cfg) : ExportSettings(fo.cfg);
+            if (imp)
+            {
+                page.Open(fo.cfg, true);
+                if (g == Launcher::SettingsPage::kSearchGroup) page.Search(Launcher::SettingsQuery()); else page.Enter(g);
+                page.selected = std::max(0, std::min(sel, (int)page.items.size() - 1));
+                Launcher::LoadLook(fo.cfg, fo.art, theme, background); reorderLibrary();
+            }
+            if (page.selected < (int)page.items.size() && !page.items[page.selected].values.empty()) page.items[page.selected].values[0].second = said;
+            return;
+        }
         if (key && !strcmp(key, "!roms_folder") && Launcher::CanChooseRomFolder()) { pickRomFolder(); return; }
+#if (defined(_WIN32) || defined(__linux__)) && !defined(__ANDROID__)
+        if (key && !strcmp(key, "!more_roms")) { pickMoreRoms(); return; }
+#endif
+        if (key && !strcmp(key, "!cover_key")) { guide = false; Launcher::GlassFocus& K = Launcher::Focus(); K.kbFor = 8; K.text = Launcher::ConfigValue(fo.cfg, "sgdb_key"); K.dialog = 3; K.drow = 0; StartListKeyboard(); return; }
+        if (key && !strcmp(key, "!search")) { guide = false; Launcher::GlassFocus& K = Launcher::Focus(); K.kbFor = 7; K.text = Launcher::SettingsQuery(); K.dialog = 3; K.drow = 0; StartListKeyboard(); return; }
         if (key && !strcmp(key, "!setup")) { if (guide) toggleGuide(); Launcher::Focus().page = -1; Launcher::Focus().side = -1; Launcher::OpenSetup(0); return; }
         if (key && !strcmp(key, "!ra_login"))
         {
@@ -1630,12 +1745,23 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
     std::function<void()> savesRequestFn; // (savesRequest, below: what Manage Saves leaves to do)
     auto launchSelected = [&]() {
         if (games.empty() || selected < 0 || selected >= (int)games.size()) return;
-#ifdef SSR_N3DS_PC
+#if defined(SSR_N3DS_PC) || defined(SSR_N3DS_IOS)
         // Omega Ruby and Alpha Sapphire: their code is made once from the dump (n3ds.h), the list
         // staying open and saying how it goes; then they play.
         if (games[selected].platform == Launcher::N3DS && !games[selected].comingSoon)
         {
-            if (N3ds::Busy()) { note = N3ds::Status(); if (note.empty()) note = "ONE GAME IS BEING PREPARED: WAIT FOR IT TO FINISH"; return; }
+            if (N3ds::Busy())
+            {
+                const std::string rom = games[selected].rom;
+                if (!N3ds::Prepared(games[selected]) && rom != N3dsPrepRom())
+                {
+                    if (std::find(N3dsQueue().begin(), N3dsQueue().end(), rom) == N3dsQueue().end()) N3dsQueue().push_back(rom);
+                    N3dsQueued() = true;
+                    note = "QUEUED: IT BUILDS WHEN THE ONE BEFORE IS DONE";
+                    return;
+                }
+                note = N3ds::Status(); if (note.empty()) note = "ONE GAME IS BEING PREPARED: WAIT FOR IT TO FINISH"; return;
+            }
             if (!N3ds::Prepared(games[selected])) { N3dsPrepRom() = games[selected].rom; N3ds::StartPrepare(fo.dir, games[selected]); note.clear(); return; }
             result = selected;
             quit = true;
@@ -1830,7 +1956,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                     F.banner = 2;
                     F.popup = 0;
 #ifdef _WIN32
-                    Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon; // (its rows before it is drawn)
+                    Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack; // (its rows before it is drawn)
 #endif
                     follow = true;
                 }
@@ -1852,9 +1978,9 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 const bool valid = selected >= 0 && selected < (int)games.size();
 #if defined(SSR_N3DS_PC) && defined(_WIN32)
                 // (A 3DS game: Put On My Switch, Put On My Phone, the dialog that walks through it.)
-                if ((item == 8 || item == 9) && valid && games[selected].platform == Launcher::N3DS)
+                if ((item == 8 || item == 9 || item == 10) && valid && games[selected].platform == Launcher::N3DS && !games[selected].hack)
                 {
-                    N3ds::SetupOpenAndGo(fo.dir, games[selected], item == 8 ? 1 : 2);
+                    N3ds::SetupOpenAndGo(fo.dir, games[selected], item == 8 ? 1 : item == 9 ? 2 : 3);
                     F.dialog = 21; F.drow = 0;
                     N3ds::SetupFill(F);
                     return;
@@ -1934,7 +2060,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             {
                 F.popup = 0; // (A on a game: its menu, Play first)
 #ifdef _WIN32
-                Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon; // (its rows before it is drawn)
+                Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack; // (its rows before it is drawn)
 #endif
                 note.clear();
                 return;
@@ -2114,7 +2240,18 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
     std::vector<int> kbIds;
     int kbLayer = 0;
     auto kbBuild = [&]() { Launcher::BuildKeyboard(kb, kbIds, Launcher::Focus().text, kbLayer, Launcher::KbPrompt(), Launcher::KbDone()); };
-    auto dialogClose = [&]() { Launcher::Focus().dialog = 0; kb.open = false; SDL_StopTextInput(); };
+    auto dialogClose = [&]() {
+        Launcher::Focus().dialog = 0; kb.open = false; SDL_StopTextInput();
+        // (SEARCH SETTINGS' keyboard, done or not: back to the settings, on what was found.)
+        if (Launcher::Focus().kbFor == 7 || Launcher::Focus().kbFor == 8)
+        {
+            const bool searching = Launcher::Focus().kbFor == 7;
+            Launcher::Focus().kbFor = 0;
+            guide = true; onBack = false;
+            page.Open(fo.cfg);
+            if (searching && !Launcher::SettingsQuery().empty()) page.Search(Launcher::SettingsQuery());
+        }
+    };
     auto importPicture = [&](const std::string& rom, const std::string& path) {
         std::string error;
         const bool ok = Launcher::ImportArt(rom, fo.settings, path, error);
@@ -2383,6 +2520,15 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             }
             if (F.drow == 1)
             {
+                // (With a COVER ART KEY: the cover from SteamGridDB, brought in by itself; again for the next one.)
+                const std::string ckey = CoverArt::Key(Launcher::ConfigValue(fo.cfg, "sgdb_key"), fo.dir);
+                if (!ckey.empty())
+                {
+                    CoverArt::Start(rom, Launcher::ShortName(games[selected]), ckey);
+                    dialogClose();
+                    note = "LOOKING ON STEAMGRIDDB";
+                    return;
+                }
                 // (The browser, with a search for the game's box art: the player saves one, then imports it.)
                 std::string q = Launcher::ShortName(games[selected]) + " Pokemon box art", url = "https://www.google.com/search?tbm=isch&q=";
                 for (unsigned char ch : q)
@@ -2400,6 +2546,30 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 reorderLibrary();
                 note = !ok ? "COULD NOT SAVE THE PICTURE" : F.drow == 2 ? "PLAIN CARD" : "ORIGINAL PICTURE BACK";
                 return;
+            }
+            dialogClose();
+            return;
+        }
+        if (F.dialog == 3 && F.kbFor == 8)
+        {
+            // (COVER ART KEY: kept in the settings, never in an export.)
+            if (F.drow == 0)
+            {
+                const std::string k = CoverArt::Trim(F.text);
+                SetConfigValues(fo.cfg, { { "sgdb_key", k } });
+                note = k.empty() ? "COVER ART KEY REMOVED" : "COVER ART KEY SAVED";
+            }
+            dialogClose();
+            return;
+        }
+        if (F.dialog == 3 && F.kbFor == 7)
+        {
+            if (F.drow == 0)
+            {
+                std::string q = F.text;
+                while (!q.empty() && q.back() == ' ') q.pop_back();
+                while (!q.empty() && q.front() == ' ') q.erase(0, 1);
+                Launcher::SettingsQuery() = q;
             }
             dialogClose();
             return;
@@ -2802,6 +2972,16 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 continue;
             }
         normal:
+            // (Fullscreen: the mouse pointer hidden once a controller is used, back as the mouse moves.)
+            {
+                static bool pointerHidden = false;
+                const bool mouse = e.type == SDL_MOUSEMOTION || e.type == SDL_MOUSEBUTTONDOWN || e.type == SDL_MOUSEWHEEL;
+                const bool pad = e.type == SDL_CONTROLLERBUTTONDOWN || e.type == SDL_JOYBUTTONDOWN || e.type == SDL_JOYHATMOTION ||
+                                 (e.type == SDL_CONTROLLERAXISMOTION && (e.caxis.value > 16000 || e.caxis.value < -16000));
+                if (mouse && pointerHidden) { SDL_ShowCursor(SDL_ENABLE); pointerHidden = false; }
+                else if (pad && fullscreen && !pointerHidden) { SDL_ShowCursor(SDL_DISABLE); pointerHidden = true; }
+                else if (!fullscreen && pointerHidden) { SDL_ShowCursor(SDL_ENABLE); pointerHidden = false; }
+            }
             switch (e.type)
             {
             case SDL_QUIT:
@@ -2871,15 +3051,17 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                     else if (act == Controls::X && !guide)toggleFavourite();
                 else if (act == Controls::Y) toggleGuide();
                     else if (act >= Controls::UP && act <= Controls::RIGHT)
-                        move(act == Controls::LEFT ? 1 : act == Controls::RIGHT ? 2 : act == Controls::UP ? 3 : 4);
+                    {
+                        if (KeyDirMove()) move(act == Controls::LEFT ? 1 : act == Controls::RIGHT ? 2 : act == Controls::UP ? 3 : 4);
+                    }
                     break;
                 }
                 switch (e.key.keysym.sym)
                 {
-                case SDLK_LEFT: case SDLK_a: move(1); break;
-                case SDLK_RIGHT: case SDLK_d: move(2); break;
-                case SDLK_UP: case SDLK_w: move(3); break;
-                case SDLK_DOWN: case SDLK_s: move(4); break;
+                case SDLK_LEFT: case SDLK_a: if (KeyDirMove()) move(1); break;
+                case SDLK_RIGHT: case SDLK_d: if (KeyDirMove()) move(2); break;
+                case SDLK_UP: case SDLK_w: if (KeyDirMove()) move(3); break;
+                case SDLK_DOWN: case SDLK_s: if (KeyDirMove()) move(4); break;
                 case SDLK_RETURN: case SDLK_KP_ENTER: case SDLK_SPACE: if (!e.key.repeat) choose(); break;
                 case SDLK_ESCAPE: case SDLK_AC_BACK: if (guide) { if (!page.Back()) guide = false; } else if (Launcher::Focus().popup >= 0) Launcher::Focus().popup = -1; else if (Launcher::PageBack()) {} else Launcher::OpenQuitAsk(); break;
                 case SDLK_f: if(!guide)toggleFavourite(); break;
@@ -3350,7 +3532,9 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                     const bool play = tapPlay >= 0 && i == tapPlay && (e.button.which == SDL_TOUCH_MOUSEID || Launcher::Glassy(canvas));
                     tapPlay = -1;
                     dragging = pressed = false;
-                    if (play) choose();
+                    // (The game tapped is what is chosen: SEARCH or a tab left chosen from before (a search
+                    // just made) took the tap, and the keyboard opened again in place of the game.)
+                    if (play) { onSettings = onTabs = false; Launcher::Focus() = Launcher::GlassFocus{}; choose(); }
                     break;
                 }
                 // A tap on another game chooses that one; a double click plays.
@@ -3480,12 +3664,13 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         {
             static Uint32 dirSeenAt = 0;
             const Uint32 nowTicks = SDL_GetTicks();
-            if (dir) dirSeenAt = nowTicks;
+            if (dir) dirSeenAt = g_padDirAt = nowTicks;
             else if (heldDir && nowTicks - dirSeenAt < 45) dir = heldDir;
         }
         held = dir && dir == heldDir ? held + 1 : dir ? 1 : 0;
         heldDir = dir;
         if ((held == 1 || (held > 8 && held % 3 == 0)) && !hadModalMenu && !modalMenuOpen() &&
+            !(held == 1 && g_keyDirAt && SDL_GetTicks() - g_keyDirAt < 150) &&
             firstMenuPress(dir == 1 ? Controls::LEFT : dir == 2 ? Controls::RIGHT : dir == 3 ? Controls::UP : Controls::DOWN)) move(dir);
         // (KEYS AND BUTTONS: the capture's 5 seconds.)
         if (keysOpen && keysCapture >= 0 && SDL_GetTicks() > keysUntil)
@@ -3664,6 +3849,8 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                     it.values[0].second = cut == std::string::npos ? p : p.substr(cut + 1);
                 }
                 if (it.key && !strcmp(it.key, "!folders") && !it.values.empty() && it.values[0].second == "TIDY") it.values[0].second = FoldersShown(fo);
+                if (it.key && !strcmp(it.key, "!cover_key") && !it.values.empty()) it.values[0].second = CoverArt::Key(Launcher::ConfigValue(fo.cfg, "sgdb_key"), fo.dir).empty() ? "ADD" : "SET";
+                if (it.key && !strcmp(it.key, "!more_roms") && !it.values.empty() && !fo.moreRoms.empty()) it.values[0].second = UiLang::F("{0} ADDED", { std::to_string(fo.moreRoms.size()) });
                 if (it.key && (!strcmp(it.key, "!states_folder") || !strcmp(it.key, "!cheats_folder") || !strcmp(it.key, "!settings_folder")) && !it.values.empty() && it.values[0].second == "FULLDEX'S") it.values[0].second = OwnFolderShown(fo, it.key);
 #ifdef __ANDROID__
                 if (it.key && !strcmp(it.key, "!saves_folder") && !it.values.empty() && it.values[0].second == "FULLDEX'S") it.values[0].second = OwnFolderShown(fo, it.key);
@@ -3679,7 +3866,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 { static int lastSel = -99; if (page.selected != lastSel) { lastSel = page.selected; setMenu.freeScroll = false; } }
                 Launcher::BuildSettingsMenu(setMenu, setMap, page, onBack);
                 Launcher::PreviewFrames(canvas, games);
-                Launcher::DrawSettingsPage(canvas, setMenu, games, tab, scroll, page.group < 0 ? "Settings" : Launcher::SettingsGroups()[page.group].name,
+                Launcher::DrawSettingsPage(canvas, setMenu, games, tab, scroll, Launcher::SettingsPageTitle(page),
                                            padIn ? btn(Controls::A) + (page.group < 0 ? ": OPEN    " : ": CHANGE    ") + btn(Controls::B) + ": BACK"
                                                  : std::string(page.group < 0 ? "ENTER: OPEN    ESC: BACK" : "ENTER: CHANGE    ESC: BACK"), theme);
             }
@@ -3735,7 +3922,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                     if (np.art.empty()) { np.artW = np.artH = 64; np.art.resize(64 * 64); for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) np.art[y * 64 + x] = 0xFF000000u | ((60 + x * 3) << 16) | ((40 + y) << 8) | (200 - y * 2); np.artVersion = 1; }
                 }
                 MB.shown = NowPlaying::Supported() || fake;
-                MB.idle = !np.active && !np.needAccess;
+                MB.idle = !np.active && !(np.needAccess && np.soundOn); // (no song names allowed: shown only while something plays)
                 MB.blind = np.needAccess; MB.playing = np.playing; MB.canPrev = np.canPrev; MB.canNext = np.canNext;
                 MB.title = np.title; MB.artist = np.artist; MB.app = np.app;
                 static unsigned artSeen = ~0u;
@@ -3963,7 +4150,30 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             if (n3dsPrep.active && n3dsPrep.finished && !n3dsPrep.failed)
             {
                 if (!n3dsReadyAt) n3dsReadyAt = SDL_GetTicks();
-                if (SDL_GetTicks() - n3dsReadyAt > 1500)
+                if (SDL_GetTicks() - n3dsReadyAt > 1500 && !N3dsQueue().empty())
+                {
+                    // (The next one queued.)
+                    N3ds::Ack();
+                    n3dsReadyAt = 0;
+                    while (!N3dsQueue().empty())
+                    {
+                        const std::string rom = N3dsQueue().front();
+                        N3dsQueue().erase(N3dsQueue().begin());
+                        int at = -1;
+                        for (int i = 0; i < (int)games.size(); i++)
+                            if (games[i].platform == Launcher::N3DS && games[i].rom == rom) at = i;
+                        if (at >= 0 && !N3ds::Prepared(games[at])) { N3dsPrepRom() = rom; N3ds::StartPrepare(fo.dir, games[at]); break; }
+                    }
+                }
+                else if (SDL_GetTicks() - n3dsReadyAt > 1500 && N3dsQueued())
+                {
+                    N3ds::Ack();
+                    N3dsQueued() = false;
+                    N3dsPrepRom().clear();
+                    note = "THE 3DS GAMES YOU CHOSE ARE READY TO PLAY";
+                    n3dsReadyAt = 0;
+                }
+                else if (SDL_GetTicks() - n3dsReadyAt > 1500)
                 {
                     int at = -1;
                     for (int i = 0; i < (int)games.size(); i++)
@@ -3976,6 +4186,29 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             else n3dsReadyAt = 0;
         }
 #endif
+        {
+            // (FIND ARTWORK ONLINE's answer: the cover kept as the game's picture, as an imported one is.)
+            CoverArt::Answer ca;
+            if (CoverArt::Take(ca))
+            {
+                fprintf(stderr, "[cover] %s: %s\n", ca.rom.c_str(), ca.ok ? "found" : ca.error.c_str());
+                if (ca.ok)
+                {
+                    const std::string tmp = fo.settings + "/steamgriddb-cover.tmp";
+                    if (FILE* f = fopen(tmp.c_str(), "wb")) { fwrite(ca.image.data(), 1, ca.image.size(), f); fclose(f); }
+                    importPicture(ca.rom, tmp);
+                    remove(tmp.c_str());
+                    if (note == "PICTURE CHANGED") note = UiLang::F("COVER {0} OF {1} FROM STEAMGRIDDB: FIND IT AGAIN FOR ANOTHER", { std::to_string(ca.index + 1), std::to_string(ca.total) });
+                }
+                else note = ca.error;
+            }
+            // (Tests: SSR_TEST_COVER=a game code, its cover looked for once at the start.)
+            static int testCover = 0; // (tried each pass until the game is listed under that name: a hack's name comes a moment after)
+            if (const char* tc = getenv("SSR_TEST_COVER"); tc && testCover >= 0 && testCover++ < 400)
+                for (const auto& g : games)
+                    if (g.code == tc || Launcher::ShortName(g) == tc) { CoverArt::Start(g.rom, Launcher::ShortName(g), CoverArt::Key(Launcher::ConfigValue(fo.cfg, "sgdb_key"), fo.dir)); testCover = -1; break; }
+        }
+        Launcher::DrawSnowFlakes(canvas); // (CHRISTMAS SNOW: falling, behind whatever is drawn)
         SDL_SetRenderDrawColor(renderer, 16, 16, 16, 255);
         if (!texture || SDL_UpdateTexture(texture, nullptr, canvas.px.data(), canvas.w * 4) != 0 ||
             SDL_RenderClear(renderer) != 0 || SDL_RenderCopy(renderer, texture, nullptr,
@@ -4591,6 +4824,20 @@ bool Start(int& argc, char**& argv)
         if (std::filesystem::is_directory(std::filesystem::u8path(rf), ec)) fo.roms = rf;
         else fprintf(stderr, "[launcher] ROM folder is unavailable: %s\n", rf.c_str());
     }
+    {
+        // (MORE ROM FOLDERS: the ones that are there now; one on a drive not plugged in is kept in the file.)
+        const std::string more = Launcher::ConfigValue(fo.cfg, "more_roms");
+        for (size_t a = 0; a < more.size();)
+        {
+            size_t b = more.find('|', a);
+            if (b == std::string::npos) b = more.size();
+            const std::string d = more.substr(a, b - a);
+            std::error_code ec;
+            if (!d.empty() && std::filesystem::is_directory(std::filesystem::u8path(d), ec)) fo.moreRoms.push_back(d);
+            else if (!d.empty()) fprintf(stderr, "[launcher] another ROM folder is unavailable: %s\n", d.c_str());
+            a = b + 1;
+        }
+    }
     // SAVES FOLDER (the settings): a folder of the player's own, when it is there.
     if (const std::string sf = Launcher::ConfigValue(fo.cfg, "saves_folder"); !sf.empty())
     {
@@ -4613,9 +4860,17 @@ bool Start(int& argc, char**& argv)
         remove(prev.c_str());
         rename(logPath.c_str(), prev.c_str());
     }
+    // (Each line straight to the file. Windows has no line buffering (_IOLBF is full buffering
+    // there), so a crash or a killed program lost the end of game.log: the lines a report needs.)
+#ifdef _WIN32
+    if (freopen(logPath.c_str(), "w", stderr)) setvbuf(stderr, nullptr, _IONBF, 0);
+#else
     if (freopen(logPath.c_str(), "w", stderr)) setvbuf(stderr, nullptr, _IOLBF, 0);
+#endif
     Diagnostics::SetLogPath(logPath);
+    CrashNote::Install(fo.dir + "/crash.txt", FULLDEX_VERSION);
     fprintf(stderr, "[launcher] FullDex %s\n", FULLDEX_VERSION);
+    if (getenv("SSR_TEST_CRASH")) { fflush(stderr); *(volatile int*)nullptr = 1; } // (tests: crash.txt written)
     fprintf(stderr, "[launcher] folder %s\n", fo.dir.c_str());
     if (fo.saves != fo.dir + "/saves") fprintf(stderr, "[launcher] saves folder %s\n", fo.saves.c_str()); // (SAVES FOLDER, or the phone's ROM folder)
     ResolveFolders(fo, true);
@@ -4676,18 +4931,21 @@ bool Start(int& argc, char**& argv)
         if (directGame < 0 && copiedDirectGba && IsGbaRomName(directRom))
             for (size_t i = 0; i < games.size() && directGame < 0; i++)
                 if (sameRom(games[i].rom, copy) && Playable(fo, games[i])) directGame = (int)i;
-#ifdef SSR_N3DS_PC
+#if defined(SSR_N3DS_PC) || defined(SSR_N3DS_IOS)
         // (A 3DS dump from anywhere: the 3DS game, as if it were with the ROMs; one that cannot be played says why.)
         if (directGame < 0 && (N3ds::EndsWith(directRom, ".3ds") || N3ds::EndsWith(directRom, ".cci") || N3ds::EndsWith(directRom, ".cia")))
         {
-            if (const N3ds::Title* t = N3ds::Check(directRom, false))
+            N3ds::Hack hack;
+            if (const N3ds::Title* t = N3ds::Check(directRom, false, &hack))
             {
+                // (Its game's tile, or a ROM hack's own: by the folder each plays in.)
+                const std::string folder = fo.dir + "/3ds/" + N3ds::FolderId(*t, &hack);
                 for (size_t i = 0; i < games.size() && directGame < 0; i++)
-                    if (games[i].platform == Launcher::N3DS && games[i].code == t->code) directGame = (int)i;
+                    if (games[i].platform == Launcher::N3DS && !games[i].comingSoon && games[i].folder == folder) directGame = (int)i;
                 if (directGame < 0 && N3ds::ProgramHere())
                 {
-                    games.push_back(N3ds::Make(*t, directRom, fo.dir + "/3ds/" + t->id));
-                    games.back().saveName = N3ds::SaveName(t->code);
+                    games.push_back(N3ds::Make(*t, directRom, folder, &hack));
+                    games.back().saveName = N3ds::SaveName(games.back());
                     games.back().built = N3ds::Prepared(games.back());
                     directGame = (int)games.size() - 1;
                 }
@@ -4700,7 +4958,7 @@ bool Start(int& argc, char**& argv)
         if (directGame < 0) directGame = DirectRom::Ds(directRom, fo.saves, fo.art, games);
         if (directGame >= 0 && !Playable(fo, games[directGame])) directGame = -1;
         if (directGame < 0) fprintf(stderr, "[launcher] --rom %s: not in the list\n", directRom.c_str());
-#ifdef SSR_N3DS_PC
+#if defined(SSR_N3DS_PC) || defined(SSR_N3DS_IOS)
         // (A 3DS game whose code is not made yet: the list, with it being made, rather than a game that cannot start.)
         if (directGame >= 0 && games[directGame].platform == Launcher::N3DS && !N3ds::Prepared(games[directGame]))
         {
@@ -4755,7 +5013,7 @@ bool Start(int& argc, char**& argv)
             const std::string error = PrepareLaunch(games[chosen]);
             if (!error.empty()) { fprintf(stderr, "[launcher] %s\n", error.c_str()); directGame = -1; continue; }
         }
-#ifdef SSR_N3DS_PC
+#if defined(SSR_N3DS_PC) || defined(SSR_N3DS_IOS)
         // Omega Ruby or Alpha Sapphire: its own program plays it (n3ds.h), then the list again.
         if (games[chosen].platform == Launcher::N3DS)
         {
@@ -4768,6 +5026,9 @@ bool Start(int& argc, char**& argv)
             DiscordPresence::Playing(Launcher::TitleCase(games[chosen].name));
             const auto start = std::chrono::steady_clock::now();
             N3ds::SyncSave(games[chosen], fo.saves + "/" + games[chosen].saveName, true); // (a save brought in since the list was made)
+#ifdef SSR_N3DS_IOS
+            MobileOrientation::Game(false); // (the 3DS games sideways, as the DS games' wide view)
+#endif
             N3ds::Play(fo.dir, games[chosen]);
             PlayTime::Add(fo.settings, (long long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count());
             DiscordPresence::InLauncher();
@@ -4881,7 +5142,7 @@ bool Start(int& argc, char**& argv)
     if (!IsGame(game.code, "IPGE") && !IsGame(game.code, "IPKE"))
     {
         g_args.push_back("--funcs");
-        g_args.push_back(fo.funcs + "/" + game.code + ".txt");
+        g_args.push_back(fo.funcs + "/" + FuncsCode(game.code) + ".txt");
     }
     for (auto& a : g_args) g_argv.push_back(a.data());
     g_argv.push_back(nullptr);

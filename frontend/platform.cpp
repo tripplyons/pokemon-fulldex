@@ -182,7 +182,10 @@ void WriteNDSSave(const u8* savedata, u32 savelen, u32, u32, void*)
 {
     Host::SaveDirty(savedata, savelen);
 }
-void WriteGBASave(const u8*, u32, u32, u32, void*) {}
+void WriteGBASave(const u8* savedata, u32 savelen, u32, u32, void* userdata)
+{
+    Host::GbaSaveDirty(savedata, savelen, userdata);
+}
 // The firmware the game changed (the Nintendo Wi-Fi Connection settings, DNS among them): kept
 // in Host::FirmwarePath, written whole to a .tmp beside it and then put in its place.
 void WriteFirmware(const Firmware& fw, u32, u32, void*)

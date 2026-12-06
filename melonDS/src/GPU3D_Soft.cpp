@@ -1937,6 +1937,7 @@ void SoftRenderer::RenderFrame(GPU& gpu)
             // registers the thread draws with, that no VBlank DMA is armed, and that whatever 3D
             // it flushed lands in the bank the thread is not drawing from (ThreadCopy); and its
             // texture memory is not brought up to date here.)
+            skipped = this;
             return;
         }
         RenderOutstanding = false;

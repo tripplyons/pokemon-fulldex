@@ -17,6 +17,11 @@ struct Layout
 {
     LayoutMode mode = LayoutMode::Merged;
     bool swapped = false; // in Hybrid, makes the bottom screen the large one
+    // (Big + Small's small screen, as players asked on Discord: on the left instead of the right; at the
+    // bottom, in the middle or at the top; its size, 0 as it fits, else 1 to 5: 20% to 60% of the large one.)
+    bool smallLeft = false;
+    int smallPlace = 0;
+    int smallSize = 0;
 };
 
 inline Layout LayoutFromName(const std::string& n)
@@ -67,23 +72,37 @@ inline void LayoutRects(const Layout& l, int winW, int winH, SDL_Rect rects[2])
         }
         int strip = winW - bw;
         int sw, sh, bx, sx, sy;
-        if (strip >= bw / 5)
+        bool beside;
+        if (l.smallSize > 0)
+        {
+            sw = bw * (10 + 10 * (l.smallSize < 5 ? l.smallSize : 5)) / 100;
+            beside = strip >= sw;
+        }
+        else if (strip >= bw / 5)
         {
             sw = strip < bw / 2 ? strip : bw / 2;
-            sh = sw * 3 / 4;
-            bx = (winW - bw - sw) / 2;
-            sx = bx + bw;
-            sy = (winH - bh) / 2 + bh - sh;
+            beside = true;
         }
         else
         {
             sw = bw * 3 / 10;
-            sh = sw * 3 / 4;
-            bx = (winW - bw) / 2;
-            sx = bx + bw - sw;
-            sy = (winH - bh) / 2 + bh - sh;
+            beside = false;
         }
-        rects[big] = { bx, (winH - bh) / 2, bw, bh };
+        sh = sw * 3 / 4;
+        if (beside)
+        {
+            bx = (winW - bw - sw) / 2;
+            sx = l.smallLeft ? bx : bx + bw;
+            if (l.smallLeft) bx += sw;
+        }
+        else
+        {
+            bx = (winW - bw) / 2;
+            sx = l.smallLeft ? bx : bx + bw - sw;
+        }
+        const int by = (winH - bh) / 2;
+        sy = l.smallPlace == 2 ? by : l.smallPlace == 1 ? by + (bh - sh) / 2 : by + bh - sh;
+        rects[big] = { bx, by, bw, bh };
         rects[1 - big] = { sx, sy, sw, sh };
         return;
     }

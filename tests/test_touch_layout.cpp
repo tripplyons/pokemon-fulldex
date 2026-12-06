@@ -14,16 +14,16 @@ int main(int, char**)
     assert(defaults.size() == 12); // (NAV, beside L, made it 12)
     auto first = profile.Apply(defaults, 1280, 720);
     auto a = first[1];
-    profile.Move(a, 1280, 720, 600, 300);
+    profile.Move(a, 1280, 720, 603, 300); // (snapped to the 2% grid: 0.48 of 1280)
     profile.Resize(profile.Apply(defaults, 1280, 720)[1], 1280, 720, 0.5f);
     auto adjusted = profile.Apply(defaults, 1280, 720);
-    assert(std::fabs(adjusted[1].x - 600) < 0.01f);
+    assert(std::fabs(adjusted[1].x - 614.4f) < 0.01f);
     assert(std::fabs(adjusted[1].rx / a.rx - 1.5f) < 0.01f);
     assert(profile.Save(path));
     assert(profile.Save(path)); // Replacing an existing layout must work on Windows too.
     TouchLayout::Profile loaded; loaded.Load(path);
     auto roundtrip = loaded.Apply(defaults, 1280, 720);
-    assert(std::fabs(roundtrip[1].x - 600) < 0.01f);
+    assert(std::fabs(roundtrip[1].x - 614.4f) < 0.01f);
     assert(std::fabs(roundtrip[1].rx - adjusted[1].rx) < 0.01f);
     auto portrait = loaded.Apply(TouchPad::Defaults(720, 1280), 720, 1280);
     assert(loaded.orientations[1].empty());

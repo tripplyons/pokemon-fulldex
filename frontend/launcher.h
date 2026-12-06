@@ -284,6 +284,8 @@ struct Game
     // A 3DS game found as a dump where it cannot be built (the Switch): choosing it says how to set
     // it up on a Windows PC (Put On My Switch).
     bool needsSetup = false;
+    // A 3DS ROM hack with a title id of its own (X Legacy, n3ds.h): that id; its code is its game's.
+    std::string hackId;
 };
 
 inline std::string& ContinueRom() { static std::string r; return r; } // the game played last (last-game.txt)
@@ -328,15 +330,15 @@ inline int PopupBase() { return 8; } // (Android's phone home, or the desktop's 
 #else
 inline int PopupBase() { return 7; }
 #endif
-// (Windows: a 3DS game's menu also has Put On My Switch and Put On My Phone after Play, items 8 and 9;
+// (Windows: a 3DS game's menu also has Put On My Switch, Put On My Phone and Put On My iPhone after Play, items 8 to 10;
 // set as the menu is drawn, for the game it is drawn for.)
 inline bool& Popup3ds() { static bool b = false; return b; }
-inline int PopupCount() { return PopupBase() + (Popup3ds() ? 2 : 0); }
+inline int PopupCount() { return PopupBase() + (Popup3ds() ? 3 : 0); }
 // The game's menu in the order shown: Play, Manage Saves, Add To Home, Rename, Change Picture, Add To
 // Tab, Remove Game (row -> what it is, PopupLabel's numbers).
 inline int PopupItem(int row)
 {
-    if (Popup3ds()) { if (row == 1 || row == 2) return row + 7; if (row > 2) row -= 2; }
+    if (Popup3ds()) { if (row >= 1 && row <= 3) return row + 7; if (row > 3) row -= 3; }
     static const int order[] = { 0, 4, 1, 7, 2, 3, 5, 6 };
     return row >= 0 && row < PopupBase() ? (PopupBase() == 8 ? order[row] : order[row < 3 ? row : row + 1]) : row;
 }
@@ -344,6 +346,7 @@ inline std::string PopupLabel(const Game& g, int i)
 {
     if (i == 8) return "Put On My Switch";
     if (i == 9) return "Put On My Phone";
+    if (i == 10) return "Put On My iPhone";
     static const char* n[] = { "Play", "", "Rename", "Change Picture", "Manage Saves", "Add To Tab", "Remove Game", "Add To Phone Home Screen" };
 #ifdef __ANDROID__
     // (A 3DS game inside the app: its game code, from a PC's FullDex Builder or built on the phone.)
@@ -661,6 +664,12 @@ inline const KnownGame* Known(const std::string& code)
 {
     for (const KnownGame& g : KnownGames())
         if (code == g.code) return &g;
+    static const std::vector<KnownGame> hacks = [] {
+        std::vector<KnownGame> list;
+        for (const auto& p : DsHackProfiles::profiles) list.push_back({p.code, p.name, p.save});
+        return list;
+    }();
+    for (const auto& g : hacks) if (code == g.code) return &g;
     return nullptr;
 }
 inline int Order(const std::string& code)
@@ -680,11 +689,19 @@ inline int Order(const std::string& code)
 inline std::string TitleCase(const std::string& name)
 {
     std::string out;
-    bool start = true;
-    for (char c : name)
+    // (Word by word: a word with a digit in it is kept as it is, a version such as "2.2.1-EX".)
+    size_t i = 0;
+    while (i < name.size())
     {
-        out += start ? (char)toupper((unsigned char)c) : (char)tolower((unsigned char)c);
-        start = c == ' ';
+        size_t j = name.find(' ', i);
+        if (j == std::string::npos) j = name.size();
+        const std::string w = name.substr(i, j - i);
+        bool digit = false;
+        for (char c : w) if (c >= '0' && c <= '9') digit = true;
+        for (size_t k = 0; k < w.size(); k++)
+            out += digit ? w[k] : k == 0 ? (char)toupper((unsigned char)w[k]) : (char)tolower((unsigned char)w[k]);
+        if (j < name.size()) out += ' ';
+        i = j + 1;
     }
     for (const char* word : { "Firered", "Leafgreen" })
     {
@@ -719,6 +736,10 @@ inline bool ReadGame(const std::string& rom, const std::string& folder, Game& g)
         g.code.assign((const char*)header + 0x0C, 4);
         for (char c : g.code)
             if (c < 0x20 || c > 0x7E) ok = false;
+        if (ok && DsHackProfiles::HeartGoldUnderPlatinum(header, [&](uint32_t at, uint8_t* to, size_t n) {
+                return (uint64_t)at + n <= (uint64_t)info.st_size && fseek(f, (long)at, SEEK_SET) == 0 && fread(to, 1, n, f) == n;
+            }))
+            g.code = DsHackProfiles::kHeartGoldUnderPlatinum;
     }
     // The banner: version, CRCs, then the icon's 4-bit pixels (4x4 tiles of 8x8), its 16
     // colours (BGR555, the first transparent) and the title in six languages (UTF-16).
@@ -752,7 +773,19 @@ inline bool ReadGame(const std::string& rom, const std::string& folder, Game& g)
     }
     fclose(f);
     if (!ok) return false;
-    if (const KnownGame* k = Known(g.code))
+    const KnownGame* known = Known(g.code);
+    const auto* namedHack = DsHackProfiles::Match(header, sizeof header);
+    if (DsHackProfiles::Find(g.code) && !namedHack) known = nullptr;
+    if (namedHack)
+    {
+        // A named hack keeps its own expanded save, including saves from the previous FullDex
+        // test builds. Never let this cartridge adopt Black 2's save (or vice versa).
+        g.known = true;
+        g.hack = true;
+        g.name = HackName(rom);
+        g.saveName = namedHack->save;
+    }
+    else if (const KnownGame* k = known)
     {
         g.known = true;
         g.name = k->name;
@@ -1047,9 +1080,35 @@ inline void FindArt(Game& g, const std::string& listFolder)
 
 // The ROMs in a folder (and in its roms/ folder, with subfolder); their saves go in the folder
 // itself.
+// The folders right inside dir (not deeper), by name; "." and ".." and hidden ones left out.
+inline std::vector<std::string> SubFolders(const std::string& dir)
+{
+    std::vector<std::string> out;
+    if (DIR* d = opendir(dir.c_str()))
+    {
+        while (dirent* e = readdir(d))
+        {
+            if (e->d_name[0] == '.') continue;
+            const std::string p = dir + "/" + e->d_name;
+            struct stat st;
+            if (stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode)) out.push_back(p);
+        }
+        closedir(d);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+// (subfolder: also its roms/ folder and the folders right inside that one, such as roms/NDS, for a
+// card sorted by system.)
 inline void ScanFolder(const std::string& folder, std::vector<Game>& out, bool subfolder = true)
 {
-    for (const std::string& dir : { folder, subfolder ? folder + "/roms" : std::string() })
+    std::vector<std::string> dirs = { folder };
+    if (subfolder)
+    {
+        dirs.push_back(folder + "/roms");
+        for (const std::string& sub : SubFolders(folder + "/roms")) dirs.push_back(sub);
+    }
+    for (const std::string& dir : dirs)
     {
         if (dir.empty()) continue;
         DIR* d = opendir(dir.c_str());
@@ -1345,8 +1404,9 @@ inline void SyncGbaSettings(const std::string& cfg, const std::string& dataDir)
     set.push_back({ "fast_button", ConfigValue(cfg, "fast_button") == "toggle" ? "toggle" : "hold" });
     const std::string fast = ConfigValue(cfg, "fast_lock");
     if (fast == "0" || fast == "1") set.push_back({ "fast_lock", fast });
-    set.push_back({ "auto_state", ConfigValue(cfg, "auto_state") == "1" ? "1" : "0" });
-    set.push_back({ "auto_resume", ConfigValue(cfg, "auto_resume") == "1" ? "1" : "0" });
+    // (On unless turned off, as the DS games have them: a new player's Continue opens where they left.)
+    set.push_back({ "auto_state", ConfigValue(cfg, "auto_state") == "0" ? "0" : "1" });
+    set.push_back({ "auto_resume", ConfigValue(cfg, "auto_resume") == "0" ? "0" : "1" });
     const std::string vol = ConfigValue(cfg, "volume");
     set.push_back({ "volume", vol.empty() ? "100" : vol });
 #ifndef __SWITCH__
@@ -1378,6 +1438,112 @@ inline void SyncGbaSettings(const std::string& cfg, const std::string& dataDir)
     }
 }
 
+// CHRISTMAS SNOW (Settings > Game List): in December, snow on the launcher's background. On unless
+// turned off (list_season=0). SSR_LIST_MONTH (tests) says which month it is.
+inline bool& SeasonOn() { static bool on = true; return on; }
+inline bool SnowNow()
+{
+    if (!SeasonOn()) return false;
+    if (const char* m = getenv("SSR_LIST_MONTH")) return atoi(m) == 12;
+    const time_t now = time(nullptr);
+    const struct tm* tm = std::localtime(&now);
+    return tm && tm->tm_mon == 11;
+}
+// The snow's clock: minutes on the game list since it opened, or since a game was last started
+// (SnowReset). The pile rises over ten minutes to the top of the screen, behind the cards.
+// SSR_LIST_SNOWMIN (tests) says how many minutes it has been.
+inline std::chrono::steady_clock::time_point& SnowStart() { static auto t = std::chrono::steady_clock::now(); return t; }
+inline void SnowReset() { SnowStart() = std::chrono::steady_clock::now(); }
+inline float SnowSeconds()
+{
+    if (const char* t = getenv("SSR_LIST_SNOWSEC")) return (float)atof(t); // (tests: the falling snow at this moment)
+    return std::chrono::duration<float>(std::chrono::steady_clock::now() - SnowStart()).count();
+}
+inline float SnowPile()
+{
+    const float minutes = getenv("SSR_LIST_SNOWMIN") ? (float)atof(getenv("SSR_LIST_SNOWMIN")) : SnowSeconds() / 60.0f;
+    return std::max(0.0f, std::min(1.0f, minutes / 10.0f));
+}
+// (The pile changes the background in 120 steps, one every five seconds: each makes the list's glass again.)
+inline int SnowStep() { return SnowNow() ? (int)(SnowPile() * 120.0f) : -1; }
+// The pile's top at column x (rows from the top): a gentle drift at first, the whole height at ten minutes.
+inline float SnowTop(int x, int w, int h, float pile)
+{
+    const float u = std::max(1.0f, std::min(w, h) / 720.0f);
+    const float base = std::max(4.0f, h * 0.06f), level = base + pile * (h - base);
+    const float wave = 0.55f + 0.25f * std::sin(x / (90.0f * u)) + 0.2f * std::sin(x / (37.0f * u) + 1.3f);
+    const float lumps = 0.5f + 0.5f * std::sin(x / (23.0f * u) + 0.7f) * std::sin(x / (61.0f * u));
+    return h - level + (base * 0.5f + pile * 18.0f * u) * (0.55f - wave) * 2.0f - pile * 6.0f * u * lumps;
+}
+inline void SnowBlend(uint32_t& p, float a)
+{
+    a = std::min(1.0f, a);
+    const int r = (int)((p >> 16 & 255) * (1 - a) + 0xF4 * a), g = (int)((p >> 8 & 255) * (1 - a) + 0xF8 * a), b = (int)((p & 255) * (1 - a) + 0xFF * a);
+    p = 0xFF000000u | (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
+}
+// The pile, into the background (behind the cards, so they stay as they are and can be used).
+inline void DrawSnow(std::vector<uint32_t>& px, int w, int h, float pile)
+{
+    if (w <= 0 || h <= 0 || px.size() != (size_t)w * h) return;
+    const float u = std::max(1.0f, std::min(w, h) / 720.0f);
+    for (int x = 0; x < w; x++)
+    {
+        const int top = (int)SnowTop(x, w, h, pile);
+        for (int y = std::max(0, top - (int)(6 * u)); y < h; y++)
+            if (y >= 0)
+                SnowBlend(px[(size_t)y * w + x], y < top ? 0.35f * (1 - (top - y) / (6.0f * u)) : 0.35f + 0.3f * std::min(1.0f, (float)(y - top) / std::max(1.0f, h * 0.25f)));
+    }
+}
+// The falling snow, over the finished picture but only where the background shows (never over a
+// card, a button or text): flakes of every size drifting down, a few six-armed, gone into the pile.
+inline void DrawSnowFlakes(Canvas& c)
+{
+    if (!SnowNow() || c.w <= 0 || c.h <= 0 || c.backdrop.size() != c.px.size()) return;
+    const int w = c.w, h = c.h;
+    const float u = std::max(1.0f, std::min(w, h) / 720.0f), t = SnowSeconds(), pile = SnowPile();
+    const int n = std::max(30, (int)((float)w * h / (6000.0f * u * u)));
+    uint32_t seed = 0x5EA50D1Du;
+    auto rnd = [&]() { seed = seed * 1664525u + 1013904223u; return (float)(seed >> 8) / 16777216.0f; };
+    for (int i = 0; i < n; i++)
+    {
+        const float x0 = rnd() * w, phase = rnd(), big = rnd(), sway = rnd();
+        const float r = (0.8f + big * big * big * 2.4f) * u, speed = (22.0f + big * 38.0f + sway * 10.0f) * u;
+        const float span = h + 20 * u;
+        const float fy = std::fmod(phase * span + t * speed, span) - 10 * u;
+        const float fx = x0 + std::sin(t * (0.4f + sway * 0.6f) + phase * 6.283f) * (8.0f + big * 10.0f) * u;
+        const int col = std::max(0, std::min(w - 1, (int)fx));
+        if (fy > SnowTop(col, w, h, pile) + r) continue; // (landed: part of the pile now)
+        const float a = 0.35f + big * 0.4f;
+        const int xa = (int)(fx - r - 1), xb = (int)(fx + r + 1), ya = (int)(fy - r - 1), yb = (int)(fy + r + 1);
+        auto dot = [&](int x, int y, float al) {
+            if (x < 0 || y < 0 || x >= w || y >= h || al <= 0) return;
+            const size_t k = (size_t)y * w + x;
+            // (Something is drawn there, a card, a button, text: the snow stays behind it. A faint tint over the
+            // background, as the phone's list area has, still lets it show.)
+            const uint32_t p0 = c.px[k], b0 = c.backdrop[k];
+            if (p0 != b0)
+                for (int sh = 0; sh <= 16; sh += 8)
+                    if (std::abs((int)(p0 >> sh & 255) - (int)(b0 >> sh & 255)) > 28) return;
+            uint32_t p = c.px[k]; SnowBlend(p, al); c.px[k] = p;
+        };
+        for (int y = ya; y <= yb; y++)
+            for (int x = xa; x <= xb; x++)
+            {
+                const float d = std::sqrt((x + 0.5f - fx) * (x + 0.5f - fx) + (y + 0.5f - fy) * (y + 0.5f - fy));
+                dot(x, y, a * std::max(0.0f, std::min(1.0f, r - d + 0.5f)));
+            }
+        if (i % 11 == 0)
+        {
+            const float arm = r * 3.2f + 3 * u, spin = t * 0.5f * (sway - 0.5f);
+            for (int k = 0; k < 3; k++)
+            {
+                const float an = k * 1.0472f + 0.3f + spin, dx = std::cos(an), dy = std::sin(an);
+                for (float q = -arm; q <= arm; q += 0.5f) dot((int)(fx + dx * q), (int)(fy + dy * q), a * 0.55f * (1 - std::fabs(q) / (arm * 1.15f)));
+            }
+        }
+        Glass::Mark(c, xa - (int)(4 * r), ya - (int)(4 * r), xb + (int)(4 * r), yb + (int)(4 * r));
+    }
+}
 // The list's look from the settings file (COLOUR, BACKGROUND): the picture read from `folder`
 // (background.jpg or .png), at most 2048 pixels on a side (larger ones are read at a fraction).
 inline void LoadLook(const std::string& cfg, const std::string& folder, Theme& t, Background& b)
@@ -1386,6 +1552,7 @@ inline void LoadLook(const std::string& cfg, const std::string& folder, Theme& t
     UiLang::Set(language.empty() ? ConfigValue(cfg, "language") : language);
     if (const char* lg = getenv("SSR_LIST_LANG")) UiLang::Set(lg); // (test: the launcher in a language)
     t = ThemeNamed(ConfigValue(cfg, "list_colour"));
+    SeasonOn() = ConfigValue(cfg, "list_season") != "0";
     b = Background();
     t.background = nullptr;
     if (ConfigValue(cfg, "list_background") != "picture") return;
@@ -2412,7 +2579,7 @@ inline void LookSave()
 }
 // The background: the chosen game's picture, blurred as the pause menu blurs the paused game
 // (made again only when the game or the window changes); a calm blue without one.
-inline void GlassBackdrop(Canvas& c, const Game* g)
+inline bool GlassBackdropBase(Canvas& c, const Game* g)
 {
     static std::string key;
     static int kw = 0, kh = 0;
@@ -2420,11 +2587,12 @@ inline void GlassBackdrop(Canvas& c, const Game* g)
     const LookPrefs& lp = Look();
     const bool custom = lp.backdrop == "colour", own = lp.backdrop == "picture" && !lp.pic[5].empty(), plain = lp.backdrop == "plain" || (lp.backdrop == "picture" && lp.pic[5].empty());
     const std::string k = !custom && !plain && g && !g->art.empty() ? g->rom + "#" + std::to_string(g->art[(size_t)Art * Art / 2 + Art / 2]) : std::string();
-    const std::string kk = k + "|" + lp.backdrop + "|" + std::to_string(lp.blur) + "|" + std::to_string(lp.dim) + "|" + lp.col[5] + "|" + lp.pic[5] + "|" + HubDir();
-    if (kk == key && kw == c.w && kh == c.h && c.backdrop.size() == (size_t)c.w * c.h) return;
+    const bool snow = SnowNow();
+    const std::string kk = k + "|" + lp.backdrop + "|" + std::to_string(lp.blur) + "|" + std::to_string(lp.dim) + "|" + lp.col[5] + "|" + lp.pic[5] + "|" + HubDir() + (snow ? "|snow" : "");
+    if (kk == key && kw == c.w && kh == c.h && c.backdrop.size() == (size_t)c.w * c.h) return false;
     key = kk; kw = c.w; kh = c.h;
     // (A colour of the player's own: just that, as chosen.)
-    if (custom && !own) { c.backdrop.assign((size_t)c.w * c.h, LookRgb(5)); return; }
+    if (custom && !own) { c.backdrop.assign((size_t)c.w * c.h, LookRgb(5)); return true; }
     std::vector<uint32_t> src((size_t)c.w * c.h);
     // (Your picture: read once, again when it changes; then only blurred and dimmed as chosen.)
     static Glass::Picture pic;
@@ -2473,6 +2641,21 @@ inline void GlassBackdrop(Canvas& c, const Game* g)
                 src[(size_t)y * c.w + x] = 0xFF000000u | (r << 16) | (gg << 8) | b;
             }
     Glass::MakeBackdrop(c.backdrop, src.data(), c.w, c.h, Look().blur, Look().dim);
+    return true;
+}
+inline void GlassBackdrop(Canvas& c, const Game* g)
+{
+    // (CHRISTMAS SNOW: the background as made, kept; the pile drawn over a copy of it each step.)
+    static std::vector<uint32_t> plain;
+    static int step = -2;
+    const bool made = GlassBackdropBase(c, g);
+    if (made) plain = c.backdrop;
+    const int now = SnowStep();
+    if (!made && now == step) return;
+    step = now;
+    if (plain.size() != c.backdrop.size()) return;
+    c.backdrop = plain;
+    if (now >= 0) DrawSnow(c.backdrop, c.w, c.h, SnowPile());
 }
 
 // The ROMs page's list: every ROM found, those taken off the list too (hidden), with the player's names
@@ -2548,8 +2731,8 @@ inline bool SetConfigLine(const std::string& cfg, const std::string& key, const 
     return true;
 }
 // Sort on the tab bar: the next order, and how it is named.
-inline const char* NextSort(const std::string& now) { return now == "favourites" ? "recent" : now == "recent" ? "original" : "favourites"; }
-inline const char* SortLabel(const std::string& k) { return k == "favourites" ? "Favourites First" : k == "recent" ? "Recently Played" : "Original"; }
+inline const char* NextSort(const std::string& now) { return now == "favourites" ? "recent" : now == "recent" ? "az" : now == "az" ? "original" : "favourites"; }
+inline const char* SortLabel(const std::string& k) { return k == "favourites" ? "Favourites First" : k == "recent" ? "Recently Played" : k == "az" ? "A To Z" : "Original"; }
 // The tab bar's tools under a point (1 +, 2 Search, 3 Sort; 0 none).
 inline int ToolAt(int x, int y)
 {
@@ -2560,9 +2743,9 @@ inline int ToolAt(int x, int y)
     return 0;
 }
 // The keyboard's title, line and done key for what it is for (GlassFocus::kbFor).
-inline const char* KbTitle() { const int k = Focus().kbFor; return k == 6 ? "THEME CODE" : k == 5 ? "THEME NAME" : k == 4 ? "TRADE CODE" : k == 1 ? "NEW TAB" : k == 2 ? "SEARCH" : k == 3 ? "RENAME TAB" : "RENAME"; }
-inline const char* KbPrompt() { const int k = Focus().kbFor; return k == 6 ? "A Theme Code" : k == 5 ? "Your Theme's Name" : k == 4 ? "The Other Player's Code" : k == 1 || k == 3 ? "Tab Name" : k == 2 ? "Part Of A Game's Name" : "The Game's Own Name"; }
-inline const char* KbDone() { const int k = Focus().kbFor; return k == 6 ? "Get It" : k == 4 ? "Join" : k == 1 ? "Make Tab" : k == 2 ? "Search" : "Save"; }
+inline const char* KbTitle() { const int k = Focus().kbFor; return k == 8 ? "COVER ART KEY" : k == 7 ? "SEARCH SETTINGS" : k == 6 ? "THEME CODE" : k == 5 ? "THEME NAME" : k == 4 ? "TRADE CODE" : k == 1 ? "NEW TAB" : k == 2 ? "SEARCH" : k == 3 ? "RENAME TAB" : "RENAME"; }
+inline const char* KbPrompt() { const int k = Focus().kbFor; return k == 8 ? "Your SteamGridDB API Key" : k == 7 ? "A Word: Turbo, Rebind, Language..." : k == 6 ? "A Theme Code" : k == 5 ? "Your Theme's Name" : k == 4 ? "The Other Player's Code" : k == 1 || k == 3 ? "Tab Name" : k == 2 ? "Part Of A Game's Name" : "The Game's Own Name"; }
+inline const char* KbDone() { const int k = Focus().kbFor; return k == 8 ? "Save" : k == 7 ? "Search" : k == 6 ? "Get It" : k == 4 ? "Join" : k == 1 ? "Make Tab" : k == 2 ? "Search" : "Save"; }
 // Add To Tab (the game's menu): the player's tabs, each marked if the game is in it, New Tab and Close.
 inline void OpenAddToTab(const std::string& rom)
 {
@@ -2725,9 +2908,9 @@ inline void OpenSortMenu(const std::string& cur)
     F.dialog = 16;
     F.dTitle = "Sort Games By";
     F.dMsg = "How the games are put in order, on every tab.";
-    F.dItems = { "Original", "Favourites First", "Recently Played", "Close" };
-    F.dPaths = { "#sort:", "#sort:favourites", "#sort:recent", "#close" };
-    F.drow = cur == "favourites" ? 1 : cur == "recent" ? 2 : 0;
+    F.dItems = { "Original", "Favourites First", "Recently Played", "A To Z", "Close" };
+    F.dPaths = { "#sort:", "#sort:favourites", "#sort:recent", "#sort:az", "#close" };
+    F.drow = cur == "favourites" ? 1 : cur == "recent" ? 2 : cur == "az" ? 3 : 0;
 }
 inline int TabDialogPick(const std::string& pick, int& tab, std::string& note)
 {
@@ -3093,12 +3276,16 @@ inline bool MonIcon(int species, bool egg, std::vector<uint32_t>& out)
         if (!tried3)
         {
             tried3 = true;
-            for (const Game& g : RomList())
-                if (g.known && g.platform == N3DS && Icons3ds::Load(g.rom, set3))
-                {
-                    fprintf(stderr, "[hub] Kalos and Alola icons from %s: %zu\n", g.rom.c_str(), set3.icons.size());
-                    break;
-                }
+            // (A game's own dump first: a ROM hack's icons may be its own.)
+            bool found = false;
+            for (int hacks = 0; hacks < 2 && !found; hacks++)
+                for (const Game& g : RomList())
+                    if (g.known && g.platform == N3DS && g.hack == (hacks == 1) && Icons3ds::Load(g.rom, set3))
+                    {
+                        fprintf(stderr, "[hub] Kalos and Alola icons from %s: %zu\n", g.rom.c_str(), set3.icons.size());
+                        found = true;
+                        break;
+                    }
         }
         if (Icons3ds::Icon(set3, species, out)) return true;
     }
@@ -5404,7 +5591,7 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
     const int L = sp.bannerX, R = sp.bannerX + sp.bannerW, top = sp.pageTop > 0 ? sp.pageTop : barH + (int)((portP ? 10 : 18) * u), bottom = sp.pageBottom > 0 ? sp.pageBottom : PhoneLook() && c.h > c.w && sp.navY > 0 ? sp.navY - (int)(12 * u) : c.h - (int)((LargeUi() ? 38 : ShortNow() ? 14 : 64) * u); // (a phone sideways: the panels run to the foot of the screen, the back button is in the bar)
     const float titleY = sp.pageTitleY > 0 ? (float)sp.pageTitleY : barH * 0.5f;
     GT(c, sp.tabsX + (int)(6 * u), titleY, F.page == SIDE_ROMS ? "ROMs" : F.page == SIDE_HUB ? (Mover().open ? "Move Pok\xC3\xA9mon" : HubMode() == 1 ? "Cloud Saves" : HubMode() == 2 ? "Trade" : HubMode() == 3 ? SavesTitle() : HubMode() == 4 ? std::string("Pok\xC3\xA9" "dex") : std::string("Hub")) : F.page == SIDE_SETTINGS ? (F.pageTitle.empty() ? std::string("Settings") : F.pageTitle) : F.page == SIDE_LAUNCHER ? (LauncherMode() == 1 ? "Theme Editor" : LauncherMode() == 2 ? "My Themes" : LauncherMode() == 3 ? "Theme Library" : LauncherMode() == 5 ? "Theme Gallery" : LauncherMode() == 4 ? "Font" : "Launcher") : "About", 26 * u, text, true);
-    const std::string where = std::string("Fulldex   \xC2\xB7   ") + PlatformLabel();
+    const std::string where = std::string("FullDex   \xC2\xB7   ") + PlatformLabel();
     if (!ShortNow() && !portP) GT(c, R - GW(where, 16 * u, true), titleY, where, 16 * u, hint, true);
     if (F.page == SIDE_ROMS)
     {
@@ -6430,8 +6617,11 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
         lk.unlock();
         const int moverGames = (int)MoverGames().size();
         const bool stkP = PhoneLook() && c.h > c.w; const int rw = stkP ? R - L : SideRw(R - L, 400, u), gap = (int)(18 * u), lw2 = stkP ? R - L : R - L - rw - gap, lhP = stkP ? (int)((bottom - top) * 0.55f) : bottom - top, dTopP = stkP ? top + lhP + gap : top, dHP = stkP ? bottom - dTopP : bottom - top, pad = (int)(14 * u);
-        const int n = HubTopRows(), rowH = (int)((n > 4 ? 64 : 72) * u), rg = (int)((n > 4 ? 8 : 10) * u);
+        const int n = HubTopRows(), rg = (int)((n > 4 ? 8 : 10) * u);
+        // (Taller rows when there is room: five short ones left half the box empty.)
+        const int rowH = std::max((int)((n > 4 ? 64 : 72) * u), std::min((int)(92 * u), (lhP - 2 * (int)(14 * u)) / std::max(1, n) - rg));
         const HubLink::Status link = HubLink::Snapshot();
+        int chosenIcon = Glass::I_GLOBE; std::string chosenSt; uint32_t chosenCol = 0;
         Menu::FrostBox(c, solid, L, top, lw2, lhP, 18 * u);
         F.prow = std::max(0, std::min(F.prow, n - 1));
         F.pact = -1;
@@ -6491,7 +6681,9 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
                 sub = "Between your own games, as a trade would";
                 st = std::to_string(moverGames) + (moverGames == 1 ? " Save" : " Saves");
             }
-            Glass::DrawIcon(c, i == 0 ? Glass::I_GLOBE : i == 2 ? Glass::I_PEOPLE : i == 3 ? Glass::I_CHAT : i == 4 ? Glass::I_GRID : Glass::I_POKEBALL, rx + 30 * u, mid, 12 * u, text);
+            const int icon = i == 0 ? Glass::I_GLOBE : i == 2 ? Glass::I_PEOPLE : i == 3 ? Glass::I_CHAT : i == 4 ? Glass::I_GRID : Glass::I_POKEBALL;
+            if (i == F.prow) { chosenIcon = icon; chosenSt = st; chosenCol = col; }
+            Glass::DrawIcon(c, icon, rx + 30 * u, mid, 12 * u, text);
             GT(c, rx + (int)(60 * u), mid - 11 * u, name, 18 * u, text, true);
             const int chipW = GW(st, 12 * u, true) + (int)(20 * u), chipX = rx + rww - (int)(46 * u) - chipW;
             GTFit(c, rx + (int)(60 * u), mid + 13 * u, sub, 13 * u, chipX - (rx + (int)(60 * u)) - (int)(12 * u), hint, false);
@@ -6585,6 +6777,18 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
             para("They can go to a newer game, never an older one. Fulldex says first what one would lose on the way, and backs up both saves before it writes them.", hint, 13 * u);
             cell(ix, y, iw, "Games With A Save", std::to_string(moverGames));
             y += (int)(56 * u);
+        }
+        // (The space under the words: its icon large in a glass circle and how it stands, as the
+        // settings' pages have; not for Discord, whose code is there.)
+        // (Smaller where there is less room: a phone held upright, the preview under the rows.)
+        const int roomTop = y, roomBottom = dTopC + dHP - (int)(16 * u), d = std::min((int)(120 * u), roomBottom - roomTop - (int)(70 * u));
+        if (F.prow != 3 && d >= (int)(56 * u))
+        {
+            const int cx = ix + iw / 2, cy = roomTop + (roomBottom - roomTop - d - (int)(46 * u)) / 2;
+            Glass::Round(c, cx - d / 2, cy, d, d, d * 0.5f, 0x400A111C);
+            Glass::Rim(c, cx - d / 2, cy, d, d, d * 0.5f, std::max(1.0f, 1.4f * u), 0x80, 0x18);
+            Glass::DrawIcon(c, chosenIcon, (float)cx, cy + d * 0.5f, d * 0.25f, text);
+            if (!chosenSt.empty()) { const int sw = GW(chosenSt, 18 * u, true); GT(c, cx - sw / 2, cy + d + (int)(30 * u), chosenSt, 18 * u, chosenCol ? chosenCol : text, true); }
         }
         return;
     }
@@ -7210,7 +7414,7 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
         static const char* const licUrl[6] = { "https://github.com/mamesj/fulldex", "https://github.com/melonDS-emu/melonDS", "https://github.com/lidor30/pokedaisy",
             "https://github.com/switchbrew/nx-hbloader", "https://mgba.io", "https://github.com/mamesj/fulldex/blob/main/frontend/fonts/FONT-LICENSES.txt" };
         static const char* lic[][2] = {
-            { "Fulldex", "GPL-3.0-or-later" }, { "melonDS", "GPL-3.0" }, { "Pok\xC3\xA9" "Daisy readers", "GPL-3.0" },
+            { "FullDex", "GPL-3.0-or-later" }, { "melonDS", "GPL-3.0" }, { "Pok\xC3\xA9" "Daisy readers", "GPL-3.0" },
             { "HOME Menu icon loader (nx-hbloader)", "GPL-3.0" }, { "mGBA", "MPL-2.0" }, { "The launcher's fonts", "SIL Open Font License" } };
         // (LargeUi: the licence under the name, as both on one line ran into each other.)
         const bool twoLine = LargeUi();
@@ -7383,6 +7587,20 @@ inline void DrawMusicSquare(Canvas& c, int x, int y, int sz, float u)
     Glass::DrawIcon(c, Glass::I_PREV, cx - gap, cy, 6.5f * u, m.canPrev ? ink : inkOff);
     Glass::DrawIcon(c, Glass::I_NEXT, cx + gap, cy, 6.5f * u, m.canNext ? ink : inkOff);
 }
+// The colour to write `ink` in over what is drawn at (x, y, w, h) already: kept where it stands out,
+// otherwise near black on a light background or near white on a dark one (a light theme's picture under
+// the white hints at the bottom left them unreadable).
+inline uint32_t InkOver(const Canvas& c, int x, int y, int w, int h, uint32_t ink)
+{
+    auto luma = [](uint32_t p) { return (int)(((p >> 16) & 255) * 299 + ((p >> 8) & 255) * 587 + (p & 255) * 114) / 1000; };
+    long long sum = 0, n = 0;
+    for (int yy = std::max(0, y); yy < std::min(c.h, y + h); yy += 2)
+        for (int xx = std::max(0, x); xx < std::min(c.w, x + w); xx += 2) { sum += luma(c.px[(size_t)yy * c.w + xx]); n++; }
+    if (n == 0) return ink;
+    const int bg = (int)(sum / n), fg = luma(ink);
+    if (std::abs(fg - bg) >= 90) return ink;
+    return bg > 128 ? 0xFF141414u : 0xFFF5F5F5u;
+}
 inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, int tab, int selected, int& scroll,
                       const std::string& note, const std::string& hintText, bool follow, bool onTabs, bool settingsChosen,
                       int menuGame = -1)
@@ -7419,6 +7637,7 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
         key += "/diag" + std::to_string(DiagnosticsDone() ? DiagnosticsResult() : 0) + (DiagnosticsPressed() ? "p" : "");
     if (Focus().page >= 0) key += "/scroll" + std::to_string(Focus().dScroll) + "," + std::to_string(Focus().rScroll) + "," + std::to_string(Focus().nScroll);
     key += GridOnly() ? "/grid-only" : "/banner";
+    key += "/snow" + std::to_string(SnowStep());
     for (const Game& g : games) key += "|" + g.rom + g.customName + (g.favourite ? "*" : "") + sig(g) + (g.soonAt ? ComingSoonText(g) : std::string());
     static std::vector<uint32_t> base;
     static std::string baseKey;
@@ -7471,10 +7690,12 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
             for (int i = 0; i < count; i++)
                 if (GW(name, npx, true) > iw - GW(tag, 13 * u, true) - (int)(14 * u)) tag = tags[i];
         }
-        const int room = iw - GW(tag, 13 * u, true) - (int)(14 * u);
-        while (npx > 10 * u && GW(name, npx, true) > room) npx -= u;
-        GT(c, ix + (int)(4 * u), cy, name, npx, text, true);
+        // (Room for what is drawn at the right: Not Playable is wider than the tag, and a long name ran into it.)
         const std::string sub = !g.known && !g.comingSoon ? "Not Playable" : tag;
+        const int room = iw - GW(sub, 13 * u, true) - (int)(14 * u);
+        while (npx > 10 * u && GW(name, npx, true) > room) npx -= u;
+        while (name.size() > 4 && GW(name, npx, true) > room) name = name.substr(0, name.size() - 3) + "..";
+        GT(c, ix + (int)(4 * u), cy, name, npx, text, true);
         GT(c, ix + iw - (int)(4 * u) - GW(sub, 13 * u, true), cy, sub, 13 * u, !g.known && !g.comingSoon ? 0xFFF2A08Au : hint, true);
         if (g.favourite) Glass::DrawIcon(c, Glass::I_SPARKLE, ix + iw - 14 * u, iy + 14 * u, 7 * u, 0xFFFFFFFFu);
         // (Its save kept in the cloud: a cloud in the corner; amber when it changed on both.)
@@ -7730,11 +7951,16 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
     bool anyGame = !SearchText().empty();
     for (const Game& g : games) anyGame |= !g.comingSoon;
     // "Your Games" and how many.
-    if (anyGame && !PanelOn() && !TilesOn() && !PhoneLook()) GT(c, sp.tabsX, sp.headY + 14 * u, SearchText().empty() ? std::string("Your Games") : "Results For \"" + SearchText() + "\"", 24 * u, text, true);
+    if (anyGame && !PanelOn() && !TilesOn() && !PhoneLook())
+    {
+        // (On a light background of the player's own, the heading, the count and the empty list's line turn dark, as the hints do.)
+        const std::string head = SearchText().empty() ? std::string("Your Games") : "Results For \"" + SearchText() + "\"";
+        GT(c, sp.tabsX, sp.headY + 14 * u, head, 24 * u, InkOver(c, sp.tabsX, (int)(sp.headY + 14 * u - 14 * u), GW(head, 24 * u, true), (int)(28 * u), text), true);
+    }
     if (anyGame && !PanelOn() && !TilesOn() && !PhoneLook())
     {
         const std::string n = std::to_string(v.spots.size()) + (v.spots.size() == 1 ? " Game" : " Games");
-        GT(c, sp.bannerX + sp.bannerW - GW(n, 16 * u, true), sp.headY + 14 * u, n, 16 * u, hint, true);
+        GT(c, sp.bannerX + sp.bannerW - GW(n, 16 * u, true), sp.headY + 14 * u, n, 16 * u, InkOver(c, sp.bannerX + sp.bannerW - GW(n, 16 * u, true), (int)(sp.headY + 4 * u), GW(n, 16 * u, true), (int)(20 * u), hint), true);
     }
 
     // The cards (none chosen: the chosen one is drawn over them below).
@@ -7793,7 +8019,10 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
                                    : tab >= TABS ? std::string("Add Games To This Tab From A Game's Menu (A On A Game)")
                                    : tab == TAB_HOME ? "Add Games To Home From A Game's Menu (A On A Game)"
                                    : tab == TAB_HACKS ? "No Romhacks Yet" : "No " + std::string(TabLabel(tab)) + " Games Yet";
-            GT(c, (TilesHome() ? grid.gx : sp.tabsX) + (grid.cols * grid.colStep - GW(none, 16 * u, true)) / 2, (grid.top + grid.bottom) * 0.5f, none, 16 * u, hint, true);
+            {
+                const int nx = (TilesHome() ? grid.gx : sp.tabsX) + (grid.cols * grid.colStep - GW(none, 16 * u, true)) / 2;
+                GT(c, nx, (grid.top + grid.bottom) * 0.5f, none, 16 * u, InkOver(c, nx, (int)((grid.top + grid.bottom) * 0.5f - 10 * u), GW(none, 16 * u, true), (int)(20 * u), hint), true);
+            }
             if (SearchText().empty() && (!any || (tab != TAB_HOME && tab < TABS)))
             {
                 // (Add ROMs: where they go, and Choose ROMs Folder where there is one.)
@@ -8006,10 +8235,11 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
         // (from the Game Options button the menu sits under it, so the game need not be in the list shown)
         if (k >= 0 || (Focus().banner == 2 && !PhoneLook()))
         {
-            static const int icons[] = { Glass::I_PLAY, Glass::I_POKEBALL, Glass::I_SPARKLE, Glass::I_WINDOW, Glass::I_SAVE, Glass::I_LAYERS, Glass::I_BACK, Glass::I_GLOBE, Glass::I_PAD, Glass::I_SCREENS };
+            static const int icons[] = { Glass::I_PLAY, Glass::I_POKEBALL, Glass::I_SPARKLE, Glass::I_WINDOW, Glass::I_SAVE, Glass::I_LAYERS, Glass::I_BACK, Glass::I_GLOBE, Glass::I_PAD, Glass::I_SCREENS, Glass::I_SCREENS };
             const Game& g = games[mg];
 #ifdef _WIN32 // (SSR_N3DS_PC is set by n3ds.h, after this)
-            Popup3ds() = g.platform == N3DS && !g.comingSoon;
+            // (Not for a ROM hack: the Switch and phone programs play only the games' own title ids.)
+            Popup3ds() = g.platform == N3DS && !g.comingSoon && !g.hack;
 #endif
             const int n = PopupCount(), rowH = (int)(44 * u), rg = (int)(4 * u), pad = (int)(8 * u), pw = (int)(250 * u);
             const int ph = n * rowH + (n - 1) * rg + 2 * pad;
@@ -8264,7 +8494,7 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
                     GT(c, x + (kw - GW(it.key, fp * 0.9f, true)) / 2, cy, it.key, fp * 0.9f, Glass::ButtonInk(), true);
                     x += kw + (int)(fp * 0.6f);
                 }
-                GT(c, x, cy, it.act, fp, text, true);
+                GT(c, x, cy, it.act, fp, InkOver(c, x, (int)(cy - fp * 0.6f), GW(it.act, fp, true), (int)(fp * 1.2f), text), true);
                 x += GW(it.act, fp, true) + (int)(fp * 2.4f);
             }
         }
@@ -8458,6 +8688,10 @@ inline std::vector<Setting> SettingsList()
                   "WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT. CHOOSE TO PICK ANOTHER FOLDER. THE ROMS PAGE HAS THIS TOO." });
     l.push_back({ "!setup", "SET UP AGAIN", { { "", "START" } }, "", "THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO." });
 #endif
+#if (defined(_WIN32) || defined(__linux__)) && !defined(__ANDROID__) && !defined(__SWITCH__) && !defined(SSR_IOS)
+    l.push_back({ "!more_roms", "MORE ROM FOLDERS", { { "", "ADD" } }, "",
+                  "MORE FOLDERS WITH ROMS, LOOKED IN AS THE ROMS FOLDER IS (AND THE FOLDERS INSIDE THEM). CHOOSE TO ADD ONE; CHOOSE ONE ALREADY ADDED TO TAKE IT OUT AGAIN. THE ROMS STAY WHERE THEY ARE AND THE SAVES STAY IN THE SAVES FOLDER." });
+#endif
 #if !defined(__ANDROID__) && !defined(__SWITCH__) && !defined(SSR_IOS)
     l.push_back({ "!saves_folder", "SAVES FOLDER", { { "", "BESIDE THE ROMS" } }, "",
                   "WHERE YOUR SAVES ARE KEPT. CHOOSE A FOLDER OF YOUR OWN: YOUR SAVES AND FULLDEX FILES ARE COPIED THERE (NOTHING THERE IS REPLACED / THE OLD FOLDER STAYS AS IT IS) "
@@ -8486,6 +8720,13 @@ inline std::vector<Setting> SettingsList()
                   "TO BACK THEM UP OR SHARE THEM BETWEEN DEVICES: THEY ARE COPIED THERE (NOTHING THERE IS REPLACED) AND IT IS USED AT ONCE. "
                   "CHOOSE AGAIN TO GO BACK TO FULLDEX'S OWN." });
 #endif
+    l.push_back({ "!settings_export", "EXPORT SETTINGS", { { "", "SAVE" } }, "",
+                  "SAVES YOUR SETTINGS AS A FILE IN THE EXPORTS FOLDER BESIDE THEM, TO KEEP OR TO TAKE TO ANOTHER DEVICE. YOUR FOLDERS AND RETROACHIEVEMENTS LOGIN ARE LEFT OUT." });
+    l.push_back({ "!settings_import", "IMPORT SETTINGS", { { "", "LOAD" } }, "",
+                  "LOADS THE SETTINGS FILE FROM THE EXPORTS FOLDER (PUT ONE THERE FROM ANOTHER DEVICE). YOUR FOLDERS AND RETROACHIEVEMENTS LOGIN STAY AS THEY ARE." });
+    l.push_back({ "!cover_key", "COVER ART KEY", { { "", "ADD" } }, "",
+                  "YOUR OWN STEAMGRIDDB KEY, SO FIND ARTWORK ONLINE BRINGS A GAME'S COVER IN BY ITSELF. IT IS FREE: SIGN IN AT STEAMGRIDDB, OPEN PREFERENCES, THEN API, AND COPY THE KEY HERE. "
+                  "OR SAVE IT IN A FILE NAMED STEAMGRIDDB-KEY.TXT BESIDE FULLDEX. ONLY THE GAME'S NAME IS SENT." });
     l.push_back({ "!releases", "RELEASE PAGE", { { "", "OPEN" } }, "",
                   "OPENS THE LIST OF RELEASES ON GITHUB: THE CHANGES IN EACH VERSION, AND THE DOWNLOADS." });
     l.push_back({ nullptr, "RELEASE NOTES", {}, "",
@@ -8595,6 +8836,9 @@ inline std::vector<Setting> SettingsList()
     // The interface's language (UiLang, ui_lang.h), the first group in the settings, LANGUAGE, on its own.
     l.insert(l.begin(), { "list_lang", "LANGUAGE", UiLang::Choices(), "auto",
                           "THE LANGUAGE OF THE GAME LIST, THE SETTINGS AND THE PAUSE MENU (NOT OF THE GAMES)." });
+    l.push_back({ "list_row_desc", "DESCRIPTIONS UNDER OPTIONS", onOff, "1",
+                  "A LINE ON WHAT EACH OPTION DOES, UNDER ITS NAME (THE WHOLE TEXT IS BESIDE THE LIST). OFF: THE NAMES ONLY, MORE OF THEM ON THE PAGE." });
+    l.push_back({ "list_season", "CHRISTMAS SNOW", onOff, "1", "IN DECEMBER, SNOW ON THE GAME LIST'S BACKGROUND. OFF: THE BACKGROUND AS YOU SET IT, ALL YEAR." });
     size_t extraCount;const auto* extras=OptionalFeatures::Options(extraCount);
     for(size_t i=0;i<extraCount;i++)
     {
@@ -8654,7 +8898,8 @@ inline const std::vector<SettingsGroup>& SettingsGroups()
 {
     static const std::vector<SettingsGroup> g = {
         // (What each holds is listed under it: its options' names, ShowGroups.)
-        { "!group0", "LANGUAGE", "" },
+        // (GENERAL: language, volume and shortcuts, each a group of one option before, three rows to open for one choice each.)
+        { "!group0", "GENERAL", "" },
         { "!group1", "DISPLAY", "" },
         { "!group2", "SOUND", "" },
         { "!group3", "GRAPHICS", "" },
@@ -8673,8 +8918,10 @@ inline int GroupOf(const Setting& s)
     if (s.key && (!strcmp(s.key, "!updates") || !strcmp(s.key, "!releases"))) return 8;
     if (s.key && !strcmp(s.key,"!favourite")) return 6;
     if (s.key && !strcmp(s.key, "!saves_folder")) return 6; // (GAME LIST)
-    if (s.key && !strcmp(s.key, "!roms_folder")) return 6;
+    if (s.key && (!strcmp(s.key, "!roms_folder") || !strcmp(s.key, "!more_roms"))) return 6;
     if (s.key && !strcmp(s.key, "!setup")) return 6;
+    if (s.key && !strncmp(s.key, "!settings_", 10) && strcmp(s.key, "!settings_folder")) return 6; // (EXPORT / IMPORT SETTINGS)
+    if (s.key && !strcmp(s.key, "!cover_key")) return 6;
     if (s.key && (!strcmp(s.key, "!folders") || !strcmp(s.key, "!states_folder") || !strcmp(s.key, "!cheats_folder") || !strcmp(s.key, "!settings_folder"))) return 6;
     if (!s.key) return !strcmp(s.name, "KEYS AND BUTTONS") ? 3 : !strcmp(s.name, "RELEASE NOTES") ? 8 : 7;
     if (!strncmp(s.key,"extra_",6)) return 9;
@@ -8685,12 +8932,60 @@ inline int GroupOf(const Setting& s)
     static const char* controls[] = { "start_button", "buttons", "pad_touch", "fast_button" };
     for (const char* k : display)
         if (!strcmp(s.key, k)) return 1;
-    if (!strcmp(s.key, "volume")) return 2;
+    if (!strcmp(s.key, "volume")) return 0; // (GENERAL; group 2, SOUND, is empty and not listed)
     for (const char* k : controls)
         if (!strcmp(s.key, k)) return 4;
     if (!strcmp(s.key, "!keys")) return 4;
-    if (s.key[0] == '!') return 5; // (DESKTOP SHORTCUTS, HOME MENU ICONS)
+    if (s.key[0] == '!') return 0; // (DESKTOP SHORTCUTS, HOME MENU ICONS: GENERAL; group 5 is empty and not listed)
     return 3;
+}
+
+// SEARCH SETTINGS (the first row of the settings): what was searched for, and the other words an
+// option is known by, so "turbo" finds FAST FORWARD BUTTON and "rebind" KEYS AND BUTTONS.
+inline std::string& SettingsQuery() { static std::string q; return q; }
+inline const char* SettingSynonyms(const char* key)
+{
+    static const std::pair<const char*, const char*> k[] = {
+        { "fast_button", "turbo speed up fast forward ff hold toggle" }, { "ff_low_res", "turbo fast forward speed" },
+        { "!keys", "rebind remap bind map keys buttons keyboard controller hotkeys" }, { "buttons", "abxy nintendo xbox playstation swap layout" },
+        { "start_button", "pause menu start select" }, { "pad_touch", "mouse pointer cursor stick touch" },
+        { "aspect", "widescreen 16:9 4:3 stretch ratio shape" }, { "view", "layout screens dual single merged hybrid side by side vertical" },
+        { "large_screen", "big screen layout" }, { "fullscreen", "window windowed full screen borderless" }, { "smooth", "blur sharp scaling pixels filter" },
+        { "screen_filter", "shader crt scanlines lcd retro filter" }, { "gba_lcd", "shader lcd grid gba" }, { "show_fps", "framerate frames performance" },
+        { "fps60", "framerate frames smooth 60fps" }, { "wide", "widescreen world 16:9" }, { "wide_lines", "resolution quality detail upscale hd" },
+        { "busy_detail", "performance lag slow" }, { "volume", "sound music audio mute quiet loud" },
+        { "ra", "achievements cheevos trophies" }, { "!ra_login", "achievements account login sign in" },
+        { "!updates", "update version new download upgrade" }, { "!releases", "changelog notes version new" },
+        { "list_lang", "language translate idioma sprache langue lingua" }, { "list_season", "christmas xmas snow winter december" },
+        { "list_row_desc", "help text description explain" }, { "!shortcuts", "desktop icons shortcut" }, { "!forwarders", "home menu icons forwarder" },
+        { "!saves_folder", "saves location sync dropbox onedrive syncthing cloud" }, { "!roms_folder", "roms games folder location where" },
+        { "!more_roms", "roms games folders" }, { "!cover_key", "box art cover artwork picture steamgriddb api key download" }, { "!setup", "first start wizard again reset" }, { "!folders", "tidy folders organise organize" },
+        { "ui_size", "text size font big small zoom scale" },
+        { "!settings_export", "backup copy transfer move devices export save" }, { "!settings_import", "backup copy transfer move devices import load restore" }, { "battle_buttons", "battle menu touch buttons" } };
+    for (const auto& e : k)
+        if (key && !strcmp(key, e.first)) return e.second;
+    return "";
+}
+// Whether an option has every word of q in its name, what it does (in English and the player's
+// language), its key or its other words.
+inline bool SettingMatches(const Setting& s, const std::string& q)
+{
+    auto low = [](std::string t) { for (char& ch : t) if (ch >= 'A' && ch <= 'Z') ch = (char)(ch - 'A' + 'a'); return t; };
+    const std::string hay = low(std::string(s.name) + " " + (s.text ? s.text : "") + " " + UiLang::Tr(s.name) + " " + (s.text ? UiLang::Tr(s.text) : std::string()) + " " +
+                                (s.key ? s.key : "") + " " + SettingSynonyms(s.key));
+    const std::string ql = low(q);
+    bool any = false;
+    for (size_t at = 0; at < ql.size();)
+    {
+        size_t end = ql.find(' ', at);
+        if (end == std::string::npos) end = ql.size();
+        const std::string w = ql.substr(at, end - at);
+        at = end + 1;
+        if (w.empty()) continue;
+        any = true;
+        if (hay.find(w) == std::string::npos) return false;
+    }
+    return any;
 }
 
 struct SettingsPage
@@ -8743,6 +9038,9 @@ struct SettingsPage
         group = -1;
         items.clear();
         int row = 0;
+        // (SEARCH SETTINGS first: its keyboard is the game list's.)
+        searchText = SettingsQuery().empty() ? std::string("SEARCH") : "\"" + SettingsQuery() + "\"";
+        items.push_back({ "!search", "SEARCH SETTINGS", { { "", searchText } }, "", "FIND AN OPTION BY A WORD: ITS NAME, WHAT IT DOES OR ANOTHER WORD FOR IT (TURBO, REBIND, BOX ART)." });
         for (int g = 0; g < (int)SettingsGroups().size(); g++)
         {
             bool any = false;
@@ -8751,12 +9049,29 @@ struct SettingsPage
             if (g == sel) row = (int)items.size();
             const SettingsGroup& sg = SettingsGroups()[g];
             std::string names;
+            int count = 0;
+            const Setting* only = nullptr;
             for (const Setting& s : all)
-                if (GroupOf(s) == g) names += (names.empty() ? "" : " / ") + UiLang::Tr(s.name);
-            groupText[g] = names + ".";
+                if (GroupOf(s) == g) { names += (names.empty() ? "" : " / ") + UiLang::Tr(s.name); count++; only = &s; }
+            // (A group of one option says what that option does: LANGUAGE said just "Language.")
+            groupText[g] = count == 1 && only && only->text && *only->text ? UiLang::Tr(only->text) : names + ".";
             items.push_back({ sg.key, sg.name, { { "", ">" } }, "", groupText[g].c_str() });
         }
         selected = row;
+        scroll = 0;
+        follow = true;
+    }
+    std::string searchText;
+    static const int kSearchGroup = 10; // (group: the options found by SEARCH SETTINGS)
+    // The options that match q (SettingMatches), as a group of their own; B goes back to the groups.
+    void Search(const std::string& q)
+    {
+        group = kSearchGroup;
+        items.clear();
+        for (const Setting& s : all)
+            if (SettingMatches(s, q)) items.push_back(s);
+        if (items.empty()) items.push_back({ nullptr, "NOTHING FOUND", {}, "", "NO OPTION HAS THAT WORD. TRY ANOTHER, OR ONE OF THE GROUPS." });
+        selected = 0;
         scroll = 0;
         follow = true;
     }
@@ -8775,7 +9090,8 @@ struct SettingsPage
     bool Back()
     {
         if (group < 0) return false;
-        ShowGroups(group);
+        ShowGroups(group == kSearchGroup ? -1 : group);
+        if (group < 0 && selected < 0) selected = 0;
         return true;
     }
     std::string Stored(const std::string& key) const
@@ -8841,6 +9157,7 @@ struct SettingsPage
                 found = true;
             }
         if (!found) lines.push_back(line);
+        if (!strcmp(s.key, "list_season")) SeasonOn() = s.values[next].first != "0";
         if (!strcmp(s.key, "wide_lines"))
         {
             // Match the in-game menu: choosing a manual resolution disables automatic
@@ -8885,7 +9202,8 @@ struct SettingsPage
         c.Fill(0, 0, c.w, c.h, th.bg);
         c.Fill(0, 0, c.w, (c.h > c.w ? 43 : 22) * s, th.band);
         c.Fill(0, (c.h > c.w ? 43 : 22) * s, c.w, th.bandLineH * s, th.bandLine);
-        const std::string title = group < 0 ? "SETTINGS" : std::string("SETTINGS: ") + UiLang::Tr(SettingsGroups()[group].name);
+        const std::string title = group < 0 ? "SETTINGS" : group >= (int)SettingsGroups().size() ? std::string("SETTINGS: ") + UiLang::Tr("SEARCH")
+                                                                              : std::string("SETTINGS: ") + UiLang::Tr(SettingsGroups()[group].name);
         int titleScale=s+1;
         while(titleScale>1 && Canvas::TextWidth(title,titleScale)>c.w-8)--titleScale;
         c.Text((c.w-Canvas::TextWidth(title,titleScale))/2,6*s,title,titleScale,th.title);
@@ -8965,11 +9283,11 @@ inline std::string SettingSentence(const std::string& s)
 {
     for (char ch : s) if (ch >= 'a' && ch <= 'z') return s;
     static const char* const keep[] = { "FPS", "HUD", "GBA", "DS", "3D", "2D", "PC", "OK", "B", "X", "L", "R", "ZL", "ZR", "MB", "GPU",
-                                        "CPU", "JIT", "LCD", "ROM", "ROMS", "SD", "HOME", "USB", "AUTO", "PS", "NDS", "UI", "4X", "2X", "16:9" };
+                                        "CPU", "JIT", "LCD", "ROM", "ROMS", "SD", "HOME", "USB", "AUTO", "PS", "NDS", "UI", "4X", "2X", "16:9", "API" };
     static const std::pair<const char*, const char*> spelt[] = { { "POKEMON", "Pok\xC3\xA9mon" }, { "POKEDEX", "Pok\xC3\xA9" "dex" },
         { "GITHUB", "GitHub" }, { "RETROACHIEVEMENTS", "RetroAchievements" }, { "XBOX", "Xbox" }, { "JOY", "Joy" },
-        { "MISSIONCONTROL", "MissionControl" }, { "SYS", "sys" }, { "FULLDEX", "Fulldex" }, { "WINDOWS", "Windows" }, { "MAC", "Mac" },
-        { "LINUX", "Linux" }, { "ANDROID", "Android" }, { "IPHONE", "iPhone" }, { "SWITCH", "Switch" }, { "STEAM", "Steam" } };
+        { "MISSIONCONTROL", "MissionControl" }, { "SYS", "sys" }, { "FULLDEX", "FullDex" }, { "WINDOWS", "Windows" }, { "MAC", "Mac" },
+        { "LINUX", "Linux" }, { "ANDROID", "Android" }, { "IPHONE", "iPhone" }, { "SWITCH", "Switch" }, { "STEAM", "Steam" }, { "STEAMGRIDDB", "SteamGridDB" }, { "TXT", "txt" } };
     std::string out;
     bool start = true;
     size_t i = 0;
@@ -8986,7 +9304,7 @@ inline std::string SettingSentence(const std::string& s)
         if (w == "CON" && out.size() >= 4 && out.compare(out.size() - 4, 4, "Joy-") == 0) { w = "Con"; kept = true; }
         // (Y: the button in English; in the other languages the Spanish "y" (and) is far more
         // often meant, so there only as the button, as A below: "Y el menú", not "Y el menÚ".)
-        if (w == "Y" && UiLang::lang == 0) kept = true;
+        if (w == "Y" && UiLang::IsEnglish(UiLang::lang)) kept = true;
         else if (w == "A" || w == "Y")
         {
             // (The button: before ":" or "/", before PLAYS / BUTTON, after "/" or THE.)
@@ -9007,9 +9325,10 @@ inline std::string SettingSentence(const std::string& s)
 // The icon a settings row has on the glass page: its group's for a group, else its own (or its group's).
 inline int SettingIcon(const Setting& s, int group)
 {
-    static const int groupIcon[] = { Glass::I_GLOBE, Glass::I_MONITOR, Glass::I_SPEAKER, Glass::I_LAYERS, Glass::I_PAD, Glass::I_WINDOW,
+    static const int groupIcon[] = { Glass::I_GEAR, Glass::I_MONITOR, Glass::I_SPEAKER, Glass::I_LAYERS, Glass::I_PAD, Glass::I_WINDOW,
                                      Glass::I_GRID, Glass::I_TROPHY, Glass::I_INFO, Glass::I_SPARKLE };
     if (s.key && !strncmp(s.key, "!group", 6)) { const int g = atoi(s.key + 6); return g >= 0 && g < 10 ? groupIcon[g] : Glass::I_GEAR; }
+    if (s.key && !strcmp(s.key, "!search")) return Glass::I_SEARCH;
     if (!s.key) return Glass::I_INFO;
     static const std::pair<const char*, int> own[] = {
         { "view", Glass::I_LAYOUT }, { "large_screen", Glass::I_EXPAND }, { "fullscreen", Glass::I_FULLSCREEN }, { "aspect", Glass::I_RATIO }, { "smooth", Glass::I_SCREENS },
@@ -9040,7 +9359,7 @@ inline void DrawSettingsPage(Canvas& c, Menu& m, const std::vector<Game>& games,
         shown += b < 128 ? (char)(start ? toupper(b) : tolower(b)) : ch;
         start = b == ' ' || b == '/' || b == '-';
     }
-    for (const auto& r : std::vector<std::pair<std::string, std::string>>{ { "Retroachievements", "RetroAchievements" }, { "Fps", "FPS" }, { "Roms", "ROMs" }, { "Rom ", "ROM " }, { "Gba", "GBA" }, { "Ds ", "DS " } })
+    for (const auto& r : std::vector<std::pair<std::string, std::string>>{ { "Retroachievements", "RetroAchievements" }, { "Fps", "FPS" }, { "Roms", "ROMs" }, { "Rom ", "ROM " }, { "Gba", "GBA" }, { "Ds ", "DS " }, { "Fulldex", "FullDex" }, { "Wfc", "WFC" } })
         for (size_t at = shown.find(r.first); at != std::string::npos; at = shown.find(r.first, at + r.second.size())) shown.replace(at, r.first.size(), r.second);
     F.page = SIDE_SETTINGS; F.side = -1; F.popup = -1; F.dialog = 0; F.onSort = false; F.pageTitle = shown;
     F.sW = 0;
@@ -9108,6 +9427,13 @@ inline void PreviewFrames(Canvas& c, const std::vector<Game>& games)
     }
 }
 
+// The settings page's title: Settings, a group's name, or what was searched for.
+inline std::string SettingsPageTitle(const SettingsPage& p)
+{
+    if (p.group < 0) return "Settings";
+    if (p.group >= (int)SettingsGroups().size()) return LauncherText::Tr("Search") + ": \"" + SettingsQuery() + "\""; // (in quotes: the page's title case leaves what was typed as it was)
+    return SettingsGroups()[p.group].name;
+}
 inline void BuildSettingsMenu(Menu& m, std::vector<int>& map, const SettingsPage& p, bool onBack)
 {
     m.items.clear();
@@ -9116,12 +9442,17 @@ inline void BuildSettingsMenu(Menu& m, std::vector<int>& map, const SettingsPage
     m.items.push_back({ "BACK", "" });
     m.items.back().kind = Menu::K_BACK;
     map.push_back(-1);
+    // DESCRIPTIONS UNDER OPTIONS (on unless turned off): each row taller, with a line on what it does.
+    const bool subs = p.Stored("list_row_desc") != "0";
+    m.rowSubs = subs;
+    m.rowTall = subs ? 1.5f : 1.0f;
     for (size_t i = 0; i < p.items.size(); i++)
     {
         const Setting& s = p.items[i];
         MenuItem it;
         it.label = UiLang::Tr(s.name);
         it.desc = SettingSentence(UiLang::Tr(s.text ? s.text : ""));
+        if (subs) it.sub = it.desc;
         it.icon = SettingIcon(s, p.group);
         if (p.group < 0) it.kind = Menu::K_LINK;
         else if (!s.key) it.kind = Menu::K_PLAIN;
@@ -9191,4 +9522,53 @@ inline void SetConfigValues(const std::string& cfg, const std::vector<std::pair<
         if (ok) std::filesystem::rename(tmp, cfg, ec);
         if (!ok || ec) fprintf(stderr, "[launcher] settings could not be saved: %s\n", cfg.c_str());
     }
+}
+
+// EXPORT SETTINGS / IMPORT SETTINGS: settings.cfg as a file in the exports folder beside it, to keep
+// or to take to another device. This device's own things stay out of it: the RetroAchievements
+// login, folders and anything that is a path.
+inline std::string SettingsExportPath(const std::string& cfg)
+{
+    const std::size_t cut = cfg.find_last_of("/\\");
+    return (cut == std::string::npos ? std::string(".") : cfg.substr(0, cut)) + "/exports/FullDex settings.cfg";
+}
+inline bool SettingPortable(const std::string& key, const std::string& value)
+{
+    if (key.empty() || key[0] == '#' || value.empty()) return false;
+    if (key == "ra_user" || key == "ra_token" || key == "seen_version" || key == "sgdb_key" || key.find("folder") != std::string::npos || key.find("roms") != std::string::npos) return false;
+    if (key.find("token") != std::string::npos || key.find("steam") != std::string::npos || key.find("window") != std::string::npos) return false;
+    return value.find('/') == std::string::npos && value.find('\\') == std::string::npos;
+}
+inline std::string ExportSettings(const std::string& cfg)
+{
+    std::vector<std::string> out;
+    const bool read = ConfigLines::ForEach(cfg, [&](const std::string& line) {
+        const std::size_t eq = line.find('=');
+        if (eq != std::string::npos && SettingPortable(line.substr(0, eq), line.substr(eq + 1))) out.push_back(line);
+    });
+    if (!read || out.empty()) return "NOTHING TO SAVE";
+    const std::string path = SettingsExportPath(cfg);
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(path).parent_path(), ec);
+    FILE* f = fopen(path.c_str(), "wb");
+    if (!f) return "COULD NOT SAVE";
+    bool ok = fprintf(f, "# FullDex settings (IMPORT SETTINGS loads them)\n") > 0;
+    for (const std::string& l : out) ok = fprintf(f, "%s\n", l.c_str()) > 0 && ok;
+    ok = fclose(f) == 0 && ok;
+    fprintf(stderr, "[launcher] settings exported: %s (%d)\n", path.c_str(), (int)out.size());
+    return ok ? "SAVED IN EXPORTS" : "COULD NOT SAVE";
+}
+inline std::string ImportSettings(const std::string& cfg)
+{
+    std::vector<std::pair<std::string, std::string>> values;
+    const std::string path = SettingsExportPath(cfg);
+    if (!ConfigLines::ForEach(path, [&](const std::string& line) {
+            const std::size_t eq = line.find('=');
+            if (eq != std::string::npos && SettingPortable(line.substr(0, eq), line.substr(eq + 1))) values.push_back({ line.substr(0, eq), line.substr(eq + 1) });
+        }))
+        return "NO FILE IN EXPORTS";
+    if (values.empty()) return "NOTHING TO LOAD";
+    SetConfigValues(cfg, values);
+    fprintf(stderr, "[launcher] settings imported: %s (%d)\n", path.c_str(), (int)values.size());
+    return "LOADED";
 }

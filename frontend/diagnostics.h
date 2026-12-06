@@ -182,6 +182,24 @@ inline std::string Build(const std::string& logPath, const std::vector<std::pair
     const std::string tail = Tail(logPath, lines);
     out += tail.empty() ? "(the log is empty or not there yet)\n" : tail;
     if (out.empty() || out.back() != '\n') out += '\n';
+    {
+        // (crash.txt: the last time FullDex stopped unexpectedly, with its time made readable.)
+        std::ifstream in(std::filesystem::u8path(logPath).parent_path() / "crash.txt", std::ios::binary);
+        std::string line, crash;
+        while (in && std::getline(in, line))
+        {
+            if (line == "shown") continue;
+            if (line.rfind("time ", 0) == 0)
+            {
+                const std::time_t t = (std::time_t)std::strtoll(line.c_str() + 5, nullptr, 10);
+                char when[64] = "";
+                if (const std::tm* tm = std::localtime(&t)) std::strftime(when, sizeof when, "%Y-%m-%d %H:%M:%S", tm);
+                line = std::string("time ") + when;
+            }
+            crash += line + "\n";
+        }
+        if (!crash.empty()) out += "--- crash.txt (the last unexpected close) ---\n" + crash;
+    }
     Redact(out);
     return out;
 }

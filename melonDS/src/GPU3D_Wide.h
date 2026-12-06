@@ -39,6 +39,7 @@ struct WideState
     const u32* Front = nullptr;
     int FrontW = 0, FrontH = 0;
     u64 FrontSerial = 0;      // changes whenever Front does
+    bool FrontTransparentRear = false; // this GPU frame's rear plane started clear
 };
 extern WideState Wide;
 

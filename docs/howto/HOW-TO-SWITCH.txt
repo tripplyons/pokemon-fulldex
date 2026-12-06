@@ -4,7 +4,8 @@ What you need: a Switch that runs homebrew (Atmosphere), and your own ROMs.
 
 1. Unzip pokemon-ds-wide-all-switch.zip to the root of the SD card.
    It makes /switch/pokemon-ds-wide/ with an empty roms folder inside.
-2. Copy your ROMs (DS and GBA, any names) into /switch/pokemon-ds-wide/roms/
+2. Copy your DS and GBA ROMs (any names) into /switch/pokemon-ds-wide/roms/
+   (folders inside it, such as roms/NDS and roms/GBA, are looked in too).
 3. Hold R while starting any game, pick Pokemon Fulldex in the Homebrew Menu,
    then the game. (Started from the album there is not enough memory.)
 
@@ -19,6 +20,12 @@ Start each game from the HOME Menu (recommended):
   which starts it straight away. The icons need sigpatches. Keep
   /switch/pokemon-ds-wide/ where it is, and choose HOME MENU ICONS again after
   adding games.
+
+3DS games (Omega Ruby, Alpha Sapphire, X, Y, Ultra Sun, Ultra Moon; beta):
+  They are built once on a Windows PC with FullDex 1.7 or newer: put your own .3ds
+  dump in its roms folder, choose the game in its 3DS Beta tab and follow it to the
+  SD card. Then pick the game in this list's 3DS Beta tab.
+  Full guide: https://github.com/mamesj/fulldex#the-3ds-games-beta
 
 Saves:
   In /switch/pokemon-ds-wide/saves/ (black2.sav, soulsilver.sav, emerald.sav ...).

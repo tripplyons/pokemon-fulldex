@@ -13,4 +13,10 @@ class FastForwardAudioTests(unittest.TestCase):
             source=(ROOT/path).read_text(encoding='utf-8')
             self.assertIn('ffAudio.Push(',source)
             self.assertNotIn('AudioFastForward(',source)
-            self.assertNotIn('squeeze',source)
+            # (Normal pitch unless the player chooses FAST FORWARD MUSIC: SPED UP, the DS games' one squeeze.)
+            if path=='frontend/main.cpp':
+                guard=source.index('else if (speed > 1 && cfg.ffMusicFast)')
+                self.assertTrue(all(guard < i < guard+2000 for i in [j for j in range(len(source)) if source.startswith('squeeze',j)]))
+                self.assertIn('bool ffMusicFast = false;',source)
+            else:
+                self.assertNotIn('squeeze',source)

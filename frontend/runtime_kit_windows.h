@@ -17,7 +17,15 @@ inline bool CopyWindowsTree(const std::filesystem::path& from, const std::filesy
     using Path = std::filesystem::path;
     std::vector<std::pair<Path, Path>> pending {{from, to}};
     auto fail = [&](DWORD error) { ec = std::error_code(error, std::system_category()); return false; };
-    auto child = [](const Path& parent, const wchar_t* name) { return Path(parent.native() + L"\\" + name); };
+    // (A name in a folder deep enough to pass 248 characters goes as an extended path: the kit's own root is
+    // left plain where it is short, as a mapped drive refuses \\?\, but a short root can still have long names
+    // below it, and those failed with "The system cannot find the path specified".)
+    auto extend = [](std::wstring p) {
+        if (p.size() < 248 || p.rfind(L"\\\\?\\", 0) == 0) return p;
+        if (p.rfind(L"\\\\", 0) == 0) return std::wstring(L"\\\\?\\UNC\\") + p.substr(2);
+        return std::wstring(L"\\\\?\\") + p;
+    };
+    auto child = [&](const Path& parent, const wchar_t* name) { return Path(extend(parent.native() + L"\\" + name)); };
     while (!pending.empty())
     {
         const auto folder = std::move(pending.back()); pending.pop_back();

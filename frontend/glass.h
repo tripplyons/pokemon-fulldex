@@ -8,9 +8,19 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <chrono>
 
 namespace Glass
 {
+// (Time spent in the glass's parts, for the [menu] log line: 0 Backdrop, 1 Frost, 2 FrostDraw, 3 Ready; the pause
+// menu's tiles redrawn: 4 the page copied back, 5 the chosen tile's glow, 6 its icon and name, 7 Menu::Draw in all.)
+inline double* Prof() { static double p[8] = {}; return p; }
+struct ProfScope
+{
+    int i; std::chrono::steady_clock::time_point t0 = std::chrono::steady_clock::now();
+    explicit ProfScope(int k) : i(k) {}
+    ~ProfScope() { Prof()[i] += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); }
+};
 // sqrt(x*x + y*y) for the per-pixel shapes: std::hypot guards against overflow these small numbers
 // never reach and is a slow library call on the Switch (the HUD took 38 ms a frame there).
 inline float Hyp(float x, float y) { return std::sqrt(x * x + y * y); }
@@ -195,6 +205,7 @@ inline LiveGlass& Live() { static LiveGlass g; return g; }
 // darkened as before (false: the first frame, or a renderer that cannot be read back).
 inline bool Backdrop(Canvas& c)
 {
+    ProfScope prof(0);
     Mark(c, 0, 0, c.w, c.h);
     if (c.backdrop.size() == (size_t)c.w * c.h && !c.px.empty())
     {
@@ -212,6 +223,7 @@ inline int& Grain() { static int g = 25; return g; }
 // (Backdrop true), inside a rounded rectangle; elsewhere it does nothing.
 inline void Frost(Canvas& c, int x, int y, int w, int h, float r, const std::vector<uint32_t>* from = nullptr)
 {
+    ProfScope prof(1);
     // from: the picture to frost (the canvas's backdrop), rather than what the canvas holds now: a
     // tile lit again over the page as drawn (Menu::DrawChosenTile) is frosted from the game, not
     // from the frost already there.
@@ -272,7 +284,10 @@ inline void Frost(Canvas& c, int x, int y, int w, int h, float r, const std::vec
 inline void FrostDraw(Canvas& c, int x, int y, int w, int h, float r, bool clearCorners = false)
 {
     LiveGlass& g = Live();
-    if (!g.Ready(c) || w <= 0 || h <= 0) return;
+    bool ready;
+    { ProfScope prof(3); ready = g.Ready(c); }
+    ProfScope prof(2);
+    if (!ready || w <= 0 || h <= 0) return;
     Mark(c, x, y, x + w, y + h);
     const float hx = w * 0.5f, hy = h * 0.5f, cx = x + hx, cy = y + hy;
     r = std::min(r, std::min(hx, hy));
@@ -410,12 +425,32 @@ inline void Round(Canvas& c, int x, int y, int w, int h, float r, uint32_t fill,
     r = std::min(r, std::min(hx, hy));
     const bool hasBorder = (border >> 24) != 0;
     const float edgeZone = (hasBorder ? bw : 0.0f) + 1.0f;
+    // (A clear fill, as the glow's rings: over a solid picture it changes nothing well inside, so
+    // those pixels are passed over. On a phone the chosen tile's glow took about 8 ms a draw,
+    // three times over the whole tile for a ring each.)
+    const bool clearFill = (fill >> 24) == 0;
+    const float well = std::min(0.0f, r - edgeZone);
     for (int py = std::max(0, y); py < std::min(c.h, y + h); py++)
     {
         uint32_t* row = &c.px[(size_t)py * c.w];
         const float qy = std::fabs(py + 0.5f - cy) - (hy - r);
+        // (This row's pixels well inside, where qx < well too: from spanL to spanR.)
+        int spanL = 0, spanR = 0;
+        if (clearFill && qy < well)
+        {
+            const float half = hx - r + well;
+            spanL = (int)std::ceil(cx - half - 0.5f) + 1;
+            spanR = (int)std::floor(cx + half - 0.5f) - 1;
+        }
         for (int px = std::max(0, x); px < std::min(c.w, x + w); px++)
         {
+            if (px >= spanL && px < spanR)
+            {
+                // (Solid ones stay as they are; any other is made solid, as Over would.)
+                for (; px < spanR; px++) if ((row[px] >> 24) != 255) row[px] = Over(row[px], fill);
+                px--;
+                continue;
+            }
             const float qx = std::fabs(px + 0.5f - cx) - (hx - r);
             uint32_t& p = row[px];
             if (qx < -r - edgeZone || qy < -r - edgeZone) // well inside, away from the edge: plain fill

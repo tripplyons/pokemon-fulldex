@@ -40,7 +40,7 @@ inline std::string Shown(const std::string& s, bool title)
 inline std::string Sentence(const std::string& s)
 {
     for (char ch : s) if (ch >= 'a' && ch <= 'z') return s; // (already written in sentence case)
-    static const char* const keep[] = { "FPS", "HD", "HUD", "GBA", "DS", "3D", "2D", "PC", "OK", "A", "B", "X", "L", "R", "MB", "GPU", "CPU", "JIT", "LCD", "HP", "TM", "HM" };
+    static const char* const keep[] = { "FPS", "HD", "HUD", "GBA", "DS", "3D", "2D", "PC", "OK", "A", "B", "X", "L", "R", "MB", "GPU", "CPU", "JIT", "LCD", "HP", "TM", "HM", "WFC", "GTS", "EXP", "PP", "ROM", "DNS", "IV", "EV" }; // (WFC: "Nintendo wfc" in a description)
     std::string out;
     bool start = true;
     size_t i = 0;
@@ -59,7 +59,7 @@ inline std::string Sentence(const std::string& s)
             size_t k = j;
             while (k < s.size() && s[k] == ' ') k++;
             const size_t b = out.find_last_not_of(' ');
-            kept = UiLang::lang == 0 || (k < s.size() && (s[k] == ':' || s[k] == '/')) || (b != std::string::npos && out[b] == '/');
+            kept = UiLang::IsEnglish(UiLang::lang) || (k < s.size() && (s[k] == ':' || s[k] == '/')) || (b != std::string::npos && out[b] == '/');
         }
         // (The games' and hacks' names, and plurals of the names kept in capitals, as they are written.)
         static const char* const names[][2] = { { "RUBY", "Ruby" }, { "SAPPHIRE", "Sapphire" }, { "EMERALD", "Emerald" }, { "FIRERED", "FireRed" },
@@ -844,6 +844,34 @@ inline void Picture(Canvas& c, int kind, int art, int x, int y, int w, int h, fl
             Glass::Round(c, x + pad, y + pad, bw, bh, 3 * k, 0xC8000000);
             T(c, x + pad + px / 2, y + pad + bh - px / 3 - 1, "60 FPS", px, 0xFF7CF29A, true, false);
         }
+        else if (art >= 1000)
+        {
+            // (FPS SIZE, STYLE and COLOUR: 1000 + size * 100 + style * 10 + colour, the counter as it
+            // would look with that choice and the others as they are.)
+            static const float sizes[] = { 0.75f, 1.0f, 1.5f, 2.0f };
+            static const uint32_t inks[] = { 0xFFFFFFFFu, 0xFF101418u, 0xFF5BD47Au, 0xFFF2C94Cu, 0xFFE5534Bu, 0xFF4C9BF2u, 0xFFF27BC4u, 0xFF5BD47Au };
+            const int size = std::clamp((art - 1000) / 100, 0, 3), style = std::clamp((art / 10) % 10, 0, 3), colour = std::clamp(art % 10, 0, 7);
+            const int px = std::max(6, (int)(h * 0.11f * sizes[size]));
+            const int bw = W("60 FPS", px, true, false) + px, bh = px + px / 2;
+            const int bx = x + w - pad - bw, by = y + pad;
+            uint32_t ink = inks[colour];
+            if (style == 0) Glass::Round(c, bx, by, bw, bh, 3 * k, 0xC8000000);
+            else if (style == 1)
+            {
+                Glass::Round(c, bx, by, bw, bh, 3 * k, 0xE8F2F2F2);
+                if (colour == 0) ink = 0xFF101418u;
+                else if (colour != 1) ink = ((ink >> 1) & 0x007F7F7Fu) | 0xFF000000u;
+            }
+            const int tx = bx + px / 2, ty = by + bh - px / 3 - 1;
+            if (style == 2)
+            {
+                const int o = std::max(1, px / 10);
+                for (int oy = -1; oy <= 1; oy++)
+                    for (int ox = -1; ox <= 1; ox++)
+                        if (ox || oy) T(c, tx + ox * o, ty + oy * o, "60 FPS", px, colour == 1 ? 0xFFFFFFFFu : 0xFF000000u, true, false);
+            }
+            T(c, tx, ty, "60 FPS", px, ink, true, false);
+        }
         break;
     case Menu::P_COMPANION:
         Whole(c, Frame(c), x, y, w, h, r);
@@ -1189,7 +1217,8 @@ inline int TypeChip(Canvas& c, int type, int x, int y, float k)
 
 // PARTY's summary of one Pokemon (P_CMON): its icon, name, level, types, nature, item and ability;
 // its stats as bars, IVs beside them; its moves, each edged in its type's colour, with PP.
-inline void MonSummary(Canvas& c, const Menu::CompanionView::Mon& m, int x0, int top, int w0, int bottom, float k, bool showName = true)
+// (moves: false for EDIT POKEMON's card: its stats with IVs and EVs, taller, and no moves under them.)
+inline void MonSummary(Canvas& c, const Menu::CompanionView::Mon& m, int x0, int top, int w0, int bottom, float k, bool showName = true, bool moves = true)
 {
     using namespace SettingsArt;
     auto K = [&](float v) { return (int)std::lround(v * k); };
@@ -1224,7 +1253,7 @@ inline void MonSummary(Canvas& c, const Menu::CompanionView::Mon& m, int x0, int
     static const int order[] = { 0, 1, 2, 4, 5, 3 }; // (the games' summary order)
     int best = 1;
     for (int i = 0; i < 6; i++) best = std::max(best, m.stats[i]);
-    const int rowH = std::min(K(22), (bottom - y - K(140)) / 6), labelW = K(64), numW = K(40), ivW = K(44);
+    const int rowH = std::min(K(moves ? 22 : 30), (bottom - y - K(moves ? 140 : 4)) / 6), labelW = K(64), numW = K(40), ivW = K(moves ? 44 : 104);
     if (rowH >= K(12))
     {
         for (int n = 0; n < 6; n++)
@@ -1236,12 +1265,13 @@ inline void MonSummary(Canvas& c, const Menu::CompanionView::Mon& m, int x0, int
             const int bx = x0 + labelW + numW, bw = w0 - labelW - numW - ivW, bh = std::max(3, K(6)), by = y + (rowH - bh) / 2;
             Glass::Round(c, bx, by, bw, bh, bh * 0.5f, 0x22FFFFFF);
             Glass::Round(c, bx, by, std::max(bh, bw * m.stats[i] / best), bh, bh * 0.5f, i == 0 ? 0xFF5BD47Au : 0xE6FFFFFFu);
-            const std::string iv = "IV " + std::to_string(m.iv[i]);
+            const std::string iv = "IV " + std::to_string(m.iv[i]) + (moves ? std::string() : "   EV " + std::to_string(m.ev[i]));
             T(c, x0 + w0 - W(iv, K(11), false, false), y + rowH / 2 + K(4), iv, K(11), m.iv[i] >= 30 ? 0xFFF2C94Cu : GlassHint, false, false);
             y += rowH;
         }
         y += K(10);
     }
+    if (!moves) return;
     // (Moves: two across, each a card edged in its type's colour, its PP under its name.)
     const int gap = K(8), mw = (w0 - gap) / 2, mh = std::min(K(50), (bottom - y - gap) / 2);
     if (mh < K(28)) return;
@@ -1594,20 +1624,22 @@ inline void CoverageSummary(Canvas& c, const Menu::CompanionView::Mon& m, const 
 // COMPANION's pictures of what the game holds now (Menu::CompanionView), in the box x0..x0+w0,
 // top..bottom: a settings page's preview (DrawSettings), the Companion Window and the HUD.
 inline bool CompanionPicture(Canvas& c, const Menu::CompanionView& cv, int kind, int x0, int top, int w0, int bottom, float k,
-                             int chosen = -1, std::vector<std::array<int, 5>>* picks = nullptr, const std::string& title = std::string())
+                             int chosen = -1, std::vector<std::array<int, 5>>* picks = nullptr, const std::string& title = std::string(),
+                             bool compact = false)
 {
     using namespace SettingsArt;
     const uint32_t GlassText = Menu::GlassText, GlassHint = Menu::GlassHint;
     auto K = [&](float v) { return (int)std::lround(v * k); };
-    if (kind == Menu::P_CPARTY && bottom - top > K(80))
+    if (kind == Menu::P_CPARTY && (compact || bottom - top > K(80)))
     {
         // (PARTY: a card for each Pokemon: its icon, name, level, HP and held item.)
         const auto& party = cv.party;
         // (One under another: each name and its HP have the whole width.)
-        const int cols = 1, rows = 6, gap = K(8);
+        // (compact: the Companion Window's, only the Pokemon you have, from the top.)
+        const int cols = 1, rows = compact ? std::max(1, (int)party.size()) : 6, gap = K(8);
         const int cw = w0, ch = std::min(K(62), (bottom - top - (rows - 1) * gap) / rows);
-        const int y0 = top + std::max(0, (bottom - top - rows * ch - (rows - 1) * gap) / 2);
-        for (int i = 0; i < 6; i++)
+        const int y0 = compact ? top : top + std::max(0, (bottom - top - rows * ch - (rows - 1) * gap) / 2);
+        for (int i = 0; i < rows; i++)
         {
             const int cx = x0 + (i % cols) * (cw + gap), cy = y0 + (i / cols) * (ch + gap);
             if (i >= (int)party.size())
@@ -1655,13 +1687,13 @@ inline bool CompanionPicture(Canvas& c, const Menu::CompanionView& cv, int kind,
             }
         }
     }
-    else if (kind == Menu::P_CBAG && bottom - top > K(60))
+    else if (kind == Menu::P_CBAG && (compact || bottom - top > K(60)))
     {
         // (BAG: each pocket a card with how many kinds of thing it holds and how many in all.)
         const auto& pk = cv.pockets;
         const int n = (int)pk.size(), cols = 2, rows = std::max(1, (n + cols - 1) / cols), gap = K(10);
-        const int cw = (w0 - gap) / cols, ch = std::min(K(64), (bottom - top - (rows - 1) * gap) / rows);
-        const int y0 = top + std::max(0, (bottom - top - rows * ch - (rows - 1) * gap) / 2);
+        const int cw = (w0 - gap) / cols, ch = std::min(K(compact ? 56 : 64), (bottom - top - (rows - 1) * gap) / rows);
+        const int y0 = compact ? top : top + std::max(0, (bottom - top - rows * ch - (rows - 1) * gap) / 2);
         for (int i = 0; i < n; i++)
         {
             const int cx = x0 + (i % cols) * (cw + gap), cy = y0 + (i / cols) * (ch + gap);
@@ -1675,12 +1707,12 @@ inline bool CompanionPicture(Canvas& c, const Menu::CompanionView& cv, int kind,
             T(c, cx + K(14), cy + ch / 2 + K(16), sub, K(12), on ? 0xB30B1018u : GlassHint, false, false);
         }
     }
-    else if (kind == Menu::P_CDEX && bottom - top > K(80))
+    else if (kind == Menu::P_CDEX && (compact || bottom - top > K(80)))
     {
         // (POKEDEX: seen and caught, each a large number and a bar of the whole Pokedex.)
         const int total = std::max(1, cv.dexTotal);
-        const int bh = K(10), gap = K(46), blockH = 2 * (K(40) + K(14) + bh) + gap;
-        int y = top + std::max(0, (bottom - top - blockH) / 2);
+        const int bh = K(10), gap = K(compact ? 14 : 46), blockH = 2 * (K(40) + K(14) + bh) + gap;
+        int y = compact ? top - K(4) : top + std::max(0, (bottom - top - blockH) / 2);
         if (picks)
         {
             // (POKEDEX's SHOW row: All, Seen and Caught as cards, the one shown lit, each tapped
@@ -1713,7 +1745,7 @@ inline bool CompanionPicture(Canvas& c, const Menu::CompanionView& cv, int kind,
             y = by + bh + gap;
         }
     }
-    else if (kind == Menu::P_CPLACE && bottom - top > K(60))
+    else if (kind == Menu::P_CPLACE && (compact || bottom - top > K(60)))
     {
         // (LOCATION: the place's name, then the region's map from the ROM with the player on it.)
         int y = top;
@@ -1946,12 +1978,14 @@ inline void Menu::DrawSettings(Canvas& c, const std::string& title, const std::s
     }
     if (tallRows)
     {
-        // (A few links, as SETTINGS: the rows share the list's height, up to 130 high each.)
+        // (A few links, as SETTINGS: the rows share the list's height, up to 130 high each, and at least
+        // 58: more rows than fit scroll, rather than all of them shrinking until their text can't be
+        // read (#297: a GBA Pokemon's MOVE ADVICE, a row for every TM in the bag it can learn).)
         int rows = 0;
         for (int i = 0; i < n; i++) if (items[i].kind != K_BACK && items[i].kind != K_SECTION) rows++;
         if (rows > 0)
         {
-            pitch = std::min(KR(130), avail / rows);
+            pitch = std::clamp(avail / rows, KR(58), std::max(KR(58), KR(130)));
             rowH = pitch - KR(12);
             total = 0;
             for (int i = 0; i < n; i++)
@@ -2071,7 +2105,7 @@ inline void Menu::DrawSettings(Canvas& c, const std::string& title, const std::s
                     std::string sub = UiLang::Tr(it.sub);
                     if (W(sub, spx, false, false) > maxW)
                     {
-                        while (sub.size() > 1 && W(sub + "...", spx, false, false) > maxW) { sub.pop_back(); while (!sub.empty() && (sub.back() & 0xC0) == 0x80) sub.pop_back(); }
+                        while (sub.size() > 1 && W(sub + "...", spx, false, false) > maxW) { while (!sub.empty() && ((unsigned char)sub.back() & 0xC0) == 0x80) sub.pop_back(); if (!sub.empty()) sub.pop_back(); } // (a whole letter at a time: a lead byte left alone drew a broken one)
                         sub += "...";
                     }
                     T(c, tx, y + (int)(rowH * 0.77f), sub, spx, Desc, false, false);
@@ -2141,7 +2175,22 @@ inline void Menu::DrawSettings(Canvas& c, const std::string& title, const std::s
                     while (label.size() > 1 && W(label + "...", lp2, bold) > maxW) label.pop_back();
                     label += "...";
                 }
-                if (line2.empty()) T(c, listX + KR(76) + in, base, label, lp2, ink, bold);
+                const bool subLine = rowSubs && !it.sub.empty() && line2.empty() && rowH >= KR(52);
+                if (subLine)
+                {
+                    // (DESCRIPTIONS UNDER OPTIONS: the name a little higher, a line on what it does under it, cut to fit.)
+                    const int spx = KR(14);
+                    T(c, listX + KR(76) + in, base - (int)(rowH * 0.16f), label, lp2, ink, bold);
+                    std::string sub = it.sub;
+                    if (W(sub, spx, false, false) > maxW)
+                    {
+                        while (sub.size() > 1 && W(sub + "...", spx, false, false) > maxW) { while (!sub.empty() && ((unsigned char)sub.back() & 0xC0) == 0x80) sub.pop_back(); if (!sub.empty()) sub.pop_back(); } // (a whole letter at a time: a lead byte left alone drew a broken one)
+                        while (!sub.empty() && (sub.back() == ' ' || sub.back() == ',' || sub.back() == ':')) sub.pop_back();
+                        sub += "...";
+                    }
+                    T(c, listX + KR(76) + in, base + (int)(rowH * 0.21f), sub, spx, off ? GlassOff : Desc, false, false);
+                }
+                else if (line2.empty()) T(c, listX + KR(76) + in, base, label, lp2, ink, bold);
                 else
                 {
                     T(c, listX + KR(76) + in, base - lp2 * 3 / 5, label, lp2, ink, bold);
@@ -2314,6 +2363,8 @@ inline void Menu::DrawSettings(Canvas& c, const std::string& title, const std::s
     }
     else if (it.preview == P_CMON && it.choice >= 0 && it.choice < (int)companion.party.size() && regionBottom - regionTop > K(120))
         MonSummary(c, companion.party[it.choice], pvX + pad, regionTop, innerW, regionBottom, k, false);
+    else if (it.preview == P_CEDIT && companion.editMon >= 0 && companion.editMon < (int)companion.party.size() && regionBottom - regionTop > K(120))
+        MonSummary(c, companion.party[companion.editMon], pvX + pad, regionTop, innerW, regionBottom, k, false, false);
     else if (it.preview == P_CDEXMON && it.choice >= 0 && it.choice < (int)companion.dex.size() && regionBottom - regionTop > K(120))
         DexSummary(c, companion.dex[it.choice], pvX + pad, regionTop, innerW, regionBottom, k, companion.dexMoves);
     else if (it.preview == P_CBFOE && regionBottom - regionTop > K(120))
@@ -2498,9 +2549,37 @@ inline void Menu::DrawSettings(Canvas& c, const std::string& title, const std::s
         Glass::DrawIcon(c, it.icon, (float)cx, cy + d * 0.5f, 30 * k, GlassText);
         if (!it.value.empty()) TCentred(c, cx, cy + d + K(40), it.value, K(20), GlassText, true);
     }
-    else if (it.kind != K_BACK && !it.value.empty() && regionBottom - regionTop > K(40))
+    else if (it.kind == K_PICKER && it.choices.size() > 1 && regionBottom - regionTop > K(60))
     {
-        // (No pictures, as for LANGUAGE: the choice on now, large.)
+        // (No pictures, as for LANGUAGE: the choices as a list, the one on now lit, each to tap; a long list
+        // shown round the one on now. Not the value alone: the row says that already.)
+        const int n = (int)it.choices.size(), rowH = K(32), gap = K(6);
+        const int fit = std::max(1, (regionBottom - regionTop + gap) / (rowH + gap));
+        const int show = std::min(n, std::min(fit, 9));
+        const int first = std::clamp(it.choice - show / 2, 0, n - show);
+        const int total = show * rowH + (show - 1) * gap;
+        int ly = regionTop + std::max(0, (regionBottom - regionTop - total) / 2);
+        const int lw = std::min(innerW, K(260)), lx = pvX + (pvW - lw) / 2;
+        for (int i = first; i < first + show; i++)
+        {
+            const bool on = i == it.choice;
+            if (on && !it.disabled) GlowRound(c, lx - K(3), ly - K(3), lw + K(6), rowH + K(6), rowH * 0.5f, k);
+            Glass::Round(c, lx, ly, lw, rowH, rowH * 0.5f, on ? Pill : PillOff, on ? PillEdge : PillOffEdge, std::max(1.0f, k));
+            int lpx = K(15);
+            while (lpx > 8 && W(it.choices[i], lpx, on) + K(24) > lw) lpx--;
+            TCentred(c, lx + lw / 2, ly + rowH / 2 + lpx * 7 / 20, it.choices[i], lpx, on ? PillInk : 0xFFDCE2EA, on);
+            if (!it.disabled)
+            {
+                const std::array<int, 5> r{ lx, ly, lw, rowH, i };
+                pickRects.push_back(r);
+                parts.push_back({r[0], r[1], r[2], r[3], UiInput::Intent::Set, selected, i});
+            }
+            ly += rowH + gap;
+        }
+    }
+    else if (it.kind == K_LINK && !it.value.empty() && regionBottom - regionTop > K(40))
+    {
+        // (A page to open with a value, as WHERE YOU ARE: the value, large.)
         const int vpx = K(22), lw = W(it.value, vpx, true) + K(44), lh = K(42);
         const int cx = pvX + pvW / 2, cy = regionTop + (regionBottom - regionTop - lh) / 2;
         Glass::Round(c, cx - lw / 2, cy, lw, lh, lh * 0.5f, Pill, PillEdge, std::max(1.0f, k));
@@ -2844,6 +2923,9 @@ inline void LiveBand(int x0, int x1, int h, int gap, int& top, int& bottom)
 // glass panel down the right of the screen, its tabs as icons along its top, the chosen tab's
 // picture under them. Tinted glass with a lit rim, no frost (it is drawn every frame over a moving
 // game). tabRects: where each tab was drawn, for taps.
+// Where you dragged the Companion Window: its top left corner as parts of the screen across and
+// down, -1 where it was never moved (it then finds its own place).
+namespace CompanionPlace { inline float x = -1, y = -1; }
 inline void CompanionWindow(Canvas& c, const Menu::CompanionView& cv, int tab, int (*tabRects)[4] = nullptr, int* panelRect = nullptr, bool full = false,
     bool inBattle = false)
 {
@@ -2853,16 +2935,32 @@ inline void CompanionWindow(Canvas& c, const Menu::CompanionView& cv, int tab, i
     // the blurred game already in it.)
     const float margin = std::min(c.w, c.h) * (full ? 0.035f : 0.03f);
     // (Larger menus, on a small screen: taller and wider, its writing larger with it.)
-    const bool large = !full && UiLarge();
+    bool large = !full && UiLarge();
     int ph = full ? (int)(c.h - 2 * margin) : (int)(c.h * (large ? 0.9f : 0.68f));
-    const int pw = full ? (int)(c.w - 2 * margin) : (int)std::min(c.w * (large ? 0.42f : 0.25f), ph * 0.64f);
-    const int px = (int)(c.w - pw - margin);
+    int pw = full ? (int)(c.w - 2 * margin) : (int)std::min(c.w * (large ? 0.42f : 0.25f), ph * 0.64f);
+    int px = (int)(c.w - pw - margin);
     int py = (int)margin;
     if (!full)
     {
         // (Between the phone's buttons above and below it, when they are in the way: shorter.)
         int top = py, bottom = (int)(c.h - margin);
         LiveBand(px, px + pw, c.h, (int)margin / 2, top, bottom);
+        // (A phone, whose buttons down the right left it a short gap and its writing a millimetre high:
+        // moved in, left of those buttons, where it keeps its height.)
+        // (As large menus have it, from the right of the screen's middle, where the player stands, to
+        // the face buttons below the top row: the writing sized by its height and width. The top row
+        // only shortens it.)
+        if (bottom - top < ph * 0.85f && !LiveAvoid().empty())
+        {
+            int edge = c.w;
+            for (const auto& r : LiveAvoid())
+                if (r[0] > c.w * 0.6f && r[1] > c.h * 0.15f && r[1] < py + (int)(c.h * 0.9f)) edge = std::min(edge, r[0]);
+            const int right = edge - (int)margin;
+            const int nx = std::max((int)(c.w * 0.56f), right - (int)std::min(c.w * 0.42f, c.h * 0.9f * 0.64f));
+            int t2 = py, b2 = (int)(c.h - margin);
+            if (right - nx > pw * 0.6f) LiveBand(nx, right, c.h, (int)margin / 2, t2, b2);
+            if (right - nx > pw * 0.6f && b2 - t2 > bottom - top) { px = nx; pw = right - nx; top = t2; bottom = b2; large = true; ph = (int)(c.h * 0.9f); }
+        }
         py = top;
         ph = std::max(std::min(ph, bottom - top), (int)(c.h * 0.3f));
     }
@@ -2873,6 +2971,39 @@ inline void CompanionWindow(Canvas& c, const Menu::CompanionView& cv, int tab, i
     const float k = full ? std::max(0.5f, std::min(c.w, c.h) / 560.0f * std::min(UiScale(), 1.3f))
                          : std::max(0.42f, large ? std::min(sizePh / 640.0f, pw / 410.0f) : sizePh / 640.0f);
     auto K = [&](float v) { return (int)std::lround(v * k); };
+    // (The window over the game: tight round its tabs and title, and only as tall as what the tab holds,
+    // so it covers no more of the game than it needs. In a battle, the battle's tab keeps its room.)
+    const bool compact = !full;
+    const int edgeIn = compact ? K(10) : K(14), side = compact ? K(12) : K(20);
+    const int tabH = compact ? K(38) : K(44);
+    const int titleGap = compact ? K(10) : K(18), titleH = compact ? K(28) : K(40);
+    static const char* const tabTexts[] = { "Opens by itself when a battle starts: the Pokemon you face, its weaknesses and how your moves do.",
+                                            "Not in this game yet: its battles cannot be read.",
+                                            "Hints for where you are in the game, the answer hidden until you ask." };
+    const char* tabText = tab == 4 ? (cv.battleMapped ? tabTexts[0] : tabTexts[1]) : tabTexts[2];
+    if (compact && !(tab == 4 && !cv.battle.empty()))
+    {
+        const int w0 = pw - 2 * side;
+        int body = 0;
+        if (tab == 0) { const int rows = std::max(1, (int)cv.party.size()); body = rows * K(62) + (rows - 1) * K(8); }
+        else if (tab == 1) { const int rows = std::max(1, ((int)cv.pockets.size() + 1) / 2); body = rows * K(56) + (rows - 1) * K(10); }
+        else if (tab == 2)
+        {
+            if (!cv.place.empty()) body += K(38);
+            if (!cv.area.empty()) body += K(22);
+            if (!cv.map.empty() && cv.mapW > 0 && cv.mapH > 0) body += K(8) + std::min(w0 * cv.mapH / cv.mapW, ph) + K(12);
+        }
+        else if (tab == 3) body = 2 * (K(40) + K(14) + K(10)) + K(14) - K(4);
+        else body = K(4) + (int)Wrap(tabText, K(16), w0, 6).size() * K(24);
+        const int want = edgeIn + tabH + titleGap + titleH + body + K(14);
+        ph = std::max(std::min(ph, want), tabH + 2 * edgeIn);
+    }
+    // (Where you dragged it, kept on the screen.)
+    if (!full && CompanionPlace::x >= 0 && CompanionPlace::y >= 0)
+    {
+        px = std::clamp((int)std::lround(CompanionPlace::x * c.w), 0, std::max(0, c.w - pw));
+        py = std::clamp((int)std::lround(CompanionPlace::y * c.h), 0, std::max(0, c.h - ph));
+    }
     if (panelRect) { panelRect[0] = px; panelRect[1] = py; panelRect[2] = pw; panelRect[3] = ph; }
     // (No shadow round it: over the bright game it reads as a dark border.)
     // (Frosted when the game under it has been read: the menus' glass; else dark glass.)
@@ -2882,30 +3013,27 @@ inline void CompanionWindow(Canvas& c, const Menu::CompanionView& cv, int tab, i
     Glass::Rim(c, px, py, pw, ph, 24 * k, std::max(1.2f, 1.6f * k));
     static const int icons[] = { Glass::I_PEOPLE, Glass::I_LOAD, Glass::I_GLOBE, Glass::I_INFO, Glass::I_SPARKLE, Glass::I_CHEATS };
     static const char* const names[] = { "PARTY", "BAG", "MAP", "POKEDEX", "BATTLE", "GUIDE" };
-    const int n = 6, gap = K(6), tw = (pw - K(28) - (n - 1) * gap) / n, th = K(44), ty = py + K(14);
+    const int n = 6, gap = K(6), tw = (pw - 2 * edgeIn - (n - 1) * gap) / n, th = tabH, ty = py + edgeIn;
     for (int i = 0; i < n; i++)
     {
-        const int tx = px + K(14) + i * (tw + gap);
+        const int tx = px + edgeIn + i * (tw + gap);
         const bool on = i == tab;
         Glass::Round(c, tx, ty, tw, th, th * 0.5f, on ? Pill : 0x1AFFFFFF, on ? 0 : 0x26FFFFFF, std::max(1.0f, k));
         Glass::DrawIcon(c, icons[i], tx + tw * 0.5f, ty + th * 0.5f, 10 * k, on ? PillInk : Menu::GlassText);
         if (tabRects) { tabRects[i][0] = tx; tabRects[i][1] = ty; tabRects[i][2] = tw; tabRects[i][3] = th; }
     }
-    const int x0 = px + K(20), w0 = pw - K(40);
-    int top = ty + th + K(18);
-    T(c, x0, top + K(22), names[tab], K(22), Menu::GlassText, true);
-    top += K(40);
-    const int bottom = py + ph - K(18);
+    const int x0 = px + side, w0 = pw - 2 * side;
+    int top = ty + th + titleGap;
+    T(c, x0, top + (compact ? K(17) : K(22)), names[tab], compact ? K(18) : K(22), Menu::GlassText, true);
+    top += titleH;
+    const int bottom = py + ph - (compact ? K(14) : K(18));
     static const int kinds[] = { Menu::P_CPARTY, Menu::P_CBAG, Menu::P_CPLACE, Menu::P_CDEX };
-    if (tab < 4) CompanionPicture(c, cv, kinds[tab], x0, top, w0, tab == 0 ? std::min(bottom, top + 6 * K(68)) : bottom, k); // (the party from the top)
+    if (tab < 4) CompanionPicture(c, cv, kinds[tab], x0, top, w0, tab == 0 && !compact ? std::min(bottom, top + 6 * K(68)) : bottom, k, -1, nullptr, std::string(), compact); // (the party from the top)
     else if (tab == 4 && !cv.battle.empty()) CompanionPicture(c, cv, Menu::P_CBATTLE, x0, top, w0, bottom, k);
     else
     {
-        const char* text = tab == 4 ? (cv.battleMapped ? "Opens by itself when a battle starts: the Pokemon you face, its weaknesses and how your moves do."
-                                                       : "Not in this game yet: its battles cannot be read.")
-                                    : "Hints for where you are in the game, the answer hidden until you ask.";
-        int y = top + K(20);
-        for (const std::string& l : Wrap(text, K(16), w0, 6)) { T(c, x0, y, l, K(16), Desc, false, false); y += K(24); }
+        int y = top + (compact ? K(16) : K(20));
+        for (const std::string& l : Wrap(tabText, K(16), w0, 6)) { T(c, x0, y, l, K(16), Desc, false, false); y += K(24); }
     }
 }
 
@@ -2913,12 +3041,12 @@ inline void CompanionWindow(Canvas& c, const Menu::CompanionView& cv, int tab, i
 // its icon and HP bar (fainted ones dimmed).
 // top, scale: where the cards start and their size (main.cpp: below the phone's L button, small
 // enough to keep above its D-pad); -1 and 0 for the usual.
-inline void PartyHud(Canvas& c, const Menu::CompanionView& cv, int top = -1, float scale = 0)
+inline void PartyHud(Canvas& c, const Menu::CompanionView& cv, int top = -1, float scale = 0, int left = -1)
 {
     using namespace SettingsArt;
     const float k = scale > 0 ? scale : std::max(0.42f, std::min(c.w, c.h) / 720.0f * UiScale());
     auto K = [&](float v) { return (int)std::lround(v * k); };
-    const int cw = K(132), ch = K(46), gap = K(6), x = K(16);
+    const int cw = K(132), ch = K(46), gap = K(6), x = left >= 0 ? left : K(16);
     int y = top >= 0 ? top : K(16);
     for (const auto& m : cv.party)
     {

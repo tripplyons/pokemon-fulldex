@@ -34,6 +34,8 @@ int main(int argc, char** argv)
         std::fwrite("runtime stdout\n", 1, 15, stdout);
         const std::string bulk(128 * 1024, 'x');
         CHECK(std::fwrite(bulk.data(), 1, bulk.size(), stdout) == bulk.size());
+        // (stdout is buffered and stderr is not: written out now, or the stderr line below lands inside the x's)
+        std::fflush(stdout);
         std::fprintf(stderr, "runtime tail without newline");
         if (!restarted) { std::ofstream("restarted.txt") << "yes"; return 3; }
         return 0;

@@ -66,6 +66,7 @@ struct Options
 {
     std::string roms, saves; // as for Find
     std::string data;        // its settings (gba-settings.ini) and save states (states/)
+    std::string controls;    // the game list's settings file: KEYS AND BUTTONS (map_key_, map_pad_), as the DS games use them
     bool fullscreen = true;  // else a window of w x h
     int w = 1280, h = 720;
     const AchievementsHost* achievements = nullptr; // null: no RetroAchievements

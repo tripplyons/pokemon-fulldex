@@ -1,5 +1,5 @@
 // On-screen controls for phones and tablets: a D-pad, A and B, L and R, START and SELECT, and
-// buttons for the pause menu, fast forward and FULLDEX NAV, drawn over the game (frontend/ui.h's Canvas) and
+// buttons for the pause menu, fast forward, FULLDEX NAV and ZOOM, drawn over the game (frontend/ui.h's Canvas) and
 // pressed with any number of fingers. Shown while the last input was a touch.
 #pragma once
 #include <cmath>
@@ -18,13 +18,15 @@ namespace Touch
 {
 
 // The first ten are the GBA's keys, in mGBA's order (main.cpp's GbaKey).
-enum Button { A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L, MENU, FAST, NAV, COUNT };
+enum Button { A, B, SELECT, START, RIGHT, LEFT, UP, DOWN, R, L, MENU, FAST, NAV, ZOOM, COUNT };
 
 struct Layout
 {
     int padX = 0, padY = 0, padR = 0; // the D-pad's middle and size
     int aX = 0, aY = 0, bX = 0, bY = 0, abR = 0, bR = 0;
-    SDL_Rect l{}, r{}, start{}, select{}, menu{}, fast{}, nav{};
+    SDL_Rect l{}, r{}, start{}, select{}, menu{}, fast{}, nav{}, zoom{};
+    // (ZOOM is there only while the game can zoom out: Settings, ZOOM AND LOOK AROUND, in a widescreen game.)
+    bool zoomOn = false;
     // (From the touch controls editor: what is taken off (a bit for each Button; the D-pad on its
     // own) and how much they show, in percent.)
     uint32_t hidden = 0;
@@ -52,6 +54,7 @@ inline Layout Make(int w, int h)
     t.menu = { w / 2 - 52, 4, 48, 18 };
     t.fast = { w / 2 + 4, 4, 48, 18 };
     t.nav = { 6 + 88 + 8, 34, 48, 30 }; // (FULLDEX NAV's watch, beside L as in the DS games)
+    t.zoom = { w - 94 - 8 - 48, 34, 48, 30 }; // (beside R: a phone has no right stick to click)
     return t;
 }
 
@@ -65,6 +68,7 @@ inline std::vector<TouchLayout::Control> Geometry(const Layout& t)
     auto rect = [&](const char* key, const SDL_Rect& r) { c.push_back({key, key, r.x + r.w / 2.0f, r.y + r.h / 2.0f, r.w / 2.0f, r.h / 2.0f, false}); };
     rect("L", t.l); rect("R", t.r); rect("SELECT", t.select); rect("START", t.start); rect("MENU", t.menu); rect(">>", t.fast);
     rect("NAV", t.nav); // (last, so a layout saved before it keeps the others where they were)
+    rect("ZOOM", t.zoom); // (after NAV, for the same reason)
     return c;
 }
 inline std::vector<TouchLayout::Control> Defaults(int w, int h)
@@ -77,17 +81,17 @@ inline std::vector<TouchLayout::Control> Defaults(int w, int h)
 inline void Apply(Layout& t, const TouchLayout::Profile& profile, int w, int h)
 {
     auto controls = profile.Apply(Geometry(t), w, h);
-    static const Button which[] = { A, B, L, R, SELECT, START, MENU, FAST, NAV }; // (controls 1 to 9)
+    static const Button which[] = { A, B, L, R, SELECT, START, MENU, FAST, NAV, ZOOM }; // (controls 1 to 10)
     t.hidden = 0;
     t.padHidden = controls[0].hidden;
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 10 && i + 1 < (int)controls.size(); ++i)
         if (controls[i + 1].hidden) t.hidden |= 1u << which[i];
     t.visible = profile.visible;
     t.padX = (int)controls[0].x; t.padY = (int)controls[0].y; t.padR = (int)controls[0].rx;
     t.aX = (int)controls[1].x; t.aY = (int)controls[1].y; t.abR = (int)controls[1].rx;
     t.bX = (int)controls[2].x; t.bY = (int)controls[2].y; t.bR = (int)controls[2].rx;
-    SDL_Rect* rects[] = { &t.l, &t.r, &t.select, &t.start, &t.menu, &t.fast, &t.nav };
-    for (int i = 0; i < 7; ++i)
+    SDL_Rect* rects[] = { &t.l, &t.r, &t.select, &t.start, &t.menu, &t.fast, &t.nav, &t.zoom };
+    for (int i = 0; i < 8 && i + 3 < (int)controls.size(); ++i)
     {
         const auto& c = controls[i + 3];
         *rects[i] = { (int)(c.x - c.rx), (int)(c.y - c.ry), (int)(c.rx * 2), (int)(c.ry * 2) };
@@ -120,6 +124,7 @@ inline uint32_t Hit(const Layout& t, float x, float y)
     if (inRect(t.menu)) m |= 1u << MENU;
     if (inRect(t.fast)) m |= 1u << FAST;
     if (inRect(t.nav)) m |= 1u << NAV;
+    if (t.zoomOn && inRect(t.zoom)) m |= 1u << ZOOM;
     return m & ~t.hidden;
 }
 
@@ -166,6 +171,7 @@ inline void Draw(Canvas& c, const Layout& t, uint32_t held, bool fastOn, bool na
     if (shown(MENU)) button(t.menu, "MENU", col(MENU));
     if (shown(FAST)) button(t.fast, ">>", fastOn ? on : col(FAST));
     if (shown(NAV)) button(t.nav, "NAV", navOn ? on : col(NAV));
+    if (t.zoomOn && shown(ZOOM)) button(t.zoom, "ZOOM", col(ZOOM));
 }
 
 }

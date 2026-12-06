@@ -10,6 +10,12 @@
 //     once from the dump ("Pokemon ORAS.exe" --prepare, 5 to 15 minutes) and the game then plays.
 //   Linux (x86_64): the same, with the Linux program (pokemon-oras, title.so) in 3ds/program beside
 //     FullDex's own program (inside the AppImage too); each game's folder in FullDex's data folder.
+//   macOS (Apple silicon): as Linux, the Mac program (pokemon-oras, title.dylib, Vulkan on MoltenVK)
+//     in 3ds/program beside FullDex's own (in the .app).
+//   iPhone and iPad: the engine is linked into FullDex (SSR_IOS_3DS, libomega_ios.a) and plays in its process,
+//     the game's code interpreted (iOS lets no app build or load code); without the engine, Coming Soon.
+// ROM hacks with a title id of their own (Pokemon X Legacy and Y Legacy) play on Windows and Linux in a
+// folder of their own, from a copy of the dump that carries their game's title id (see Hack, below).
 #pragma once
 #include <algorithm>
 #include <chrono>
@@ -21,10 +27,14 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 #include <sys/stat.h>
 #ifdef __ANDROID__
@@ -35,18 +45,34 @@
 #include <windows.h>
 #include "windows_runtime_log.h"
 #endif
-#if defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__)
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if defined(__APPLE__) && TARGET_OS_OSX
+#include <mach-o/dyld.h>
+#include <sys/xattr.h>
+#endif
+#if (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__)) || (defined(__APPLE__) && TARGET_OS_OSX)
 #include <sys/wait.h>
 #include <cerrno>
 #include <unistd.h>
+#if defined(__APPLE__)
+extern char** environ; // (macOS: unistd.h does not declare it; EnvWith reads it)
+#endif
 #include <climits>
 #endif
 #include "launcher.h"
 #include "runtime_kit.h"
 #include "runtime_diagnostics.h"
-#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__))
-#define SSR_N3DS_PC 1 // (the 3DS games' own program beside FullDex: Windows and Linux)
+#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__) && !defined(__SWITCH__)) || (defined(__APPLE__) && TARGET_OS_OSX)
+#define SSR_N3DS_PC 1 // (the 3DS games' own program beside FullDex: Windows, Linux and macOS)
 #endif
+#if defined(__APPLE__) && !TARGET_OS_OSX && defined(SSR_IOS_3DS)
+#define SSR_N3DS_IOS 1 // (iPhone and iPad: the engine linked in, tools/ios/build_all.sh with SSR_IOS_3DS_KIT)
+#include <SDL2/SDL.h>
+#include "omega_ios.h"
+#endif
+#include "sha256.h" // (a ROM hack's copy: its extended header's hash made again)
 
 namespace N3ds
 {
@@ -65,6 +91,7 @@ inline const Title* ById(const std::string& id)
         if (id == t.id) return &t;
     return nullptr;
 }
+// (The title id the games' program plays it as: its game's, for a ROM hack too, whose copy carries it.)
 inline std::string IdOf(const Launcher::Game& g)
 {
     for (const Title& t : kTitles)
@@ -161,6 +188,69 @@ inline bool MarkDecrypted(const std::string& path)
     fclose(f);
     return ok;
 }
+// A ROM hack with a title id of its own: a dump whose first partition's product code (CTR-P-EKJA) is one of
+// the games above but whose title id is not that game's (Pokemon X Legacy: EKJA, 000400000E4C3100; Y Legacy:
+// EK2A, 000400000E4C3200). The games' program plays only their own title ids, so on a PC a hack plays from a
+// copy that carries its game's (MakeHackCopy), in a folder of its own, with a save of its own. Its name is the
+// English title in the dump's icon (SMDH), POKEMON X LEGACY, else its file's name (HackName, as a DS hack's).
+struct Hack { std::string id, name; };
+inline uint32_t U32At(const unsigned char* p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+inline std::string IconTitle(FILE* f, long at, const unsigned char* n)
+{
+    // (The ExeFS's "icon" file: the SMDH, whose titles are 16 of 0x200 bytes from 0x8, English the second;
+    // its short title, 0x40 UTF-16 letters, made capitals as the list's names are, its e with an accent an E: POKEMON.)
+    const long exefs = at + (long)U32At(n + 0x1A0) * 0x200;
+    unsigned char ex[0x200] = {};
+    if (U32At(n + 0x1A0) == 0 || fseek(f, exefs, SEEK_SET) != 0 || fread(ex, 1, sizeof ex, f) != sizeof ex) return "";
+    for (int i = 0; i < 10; i++)
+    {
+        if (memcmp(ex + i * 16, "icon\0\0\0\0", 8) != 0) continue;
+        unsigned char smdh[0x8 + 0x200 * 2] = {};
+        if (U32At(ex + i * 16 + 12) < sizeof smdh || fseek(f, exefs + 0x200 + (long)U32At(ex + i * 16 + 8), SEEK_SET) != 0 ||
+            fread(smdh, 1, sizeof smdh, f) != sizeof smdh || memcmp(smdh, "SMDH", 4) != 0)
+            return "";
+        std::string name;
+        for (int c = 0; c < 0x40; c++)
+        {
+            const unsigned ch = smdh[0x208 + 2 * c] | smdh[0x209 + 2 * c] << 8;
+            if (ch == 0) break;
+            const char a = ch == 0xE9 || ch == 0xC9 ? 'E' : ch < 0x80 && isprint((int)ch) ? (char)toupper((int)ch) : ' ';
+            if (a != ' ' || (!name.empty() && name.back() != ' ')) name += a;
+        }
+        while (!name.empty() && name.back() == ' ') name.pop_back();
+        return name;
+    }
+    return "";
+}
+inline const Title* HackOf(const std::string& path, const std::string& titleId, Hack& hack)
+{
+    // (An application's title id, 00040000..., that is not one of the six.)
+    if (titleId.size() != 16 || titleId.compare(0, 8, "00040000") != 0 || ById(titleId)) return nullptr;
+#ifdef _WIN32
+    FILE* f = _wfopen(std::filesystem::u8path(path).wstring().c_str(), L"rb");
+#else
+    FILE* f = fopen(path.c_str(), "rb");
+#endif
+    if (!f) return nullptr;
+    unsigned char h[0x200] = {}, n[0x200] = {};
+    bool ok = fread(h, 1, sizeof h, f) == sizeof h && memcmp(h + 0x100, "NCSD", 4) == 0;
+    const long at = ok ? (long)U32At(h + 0x120) * 0x200 : 0;
+    ok = ok && at > 0 && fseek(f, at, SEEK_SET) == 0 && fread(n, 1, sizeof n, f) == sizeof n && memcmp(n + 0x100, "NCCH", 4) == 0;
+    const Title* base = nullptr;
+    if (ok && memcmp(n + 0x150, "CTR-P-", 6) == 0)
+        for (const Title& t : kTitles)
+            if (memcmp(n + 0x156, t.code, 4) == 0) base = &t;
+    if (base)
+    {
+        hack.id = titleId;
+        // (Its title is read only from a dump marked decrypted: an encrypted one's ExeFS is ciphertext.)
+        hack.name = n[0x18F] & 4 ? IconTitle(f, at, n) : "";
+        if (hack.name.empty() || hack.name == base->name) hack.name = Launcher::HackName(path);
+    }
+    fclose(f);
+    return base;
+}
+
 // Why a 3DS file with the ROMs is not in the list (#155), said once on the list: the one that matters most (an
 // Omega Ruby or Alpha Sapphire that cannot be played before another game, or a file that is no dump).
 inline std::string& SkipNote() { static std::string s; return s; }
@@ -202,23 +292,59 @@ inline bool RenameCci(std::string& path)
     path = to;
     return true;
 }
+// A dump Azahar compressed (.zcci) is unpacked once to a .3ds of the same name beside it, which is played
+// from then on (the .zcci can then be deleted). g_unpackZ3ds is set by z3ds.cpp, in the program itself, which
+// holds zstd's decoder; it returns "" or why it could not. why is "" when the .zcci is passed over quietly,
+// as when its .3ds is there already (that one is listed).
+inline std::string (*g_unpackZ3ds)(const std::string& from, const std::string& to) = nullptr;
+inline bool UnpackZcci(std::string& path, std::string& why)
+{
+    why.clear();
+    if (!EndsWith(path, ".zcci")) return false;
+    const std::string to = path.substr(0, path.size() - 5) + ".3ds";
+    std::error_code ec;
+    if (std::filesystem::exists(std::filesystem::u8path(to), ec)) return false;
+    if (!g_unpackZ3ds) { why = "UNPACK IT TO .3DS FIRST (AZAHAR'S TOOLS MENU)"; return false; }
+    fprintf(stderr, "[3ds] unpacking %s to .3ds\n", path.c_str());
+    why = g_unpackZ3ds(path, to);
+    if (!why.empty()) { fprintf(stderr, "[3ds] could not unpack %s: %s\n", path.c_str(), why.c_str()); return false; }
+    fprintf(stderr, "[3ds] unpacked %s to .3ds\n", path.c_str());
+    path = to;
+    return true;
+}
 // (path: a .cci dump is renamed to .3ds first, and path is then its new name; not with rename false,
 // for a file FullDex was opened with, which a shortcut may name.)
-inline const Title* Check(std::string& path, bool rename = true)
+// (hack: where a ROM hack with a title id of its own plays (Windows and Linux), it is returned as its game's
+// title, with its id and name in *hack; elsewhere it is not listed, and the list says why. A game's own dump
+// leaves *hack empty.)
+inline const Title* Check(std::string& path, bool rename = true, Hack* hack = nullptr)
 {
     static const char* const kCia = "A .CIA IS NOT PLAYED: THE 3DS GAMES NEED A .3DS DUMP OF THE CARTRIDGE";
-    if (EndsWith(path, ".cia")) { Skip(path, kCia, 2); return nullptr; }
+    if (hack) *hack = Hack{};
+    if (EndsWith(path, ".cia") || EndsWith(path, ".zcia")) { Skip(path, kCia, 2); return nullptr; }
+    if (EndsWith(path, ".zcci"))
+    {
+        std::string why;
+        if (!rename || !UnpackZcci(path, why)) { if (!why.empty()) Skip(path, why, 2); return nullptr; }
+    }
     if (EndsWith(path, ".cci") && !(rename && RenameCci(path))) { Skip(path, DumpCrypt(path) < 0 && LooksLikeCia(path) ? kCia : "RENAME IT TO .3DS", 2); return nullptr; }
     if (!EndsWith(path, ".3ds")) return nullptr;
     const int crypt = DumpCrypt(path);
     if (crypt < 0) { Skip(path, LooksLikeCia(path) ? kCia : "NOT A 3DS CARTRIDGE DUMP", LooksLikeCia(path) ? 2 : 1); return nullptr; }
-    const Title* t = ById(DumpTitle(path));
-    if (!t) { Skip(path, "NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)"); return nullptr; }
+    const std::string id = DumpTitle(path);
+    const Title* t = ById(id);
+    Hack h;
+    const Title* base = t ? nullptr : HackOf(path, id, h);
+    if (!t && !base) { Skip(path, "NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)"); return nullptr; }
     if (crypt == 1) { Skip(path, "ENCRYPTED: DECRYPT IT FIRST (GODMODE9 ON YOUR 3DS)", 3); return nullptr; }
+    if (base && !hack) { Skip(path, "A ROM HACK: 3DS ROM HACKS PLAY ON WINDOWS AND LINUX FOR NOW", 2); return nullptr; }
+    if (base) { *hack = h; return base; }
     return t;
 }
 
-inline Launcher::Game Make(const Title& t, const std::string& rom, const std::string& folder)
+// (A ROM hack's folder is named after its own title id: 3ds/000400000E4C3100 beside its game's 3ds/0004000000055D00.)
+inline std::string FolderId(const Title& t, const Hack* hack) { return hack && !hack->id.empty() ? hack->id : t.id; }
+inline Launcher::Game Make(const Title& t, const std::string& rom, const std::string& folder, const Hack* hack = nullptr)
 {
     Launcher::Game g;
     g.platform = Launcher::N3DS;
@@ -227,6 +353,12 @@ inline Launcher::Game Make(const Title& t, const std::string& rom, const std::st
     g.folder = folder;
     g.name = t.name;
     g.known = true;
+    if (hack && !hack->id.empty())
+    {
+        g.hack = true;
+        g.hackId = hack->id;
+        g.name = hack->name;
+    }
     return g;
 }
 
@@ -241,6 +373,8 @@ inline std::string SaveName(const std::string& code)
 {
     return code == "EKJA" ? "pokemonx.sav" : code == "EK2A" ? "pokemony.sav" : code == "ECLA" ? "alphasapphire.sav" : code == "A2AA" ? "ultrasun.sav" : code == "A2BA" ? "ultramoon.sav" : "omegaruby.sav";
 }
+// (A ROM hack's save is its own, named after its file as a DS hack's is: hack-pokemon-x-legacy.sav.)
+inline std::string SaveName(const Launcher::Game& g) { return g.hack ? Launcher::HackSave(g.rom) : SaveName(g.code); }
 // The game's folder in /switch on a Switch (the FullDex Builder's), and its program's name.
 inline std::string SwitchFolder(const std::string& code)
 {
@@ -329,10 +463,9 @@ inline bool CopySave(const std::string& from, const std::vector<unsigned char>& 
 // The game's program keeps the same copy itself as it plays (omega-nx savefile.rs: written when the game saves,
 // taken in at its start when newer), in <FullDex>/saves unless OMEGA_NX_SAVE names the file: told the saves
 // folder FullDex uses, so the two keep one copy, a saves folder of the player's own included.
-// The game's menu in FullDex's language (omega-nx lang.rs): FULLDEX_LANG, en es it fr de ja ko.
-// omega-nx has no pt catalogue yet, so this stays at 7, not UiLang::CodeCount: a Portuguese
-// menu falls back to en here until omega-nx itself gains a pt translation.
-inline const char* MenuLanguage() { return UiLang::Codes[UiLang::lang >= 0 && UiLang::lang < 7 ? UiLang::lang : 0]; }
+// The game's menu in FullDex's language (omega-nx lang.rs): FULLDEX_LANG. A language omega-nx has no
+// catalogue for (omega_nx: false in localisation/languages.json, pt today) falls back to en here.
+inline const char* MenuLanguage() { return UiLang::lang >= 0 && UiLang::lang < UiLang::CodeCount && UiLang::HasOmegaNx(UiLang::lang) ? UiLang::Codes[UiLang::lang] : "en"; }
 inline void TellSave(const std::string& copy)
 {
 #ifdef _WIN32
@@ -390,10 +523,11 @@ inline bool& ProgramHere() { static bool b = false; return b; }
 // games this program cannot play here go (a platform without the 3DS programs).
 inline void DropPlaceholders(std::vector<Launcher::Game>& games)
 {
-    // (The real games' codes first: the loop below moves the games it keeps out of the list.)
+    // (The real games' codes first: the loop below moves the games it keeps out of the list. A ROM hack
+    // does not take its game's place: X Legacy found, Pokemon X's tile stays.)
     std::set<std::string> realCodes;
     for (const Launcher::Game& o : games)
-        if (!o.comingSoon && o.platform == Launcher::N3DS) realCodes.insert(o.code);
+        if (!o.comingSoon && o.platform == Launcher::N3DS && !o.hack) realCodes.insert(o.code);
     std::vector<Launcher::Game> keep;
     for (Launcher::Game& g : games)
     {
@@ -403,7 +537,11 @@ inline void DropPlaceholders(std::vector<Launcher::Game>& games)
             // (Mac, iPhone, iPad, and Linux without the program (ARM): still coming, so the tiles stay,
             // saying Coming Soon with no countdown.)
             bool stays = false;
-#if defined(__APPLE__)
+#if defined(__APPLE__) && TARGET_OS_OSX
+            stays = !ProgramHere(); // (macOS: as Linux, once the download has the 3DS program)
+#elif defined(__APPLE__) && defined(SSR_N3DS_IOS)
+            stays = !ProgramHere(); // (iPhone and iPad: with the engine linked in)
+#elif defined(__APPLE__)
             stays = true;
 #elif defined(__linux__) && !defined(__ANDROID__)
             stays = !ProgramHere();
@@ -565,6 +703,70 @@ inline bool RoomFor(const Launcher::Game& g, const std::string& appDir, double& 
 }
 #endif
 
+#ifdef SSR_N3DS_IOS
+// iPhone and iPad (the engine linked in, libomega_ios.a from oras-apple's iOS engine kit): the dumps in the ROM
+// folders (the app's Documents, which the Files app shows), each its folder 3ds/<title id> in FullDex's (its
+// saves, settings and log). iOS lets no app build or load code, so nothing is prepared: the game's code is
+// interpreted, and the game plays in FullDex's own process, in a window of its own, until the player quits.
+inline void AddPc(const std::vector<std::string>& romDirs, const std::string& appDir, std::vector<Launcher::Game>& games)
+{
+    ProgramHere() = true;
+    SkipNote().clear(); SkipRank() = 0;
+    for (const std::string& dir : romDirs)
+    {
+        DIR* d = opendir(dir.c_str());
+        if (!d) continue;
+        while (dirent* e = readdir(d))
+        {
+            std::string path = dir + "/" + e->d_name;
+            if (!EndsWith(path, ".3ds") && !EndsWith(path, ".cci") && !EndsWith(path, ".cia")) continue;
+            if (!IsFile(path)) continue;
+            const Title* t = Check(path);
+            if (!t) continue;
+            bool dup = false;
+            for (const Launcher::Game& o : games) dup |= o.platform == Launcher::N3DS && o.code == t->code;
+            if (dup) continue;
+            games.push_back(Make(*t, path, appDir + "/3ds/" + t->id));
+            fprintf(stderr, "[3ds] %s: %s\n", t->name, path.c_str());
+        }
+        closedir(d);
+    }
+}
+// (Nothing to prepare on iOS: these keep the PC's calls in pc_launcher.cpp as they are.)
+inline bool Prepared(const Launcher::Game&) { return true; }
+inline bool Busy() { return false; }
+inline std::string Status() { return std::string(); }
+inline void StartPrepare(const std::string&, const Launcher::Game&) {}
+
+// Plays it in a full-screen window of its own (the list's window is closed by then), the engine drawing
+// with Vulkan on MoltenVK (the app's Frameworks) into a Metal view on it; "Restart game" (3) starts it again.
+inline int Play(const std::string& appDir, const Launcher::Game& g)
+{
+    std::error_code ec;
+    std::filesystem::create_directories(g.folder + "/data", ec);
+    const std::string own = appDir + "/3ds/engine";
+    std::filesystem::create_directories(own, ec);
+    MarkDecrypted(g.rom);
+    char* base = SDL_GetBasePath();
+    const std::string titles = std::string(base ? base : "./") + "3ds/titles";
+    if (base) SDL_free(base);
+    for (;;)
+    {
+        SDL_Window* w = SDL_CreateWindow(g.name.c_str(), SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 0, 0,
+            SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_ALLOW_HIGHDPI | SDL_WINDOW_METAL | SDL_WINDOW_SHOWN);
+        if (!w) { fprintf(stderr, "[3ds] no window for %s: %s\n", g.name.c_str(), SDL_GetError()); return -1; }
+        const auto runtimeLog = RuntimeDiagnostics::Before(g.folder);
+        fprintf(stderr, "[3ds] %s: playing (interpreted) from %s\n", g.name.c_str(), g.rom.c_str());
+        const int code = omega_ios_start(w, titles.c_str(), own.c_str(), g.folder.c_str(), g.rom.c_str());
+        RuntimeDiagnostics::AppendChanged(g.folder, runtimeLog);
+        SDL_DestroyWindow(w);
+        fprintf(stderr, "[3ds] %s ended (%d)%s\n", g.name.c_str(), code,
+                code == 1 ? ": see 3ds/<title id>/data/log.txt (and panic.txt, start-error.txt)" : "");
+        if (code != 3) return code;
+    }
+}
+#endif
+
 #ifdef SSR_N3DS_PC
 #ifdef _WIN32
 inline std::wstring W(const std::string& s) { return std::filesystem::u8path(s).wstring(); }
@@ -578,18 +780,196 @@ inline std::filesystem::path W(const std::string& s) { return std::filesystem::p
 inline std::string ProgramDir(const std::string&)
 {
     char b[PATH_MAX];
+#ifdef __APPLE__
+    // (macOS: FullDex's program in the .app's Contents/MacOS, the 3DS program in 3ds/program beside it)
+    uint32_t size = sizeof b;
+    char real[PATH_MAX];
+    if (_NSGetExecutablePath(b, &size) != 0 || !realpath(b, real)) return "3ds/program";
+    return std::filesystem::path(real).parent_path().string() + "/3ds/program";
+#endif
     const ssize_t n = readlink("/proc/self/exe", b, sizeof b - 1);
     if (n <= 0) return "3ds/program";
     b[n] = 0;
     return std::filesystem::path(b).parent_path().string() + "/3ds/program";
 }
 inline std::string Exe(const std::string& folder) { return folder + "/pokemon-oras"; }
+#ifdef __APPLE__
+inline const char* kTitleLib = "title.dylib";
+#else
 inline const char* kTitleLib = "title.so";
 #endif
+#endif
 inline bool HaveProgram(const std::string& appDir) { std::error_code ec; return std::filesystem::is_regular_file(W(Exe(ProgramDir(appDir))), ec); }
-inline bool Prepared(const Launcher::Game& g) { std::error_code ec; return std::filesystem::is_regular_file(W(g.folder + "/" + kTitleLib), ec); }
 
-// Windows and Linux: the dumps (.3ds) in the ROM folders, each its folder 3ds/<title id> in FullDex's folder.
+// A ROM hack's copy, game.3ds in its folder: the player's dump with its game's title id where the program
+// reads it (RetitleDump); the player's own dump is never written to. Beside it, hack-source.txt: the size and
+// time of the dump it was made from, then the fingerprint of the game code in it (the SHA-256 of the ExeFS
+// header, which holds the code's own hash); and game-code.txt, the fingerprint of the code the game's code was
+// built from. A new version of the hack (its file changed) is copied again, and its code built again only when
+// the code itself changed.
+inline std::string HackCopy(const Launcher::Game& g) { return g.folder + "/game.3ds"; }
+// (The dump the program is given: a hack's copy, else the player's own.)
+inline std::string PlayRom(const Launcher::Game& g) { return g.hack ? HackCopy(g) : g.rom; }
+inline FILE* OpenFile(const std::string& path, const char* mode)
+{
+#ifdef _WIN32
+    const std::wstring m(mode, mode + strlen(mode));
+    return _wfopen(std::filesystem::u8path(path).wstring().c_str(), m.c_str());
+#else
+    return fopen(path.c_str(), mode);
+#endif
+}
+inline std::vector<std::string> ReadLines(const std::string& path)
+{
+    std::vector<std::string> lines;
+    FILE* f = OpenFile(path, "rb");
+    if (!f) return lines;
+    std::string l;
+    for (int c; (c = fgetc(f)) != EOF;)
+    {
+        if (c == '\n') { lines.push_back(l); l.clear(); }
+        else if (c != '\r') l += (char)c;
+    }
+    if (!l.empty()) lines.push_back(l);
+    fclose(f);
+    return lines;
+}
+inline bool WriteLines(const std::string& path, const std::vector<std::string>& lines)
+{
+    FILE* f = OpenFile(path, "wb");
+    if (!f) return false;
+    bool ok = true;
+    for (const std::string& l : lines) ok &= fprintf(f, "%s\n", l.c_str()) > 0;
+    return fclose(f) == 0 && ok;
+}
+// (A file's size and time, as one line: "" if it is not there.)
+inline std::string FileStamp(const std::string& path)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path p = W(path);
+    const uintmax_t size = fs::file_size(p, ec);
+    if (ec) return "";
+    const auto when = fs::last_write_time(p, ec);
+    if (ec) return "";
+    return std::to_string(size) + " " + std::to_string((long long)when.time_since_epoch().count());
+}
+// The fingerprint of a dump's game code: the SHA-256 of its first partition's ExeFS header, as hex; "" if unread.
+inline std::string CodePrint(const std::string& path)
+{
+    FILE* f = OpenFile(path, "rb");
+    if (!f) return "";
+    unsigned char h[0x200] = {}, n[0x200] = {}, ex[0x200] = {};
+    bool ok = fread(h, 1, sizeof h, f) == sizeof h && memcmp(h + 0x100, "NCSD", 4) == 0;
+    const long at = ok ? (long)U32At(h + 0x120) * 0x200 : 0;
+    ok = ok && at > 0 && fseek(f, at, SEEK_SET) == 0 && fread(n, 1, sizeof n, f) == sizeof n && memcmp(n + 0x100, "NCCH", 4) == 0;
+    ok = ok && U32At(n + 0x1A0) != 0 && fseek(f, at + (long)U32At(n + 0x1A0) * 0x200, SEEK_SET) == 0 && fread(ex, 1, sizeof ex, f) == sizeof ex;
+    fclose(f);
+    if (!ok) return "";
+    Sha256 s;
+    s.Add(ex, sizeof ex);
+    return s.Hex();
+}
+// The dump at path made to carry the title id id (16 hex digits): the NCSD header's media id (0x108) and its
+// first partition's (0x190); that partition's NCCH header: its partition id (0x108) and program id (0x118); its
+// extended header: the jump id (0x1C8), the access control's program id (0x200) and the access descriptor's
+// (0x600); and the NCCH header's hash of the extended header's first 0x400 bytes (0x160), made again. Only a
+// decrypted dump (marked so, as MarkDecrypted leaves it): an encrypted one's extended header is ciphertext.
+inline bool RetitleDump(const std::string& path, const std::string& id)
+{
+    if (id.size() != 16) return false;
+    const unsigned long long v = strtoull(id.c_str(), nullptr, 16);
+    unsigned char le[8];
+    for (int i = 0; i < 8; i++) le[i] = (unsigned char)(v >> (8 * i));
+    FILE* f = OpenFile(path, "r+b");
+    if (!f) return false;
+    unsigned char h[0x200] = {}, n[0x200] = {}, ex[0x400] = {};
+    bool ok = fread(h, 1, sizeof h, f) == sizeof h && memcmp(h + 0x100, "NCSD", 4) == 0;
+    const long at = ok ? (long)U32At(h + 0x120) * 0x200 : 0;
+    ok = ok && at > 0 && fseek(f, at, SEEK_SET) == 0 && fread(n, 1, sizeof n, f) == sizeof n && memcmp(n + 0x100, "NCCH", 4) == 0 &&
+         (n[0x18F] & 4) && U32At(n + 0x180) == 0x400;
+    auto put = [&](long off) { return fseek(f, off, SEEK_SET) == 0 && fwrite(le, 1, 8, f) == 8; };
+    ok = ok && put(0x108) && put(0x190) && put(at + 0x108) && put(at + 0x118) && put(at + 0x200 + 0x1C8) && put(at + 0x200 + 0x200) && put(at + 0x200 + 0x600);
+    ok = ok && fflush(f) == 0 && fseek(f, at + 0x200, SEEK_SET) == 0 && fread(ex, 1, sizeof ex, f) == sizeof ex;
+    if (ok)
+    {
+        Sha256 s;
+        s.Add(ex, sizeof ex);
+        unsigned char d[32];
+        s.Digest(d);
+        ok = fseek(f, at + 0x160, SEEK_SET) == 0 && fwrite(d, 1, sizeof d, f) == sizeof d;
+    }
+    return fclose(f) == 0 && ok;
+}
+// Whether the hack's copy is there and made from its dump as it is now (its size and time).
+inline bool HackCopyFresh(const Launcher::Game& g)
+{
+    const std::vector<std::string> src = ReadLines(g.folder + "/hack-source.txt");
+    return IsFile(HackCopy(g)) && src.size() >= 2 && !src[0].empty() && src[0] == FileStamp(g.rom);
+}
+// The copy made (or made again): progress(done, total) in bytes as it goes; why, when it could not be.
+inline bool MakeHackCopy(const Launcher::Game& g, const std::function<void(uint64_t, uint64_t)>& progress, std::string& why)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::create_directories(W(g.folder), ec);
+    const std::string stamp = FileStamp(g.rom);
+    const uintmax_t size = fs::file_size(W(g.rom), ec);
+    if (stamp.empty() || ec) { why = "COULDN'T READ THE DUMP"; return false; }
+    // (An older copy goes first: room for one copy is what it needs.)
+    fs::remove(W(g.folder + "/hack-source.txt"), ec);
+    fs::remove(W(HackCopy(g)), ec);
+    const std::string part = HackCopy(g) + ".part";
+    const fs::space_info room = fs::space(W(g.folder), ec);
+    if (!ec && room.available < size + (64u << 20))
+    {
+        char gb[16];
+        snprintf(gb, sizeof gb, "%.1f", (double)(size + (64u << 20)) / (1024.0 * 1024 * 1024));
+        why = std::string("NOT ENOUGH SPACE: ITS COPY NEEDS ") + gb + " GB FREE";
+        return false;
+    }
+    FILE* in = OpenFile(g.rom, "rb");
+    FILE* out = in ? OpenFile(part, "wb") : nullptr;
+    bool ok = in && out;
+    std::vector<unsigned char> buf(8u << 20);
+    uint64_t done = 0;
+    while (ok)
+    {
+        const size_t got = fread(buf.data(), 1, buf.size(), in);
+        if (got == 0) { ok = !ferror(in); break; }
+        ok = fwrite(buf.data(), 1, got, out) == got;
+        done += got;
+        if (progress) progress(done, size);
+    }
+    if (in) fclose(in);
+    if (out && fclose(out) != 0) ok = false;
+    ok = ok && done == size;
+    // (Its own marker as a decrypted dump, if the player's lacks it, then the title id.)
+    if (ok) MarkDecrypted(part);
+    if (ok && !RetitleDump(part, IdOf(g))) { why = "COULDN'T MAKE ITS COPY (IS THE DUMP DECRYPTED?)"; ok = false; }
+    else if (!ok) why = "COULDN'T COPY THE DUMP";
+    if (ok) fs::rename(W(part), W(HackCopy(g)), ec);
+    if (ok && ec) { why = "COULDN'T COPY THE DUMP"; ok = false; }
+    if (!ok) { fs::remove(W(part), ec); return false; }
+    WriteLines(g.folder + "/hack-source.txt", { stamp, CodePrint(HackCopy(g)), g.rom });
+    fprintf(stderr, "[3ds] %s: its copy made in %s, as %s\n", g.name.c_str(), g.folder.c_str(), IdOf(g).c_str());
+    return true;
+}
+// (A hack's game code is current when it was built from the code its copy has now.)
+inline bool HackCodeBuilt(const Launcher::Game& g)
+{
+    const std::vector<std::string> src = ReadLines(g.folder + "/hack-source.txt"), built = ReadLines(g.folder + "/game-code.txt");
+    return src.size() >= 2 && !src[1].empty() && !built.empty() && built[0] == src[1];
+}
+inline bool Prepared(const Launcher::Game& g)
+{
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(W(g.folder + "/" + kTitleLib), ec)) return false;
+    return !g.hack || (HackCopyFresh(g) && HackCodeBuilt(g));
+}
+
+// Windows and Linux: the dumps (.3ds) in the ROM folders, each its folder 3ds/<title id> in FullDex's folder
+// (a ROM hack's, 3ds/<its own title id>).
 inline void AddPc(const std::vector<std::string>& romDirs, const std::string& appDir, std::vector<Launcher::Game>& games)
 {
     ProgramHere() = HaveProgram(appDir);
@@ -601,22 +981,42 @@ inline void AddPc(const std::vector<std::string>& romDirs, const std::string& ap
         {
             if (!it->is_regular_file(ec)) continue;
             std::string path = it->path().u8string();
-            const Title* t = Check(path);
+            Hack hack;
+            const Title* t = Check(path, true, &hack);
             if (!t) continue;
             if (!ProgramHere())
             {
-#if defined(_WIN32) || defined(__x86_64__)
+#if defined(_WIN32) || (defined(__x86_64__) && !defined(__APPLE__)) || (defined(__APPLE__) && defined(__aarch64__))
                 Skip(path, "THE 3DS FOLDER FROM THE FULLDEX DOWNLOAD IS MISSING BESIDE THE PROGRAM", 3);
 #endif
                 continue;
             }
+            // (One tile a folder: a game's dump found twice is listed once; a hack beside its game is its own.)
+            const std::string folder = appDir + "/3ds/" + FolderId(*t, &hack);
             bool dup = false;
-            for (const Launcher::Game& o : games) dup |= o.platform == Launcher::N3DS && o.code == t->code;
+            for (const Launcher::Game& o : games) dup |= o.platform == Launcher::N3DS && o.folder == folder;
             if (dup) continue;
-            games.push_back(Make(*t, path, appDir + "/3ds/" + t->id));
-            fprintf(stderr, "[3ds] %s: %s\n", t->name, path.c_str());
+            games.push_back(Make(*t, path, folder, &hack));
+            fprintf(stderr, "[3ds] %s: %s\n", games.back().name.c_str(), path.c_str());
         }
     }
+}
+
+// The program's add-on (tools/pc/usum-addon: Ultra Sun and Ultra Moon's battle buttons and X menu, X and Y's X
+// menu, for one screen): Windows's SDL2.dll in front of the program's own (SDL2_real.dll), Linux's usumfix.so, which
+// Play loads in front of the program's libraries. Every build of it holds the name of the file that turns it off,
+// which no other file does: an SDL2.dll that is SDL itself, or anything else, is never taken for it.
+#ifdef _WIN32
+inline const char* kAddon = "SDL2.dll";
+#else
+inline const char* kAddon = "usumfix.so";
+#endif
+inline bool IsAddon(const std::filesystem::path& p)
+{
+    std::ifstream f(p, std::ios::binary);
+    if (!f) return false;
+    const std::string bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+    return bytes.find("usumfix_off.txt") != std::string::npos;
 }
 
 // The game's folder made (a copy of the program, when it has none yet) and told where the dump is.
@@ -653,18 +1053,47 @@ inline bool MakeFolder(const std::string& appDir, const Launcher::Game& g)
                 fprintf(stderr, "[3ds] the add-on's SDL2.dll to %s: %s\n", g.folder.c_str(), ec.message().c_str());
         }
         ec.clear();
+        // (The add-on kept as the kit has it: CopyMissing never replaces a file, so a folder would keep the add-on
+        // of the FullDex that made it, and miss what a newer one does, such as X and Y's X menu. Only an add-on
+        // is replaced, by an add-on: a file of another kind put in its place is kept.)
+        if (IsAddon(from / kAddon) && IsAddon(to / kAddon) && !RuntimeKit::SameBytes(from / kAddon, to / kAddon)
+            && !RuntimeKit::ReplaceWith(from / kAddon, to / kAddon, ec))
+            fprintf(stderr, "[3ds] the add-on (%s) to %s: %s\n", kAddon, g.folder.c_str(), ec.message().c_str());
+        ec.clear();
+        // (Each game's options kept as the kit has them, titles/<title id>/profile.toml: the program's own
+        // list of what can be changed, never the player's choices, which are in data/settings.toml. A
+        // folder made before a FullDex that added an option (OUTLINES for X, Y, Ultra Sun and Ultra Moon)
+        // kept the older list, CopyMissing never replacing a file, and the option never showed.)
+        for (fs::directory_iterator it(from / "titles", ec), end; !ec && it != end; it.increment(ec))
+        {
+            std::error_code e2;
+            const fs::path kit = it->path() / "profile.toml", mine = to / "titles" / it->path().filename() / "profile.toml";
+            if (fs::is_regular_file(kit, e2) && fs::is_regular_file(mine, e2) && !RuntimeKit::SameBytes(kit, mine)
+                && !RuntimeKit::ReplaceWith(kit, mine, e2))
+                fprintf(stderr, "[3ds] the game's options (%s) to %s: %s\n", it->path().filename().u8string().c_str(), g.folder.c_str(), e2.message().c_str());
+        }
+        ec.clear();
     }
+#if defined(__APPLE__) && TARGET_OS_OSX
+    // (macOS: the copied program, its libraries and the compiler keep the download's quarantine mark,
+    // and macOS would refuse to run them from here; taken off the game's own folder only)
+    removexattr(g.folder.c_str(), "com.apple.quarantine", XATTR_NOFOLLOW);
+    for (fs::recursive_directory_iterator it(W(g.folder), ec), end; !ec && it != end; it.increment(ec))
+        removexattr(it->path().c_str(), "com.apple.quarantine", XATTR_NOFOLLOW);
+    ec.clear();
+#endif
 #ifdef _WIN32
     FILE* f = _wfopen(W(g.folder + "/rom.txt").c_str(), L"wb");
 #else
     FILE* f = fopen((g.folder + "/rom.txt").c_str(), "wb");
 #endif
     if (!f) { fprintf(stderr, "[3ds] cannot write %s/rom.txt\n", g.folder.c_str()); return false; }
-    fprintf(f, "%s\n", g.rom.c_str());
+    fprintf(f, "%s\n", PlayRom(g).c_str());
     fclose(f);
     // (The game's program checks the dump's "no encryption" marker, and some decrypted dumps lack
-    // it: set it here, when the game is about to be made or played, never during the list's scan.)
-    MarkDecrypted(g.rom);
+    // it: set it here, when the game is about to be made or played, never during the list's scan.
+    // A ROM hack's copy has it already: the player's own dump of a hack is not written to.)
+    if (!g.hack) MarkDecrypted(g.rom);
     return true;
 }
 
@@ -674,7 +1103,9 @@ inline bool MakeFolder(const std::string& appDir, const Launcher::Game& g)
 struct LooseThread : std::thread
 {
     using std::thread::thread;
-    using std::thread::operator=;
+    // (the move written out: "using std::thread::operator=" also brings in a copy that libc++ (macOS)
+    // keeps private, which will not compile there)
+    LooseThread& operator=(std::thread&& t) noexcept { std::thread::operator=(std::move(t)); return *this; }
     ~LooseThread() { if (joinable()) detach(); }
 };
 struct Prep
@@ -730,7 +1161,39 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
             }
             else if (l.rfind("error ", 0) == 0) { p.failed = true; p.error = l.substr(6); }
         };
-        if (!MakeFolder(appDir, g)) fail("COULDN'T MAKE ITS FOLDER");
+        // (A ROM hack: its copy first, made again when its dump changed (a new version); its game's code is
+        // built again only when the code in it changed, so a hack whose data alone changed is ready at once.)
+        std::string copyFailed;
+        bool built = false;
+        if (g.hack)
+        {
+            if (!HackCopyFresh(g))
+            {
+                {
+                    std::lock_guard<std::mutex> l(p.m);
+                    p.step = "COPYING THE DUMP";
+                }
+                MakeHackCopy(g, [&](uint64_t a, uint64_t b) {
+                    std::lock_guard<std::mutex> l(p.m);
+                    p.done = (int)(a >> 20);
+                    p.total = (int)(b >> 20);
+                }, copyFailed);
+                std::lock_guard<std::mutex> l(p.m);
+                p.done = p.total = 0;
+            }
+            built = copyFailed.empty() && Prepared(g);
+            if (copyFailed.empty() && !built)
+            {
+                // (Code built from an older version is not kept: nothing can start the game with it.)
+                std::error_code ec;
+                std::filesystem::remove(W(g.folder + "/" + kTitleLib), ec);
+                std::filesystem::remove(W(g.folder + "/game-code.txt"), ec);
+                std::filesystem::remove(W(g.folder + "/title.hints"), ec);
+            }
+        }
+        if (!copyFailed.empty()) fail(copyFailed);
+        else if (built) fprintf(stderr, "[3ds] prepare: %s: its game code is already built from this code\n", g.name.c_str());
+        else if (!MakeFolder(appDir, g)) fail("COULDN'T MAKE ITS FOLDER");
 #ifndef _WIN32
         else
         {
@@ -739,7 +1202,7 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
             if (pipe(fd) != 0) fail("COULDN'T START IT");
             else
             {
-                const std::string exe = Exe(g.folder), rom = g.rom, dir = g.folder;
+                const std::string exe = Exe(g.folder), rom = PlayRom(g), dir = g.folder;
                 const pid_t pid = fork();
                 if (pid == 0)
                 {
@@ -794,7 +1257,7 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
             si.hStdError = wr;
             si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
             PROCESS_INFORMATION pi {};
-            std::wstring cmd = L"\"" + W(Exe(g.folder)) + L"\" --prepare \"" + W(g.rom) + L"\"";
+            std::wstring cmd = L"\"" + W(Exe(g.folder)) + L"\" --prepare \"" + W(PlayRom(g)) + L"\"";
             const BOOL ok = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, W(g.folder).c_str(), &si, &pi);
             CloseHandle(wr);
             if (!ok) fail("COULDN'T START IT");
@@ -820,6 +1283,18 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
             CloseHandle(rd);
         }
 #endif
+        bool ok;
+        {
+            std::lock_guard<std::mutex> l(p.m);
+            ok = !p.failed;
+        }
+        // (A hack's code built: from the code its copy has now.)
+        if (ok && g.hack && !built)
+        {
+            const std::vector<std::string> src = ReadLines(g.folder + "/hack-source.txt");
+            std::error_code ec;
+            if (src.size() >= 2 && std::filesystem::is_regular_file(W(g.folder + "/" + kTitleLib), ec)) WriteLines(g.folder + "/game-code.txt", { src[1] });
+        }
         {
             std::lock_guard<std::mutex> l(p.m);
             p.finished = true;
@@ -879,20 +1354,54 @@ inline StatusInfo Peek()
 }
 inline void Ack() { Prep& p = P(); std::lock_guard<std::mutex> l(p.m); p.told = true; }
 
+#ifndef _WIN32
+// (Linux) LD_PRELOAD for the game's program: the add-on in its folder first, in front of any others already asked
+// for (such as Steam's overlay), which it leaves as they were; empty when there is no add-on. (A space or a colon
+// would split the list, so a folder with one in its path, such as a card's whose name has a space, gives the add-on
+// as ./usumfix.so: the program starts in its folder.)
+inline std::string AddonPreload(const std::string& folder, const char* existing)
+{
+    std::string addon = folder + "/" + kAddon;
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(addon, ec)) return "";
+    if (addon.find_first_of(" :") != std::string::npos) addon = std::string("./") + kAddon;
+    return existing && *existing ? addon + ":" + existing : addon;
+}
+// The environment with name set to value (in place of any it had), for execve.
+inline std::vector<std::string> EnvWith(const std::string& name, const std::string& value)
+{
+    std::vector<std::string> env;
+    for (char** e = environ; e && *e; e++)
+        if (std::strncmp(*e, name.c_str(), name.size()) != 0 || (*e)[name.size()] != '=') env.emplace_back(*e);
+    env.push_back(name + "=" + value);
+    return env;
+}
+#endif
+
 // Plays it (its window, until it quits); "Restart game" (exit code 3) starts it again.
 inline int Play(const std::string& appDir, const Launcher::Game& g)
 {
+    // (A ROM hack plays only from its copy, with the code built from it: never code of another version.)
+    if (g.hack && !Prepared(g)) { fprintf(stderr, "[3ds] %s: not prepared from its dump as it is now\n", g.name.c_str()); return -1; }
     if (!MakeFolder(appDir, g)) return -1; // (rom.txt says where the dump is now)
 #ifndef _WIN32
     for (;;)
     {
         const std::string exe = Exe(g.folder), dir = g.folder;
         const auto runtimeLog = RuntimeDiagnostics::Before(g.folder);
+        // (The add-on in front of the program's libraries: the environment made here, as the child of a fork may
+        // only exec.)
+        const std::string preload = AddonPreload(dir, getenv("LD_PRELOAD"));
+        const std::vector<std::string> env = preload.empty() ? std::vector<std::string>() : EnvWith("LD_PRELOAD", preload);
+        std::vector<char*> envp;
+        for (const std::string& e : env) envp.push_back(const_cast<char*>(e.c_str()));
+        envp.push_back(nullptr);
         const pid_t pid = fork();
         if (pid == 0)
         {
             if (chdir(dir.c_str()) != 0) _exit(127);
-            execl(exe.c_str(), exe.c_str(), (char*)nullptr);
+            if (!preload.empty()) execle(exe.c_str(), exe.c_str(), (char*)nullptr, envp.data());
+            else execl(exe.c_str(), exe.c_str(), (char*)nullptr);
             _exit(127);
         }
         if (pid < 0) return -1;

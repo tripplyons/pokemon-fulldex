@@ -400,7 +400,11 @@ voted on from both ends of the list so that a map block entering it does not
 upset the vote, and a strip polygon whose neighbour was treated differently is
 built on its own. `SSR_PAIR_DEBUG=1` logs where the pairing changes step. Pairing with the nearest look-alike
 instead drew models halfway towards a neighbour that had just left the picture
-(`SSR_PAIR_LOOSE=1` brings that back for comparison). It switches itself off when the scene does not
+(`SSR_PAIR_LOOSE=1` brings that back for comparison). What is near the camera (a
+building's roof, the ground at the bottom of the picture) moves further across the screen than
+the rest, more so the faster the camera goes; a polygon that moved exactly as the still scene
+did in clip space, before the division by depth, is paired whatever its depth
+(`SSR_PAIR_SCREEN_ONLY=1` leaves that out, for comparison). It switches itself off when the scene does not
 update on a steady 30 fps cadence, when polygons cannot be matched between
 frames, and while the game captures the 3D image.
 

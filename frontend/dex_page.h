@@ -18,7 +18,7 @@ inline const std::vector<DexRegion>& DexRegions()
     static const std::vector<DexRegion> r = {
         { "National", 1, 0 }, // (last: the highest any save knows)
         { "Kanto", 1, 151 }, { "Johto", 152, 251 }, { "Hoenn", 252, 386 }, { "Sinnoh", 387, 493 },
-        { "Unova", 494, 649 }, { "Kalos", 650, 721 }, { "Alola", 722, 809 },
+        { "Unova", 494, 649 }, { "Kalos", 650, 721 }, { "Alola", 722, 807 }, // (808 and 809, Meltan and Melmetal, are in no 3DS game)
     };
     return r;
 }
@@ -84,7 +84,9 @@ inline std::vector<DexRegion> DexRows()
     for (const DexRegion& r : DexRegions())
     {
         if (r.last == 0) { out.push_back({ r.name, 1, std::max(d.maxSpecies, 151) }); continue; }
-        if (r.first <= std::max(d.maxSpecies, 151)) out.push_back(r);
+        // (Cut at the highest number the saves know: Sun and Moon's Pokedex ends at 802, so 803 to 807
+        // were counted as never caught.)
+        if (r.first <= std::max(d.maxSpecies, 151)) out.push_back({ r.name, r.first, std::min(r.last, std::max(d.maxSpecies, 151)) });
     }
     return out;
 }

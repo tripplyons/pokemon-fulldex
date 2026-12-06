@@ -32,9 +32,22 @@
 #include <string>
 #include <vector>
 #include <sys/stat.h>
+#ifdef _WIN32
+#include <direct.h>
+#endif
 
 namespace TestRun
 {
+// (Windows' mkdir takes no mode: the tests that build this on their own, outside main.cpp, stopped there)
+inline void MakeResultsDir(const std::string& path)
+{
+#ifdef _WIN32
+    _mkdir(path.c_str());
+#else
+    mkdir(path.c_str(), 0777);
+#endif
+}
+
 struct Run
 {
     std::string name;
@@ -157,7 +170,7 @@ inline bool Setup(const std::string& dir, std::vector<std::string>& args, State&
     std::vector<Run> runs = Parse(list, problems, &restart);
     notes += problems;
     const std::string results = dir + "/test-results";
-    mkdir(results.c_str(), 0777);
+    MakeResultsDir(results);
     const std::string progress = results + "/progress.txt";
     std::set<std::string> started, finished;
     ReadProgress(progress, started, finished);
@@ -204,7 +217,7 @@ inline bool Setup(const std::string& dir, std::vector<std::string>& args, State&
     st.results = results + "/" + chosen->name;
     st.more = left > 0;
     st.restart = restart;
-    mkdir(st.results.c_str(), 0777);
+    MakeResultsDir(st.results);
     Note(progress, "started", st.name);
     // The game's own save and settings are left as they were.
     args.push_back("--no-save");

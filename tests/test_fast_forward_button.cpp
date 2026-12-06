@@ -1,5 +1,6 @@
 #include "fast_forward_button.h"
 #include <cassert>
+#include <initializer_list>
 int main()
 {
     FastForwardButton input;
@@ -36,4 +37,43 @@ int main()
     assert(input.Update(true, true, true, latch) && latch);
     // A menu-latched preference still works in Hold mode.
     assert(input.Requested(false, false, latch));
+
+    // Analog pressure around 0.5 must not release a held trigger or toggle twice.
+    {
+        FastForwardTrigger trigger;
+        FastForwardButton hold;
+        bool lock = false;
+        assert(!trigger.Update(0.49f));
+        assert(trigger.Update(0.51f));
+        for (int n=0; n<1000; ++n) {
+            const float pressure[] = {0.49f, 0.51f, 0.47f, 0.7f, 0.3f, 1.0f};
+            bool down = trigger.Update(pressure[n%6]);
+            assert(down);
+            assert(!hold.Update(false, down, true, lock));
+            assert(hold.Requested(false, down, lock));
+        }
+        assert(!trigger.Update(0.0f));
+        hold.Update(false, false, true, lock);
+        assert(!hold.Requested(false, false, lock));
+        FastForwardButton toggle;
+        assert(toggle.Update(true, trigger.Update(1.0f), true, lock) && lock);
+        for (float value : {0.49f, 0.51f, 0.4f, 0.75f})
+            assert(!toggle.Update(true, trigger.Update(value), true, lock) && lock);
+        toggle.Update(true, trigger.Update(0.0f), true, lock);
+        assert(toggle.Update(true, trigger.Update(1.0f), true, lock) && !lock);
+    }
+    // Explicit Hold must never be throttled for a new direction with Smart Fast off.
+    for (uint32_t elapsed : {0u, 1u, 100u, 249u, 250u, 500u}) {
+        assert(!FastForwardTapBrake(false, true, false, false, elapsed, 8));
+        assert(!FastForwardTapBrake(true, true, true, false, elapsed, 8));
+        assert(!FastForwardTapBrake(true, true, false, true, elapsed, 8));
+    }
+    assert(FastForwardTapBrake(true, true, false, false, 0, 8));
+    assert(!FastForwardTapBrake(true, true, false, false, 250, 8));
+    assert(!FastForwardTapBrake(true, false, false, false, 0, 8));
+    assert(FastForwardWatchedField(true, "top"));
+    for (const char* scene : {"bag", "start-menu", "battle", "summary", "intro"})
+        assert(!FastForwardWatchedField(true, scene));
+    assert(!FastForwardWatchedField(false, "top"));
+    assert(!FastForwardWatchedField(true, nullptr));
 }

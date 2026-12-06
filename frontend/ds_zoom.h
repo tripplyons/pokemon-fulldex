@@ -13,12 +13,15 @@ struct DsZoom
 
     int level = 0;          // the step picked (0 = 1x)
     float zoom = 1.0f;      // as drawn now (eases to the step)
+    // The last step this game goes to: HeartGold and SoulSilver stop at 1.5x (at 2x the black past the part of the
+    // map the game has loaded showed along the top: Steam Deck report).
+    int maxLevel = Levels - 1;
     float lookX = 0, lookY = 0;
     float closeFor = 0;     // seconds since text, a menu or a battle ended (the view waits a moment)
 
     int Cycle()
     {
-        level = (level + 1) % Levels;
+        level = (std::min(level, maxLevel) + 1) % (maxLevel + 1);
         return level;
     }
     float Factor(int l) const { return Steps[std::clamp(l, 0, Levels - 1)]; }
@@ -32,7 +35,7 @@ struct DsZoom
         if (close) closeFor = 0;
         else closeFor += dt;
         const bool held = close || closeFor < 0.4f; // (a moment after a text box closes before zooming back out)
-        const float target = held ? 1.0f : Steps[level];
+        const float target = held ? 1.0f : Steps[std::clamp(level, 0, maxLevel)];
         // An ease in log space: in quickly, back out a little slower.
         const float rate = target < zoom ? 10.0f : 5.0f;
         zoom = std::exp(std::log(zoom) + (std::log(target) - std::log(zoom)) * std::min(1.0f, dt * rate));

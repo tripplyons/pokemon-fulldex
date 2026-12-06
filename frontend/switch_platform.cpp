@@ -40,6 +40,7 @@
 #include "switch_forwarder.h"
 #ifdef SSR_UPDATER
 #include "updater.h"
+#include "cover_art.h"
 #endif
 #endif
 #ifdef SSR_PC_ART
@@ -106,7 +107,7 @@ bool Playable(const Launcher::Game& g)
     }
     struct stat st;
     if (stat((g.folder + "/funcs.txt").c_str(), &st) == 0) return true;
-    return RomfsReady() && stat(("romfs:/funcs/" + g.code + ".txt").c_str(), &st) == 0;
+    return RomfsReady() && stat(("romfs:/funcs/" + FuncsCode(g.code) + ".txt").c_str(), &st) == 0;
 }
 
 // The settings: settings.cfg in the program's folder (ssrecomp.cfg before; an old one is renamed).
@@ -232,6 +233,7 @@ static void FillUpdateStatus(bool working)
 
 int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std::string& cfgPath, int autoFrames = 0)
 {
+    Launcher::SnowReset(); // (CHRISTMAS SNOW: the pile starts again each time the list opens, after a game too)
     bool pageUpdateWork = false; // (Check Now / Install Now on the Updates page: done at the next pass)
     Framebuffer fb;
     if (R_FAILED(framebufferCreate(&fb, nwindowGetDefault(), 1280, 720, PIXEL_FORMAT_RGBA_8888, 2))) return selected;
@@ -319,6 +321,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
         keysMenu.items.push_back({ "BACK", "" });
     };
     std::string note;
+    int coverKeyShown = -1; // (COVER ART KEY's row: ADD or SET; -1 to look again)
     int shown = 0;
 #ifdef SSR_ALL_GAMES
     bool installIcons = false; // (HOME MENU ICONS chosen: done after INSTALLING is on the screen)
@@ -340,6 +343,23 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
     auto change = [&](int d) {
         const char* key = page.Change(d);
         if (key && !strncmp(key, "list_", 5)) Launcher::LoadLook(cfgPath, listDir, theme, background);
+        if (key && (!strcmp(key, "!settings_export") || !strcmp(key, "!settings_import")))
+        {
+            const bool imp = key[10] == 'i';
+            const int g = page.group, sel = page.selected;
+            const std::string said = imp ? ImportSettings(cfgPath) : ExportSettings(cfgPath);
+            if (imp)
+            {
+                page.Open(cfgPath, true);
+                if (g == Launcher::SettingsPage::kSearchGroup) page.Search(Launcher::SettingsQuery()); else page.Enter(g);
+                page.selected = std::max(0, std::min(sel, (int)page.items.size() - 1));
+                Launcher::LoadLook(cfgPath, listDir, theme, background);
+            }
+            if (page.selected < (int)page.items.size() && !page.items[page.selected].values.empty()) page.items[page.selected].values[0].second = said;
+            return;
+        }
+        if (key && !strcmp(key, "!cover_key")) { guide = false; Launcher::GlassFocus& K = Launcher::Focus(); K.kbFor = 8; K.text = Launcher::ConfigValue(cfgPath, "sgdb_key"); K.dialog = 3; K.drow = 0; kbLayer = 0; kbBuild(); return; }
+        if (key && !strcmp(key, "!search")) { guide = false; Launcher::GlassFocus& K = Launcher::Focus(); K.kbFor = 7; K.text = Launcher::SettingsQuery(); K.dialog = 3; K.drow = 0; kbLayer = 0; kbBuild(); return; }
         if (key && !strcmp(key, "!releases")) { page.items[page.selected].values[0].second = "PHONE OR PC"; return; } // (No browser here: the release page is for another device.)
         if (key && !strcmp(key, "!keys"))
         {
@@ -612,7 +632,12 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                 if (v.SpotOf(selected) < 0) selected = Launcher::FirstIn(v);
             };
             auto settle = [&]() { const Launcher::View v = view(); if (v.SpotOf(selected) < 0) selected = Launcher::FirstIn(v); };
-            auto closeDialog = [&]() { F.dialog = 0; kb.open = false; };
+            auto closeDialog = [&]() {
+                F.dialog = 0; kb.open = false;
+                // (SEARCH SETTINGS' keyboard, done or not: back to the settings, on what was found.)
+                if (F.kbFor == 7) { F.kbFor = 0; guide = true; page.Open(cfgPath); if (!Launcher::SettingsQuery().empty()) page.Search(Launcher::SettingsQuery()); }
+                if (F.kbFor == 8) { F.kbFor = 0; guide = true; } // (COVER ART KEY: back to the settings)
+            };
             // The glass launcher by touch: what a tap lands on is chosen and used, as A would (a tap on a
             // game that is not the chosen one only chooses it); a tap beside the menu or a dialog closes it.
             if (tapX >= 0)
@@ -665,6 +690,24 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                 };
                 auto save = [&]() {
                     std::string name = F.text;
+                    if (F.kbFor == 8)
+                    {
+                        // (COVER ART KEY: kept in the settings, never in an export.)
+                        const std::string k = CoverArt::Trim(name);
+                        SetConfigValues(cfgPath, { { "sgdb_key", k } });
+                        note = k.empty() ? "COVER ART KEY REMOVED" : "COVER ART KEY SAVED";
+                        coverKeyShown = -1;
+                        closeDialog();
+                        return;
+                    }
+                    if (F.kbFor == 7)
+                    {
+                        while (!name.empty() && name.back() == ' ') name.pop_back();
+                        while (!name.empty() && name.front() == ' ') name.erase(0, 1);
+                        Launcher::SettingsQuery() = name;
+                        closeDialog();
+                        return;
+                    }
                     closeDialog();
                     if (F.kbFor) { Launcher::KeyboardDone(tab, note); refresh(selected); scroll = 0; settle(); return; } // (a new tab, the search, a tab's name)
                     if (!valid) return;
@@ -772,7 +815,13 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                             F.dialog = 7;
                             F.drow = 0;
                         }
-                        else if (F.drow == 1) note = "FIND ARTWORK ON YOUR PHONE OR PC";
+                        else if (F.drow == 1)
+                        {
+                            // (With a COVER ART KEY: the cover from SteamGridDB, brought in by itself; again for the next one.)
+                            const std::string ckey = CoverArt::Key(Launcher::ConfigValue(cfgPath, "sgdb_key"), home);
+                            if (ckey.empty()) note = "FIND ARTWORK ON YOUR PHONE OR PC";
+                            else { CoverArt::Start(rom, Launcher::ShortName(games[selected]), ckey); closeDialog(); note = "LOOKING ON STEAMGRIDDB"; }
+                        }
                         else if (F.drow == 2 || F.drow == 3)
                         {
                             const bool ok = Launcher::SetPair(home + "/fulldex-art.txt", rom, F.drow == 2 ? "placeholder" : "");
@@ -1154,7 +1203,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                 setMenu.touchRows = 1.5f; // (as on a phone: bigger rows, the page larger)
                 setMenu.laneK = std::max(0.42f, Launcher::GU(canvas) * (480.0f / 720.0f) * 0.94f * 1.3f);
                 Launcher::BuildSettingsMenu(setMenu, setMap, page, false);
-                Launcher::DrawSettingsPage(canvas, setMenu, games, tab, scroll, page.group < 0 ? "Settings" : Launcher::SettingsGroups()[page.group].name,
+                Launcher::DrawSettingsPage(canvas, setMenu, games, tab, scroll, Launcher::SettingsPageTitle(page),
                                            page.group < 0 ? "A: OPEN    B: BACK" : "A: CHANGE    B: BACK", theme);
                 fprintf(stderr, "[launcher] glass settings drawn in %d ms\n", (int)(armTicksToNs(armGetSystemTick() - t0) / 1000000));
             }
@@ -1172,6 +1221,22 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
             {
                 setKey.clear();
                 FillUpdateStatus(pageUpdateWork);
+                // (FIND ARTWORK ONLINE's answer: the cover kept as the game's picture, as an imported one is.)
+                CoverArt::Answer ca;
+                if (CoverArt::Take(ca))
+                {
+                    std::string error;
+                    const std::string tmp = home + "/steamgriddb-cover.tmp";
+                    if (ca.ok)
+                        if (FILE* f = fopen(tmp.c_str(), "wb")) { fwrite(ca.image.data(), 1, ca.image.size(), f); fclose(f); }
+                    if (!ca.ok) note = ca.error;
+                    else if (!Launcher::ImportArt(ca.rom, home, tmp, error)) note = error;
+                    else { refresh(selected); note = UiLang::F("COVER {0} OF {1} FROM STEAMGRIDDB: FIND IT AGAIN FOR ANOTHER", { std::to_string(ca.index + 1), std::to_string(ca.total) }); }
+                    remove(tmp.c_str());
+                }
+                if (coverKeyShown < 0) coverKeyShown = !CoverArt::Key(Launcher::ConfigValue(cfgPath, "sgdb_key"), home).empty();
+                for (auto& it : page.items)
+                    if (it.key && !strcmp(it.key, "!cover_key") && !it.values.empty()) it.values[0].second = coverKeyShown ? "SET" : "ADD";
                 // (The blurred background follows the chosen game once it has stayed on it 0.4 s.)
                 static int bgSel = -2;
                 static u64 bgSince = 0;
@@ -1223,6 +1288,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
             if (guide && !keysOpen && !Launcher::Glassy(canvas)) button(8 * s, "< BACK", false); // (the glass page has its own)
             else if (!guide && !Launcher::Glassy(canvas)) button(canvas.w - 8 * s - Canvas::TextWidth("SETTINGS", s), "SETTINGS", onSettings);
         }
+        Launcher::DrawSnowFlakes(canvas); // (CHRISTMAS SNOW: falling, behind whatever is drawn)
         u32 stride;
         u32* out = (u32*)framebufferBegin(&fb, &stride);
         for (int y = 0; y < 720; y++)
@@ -1416,7 +1482,11 @@ std::vector<Launcher::Game> FindGames(const std::string& dir, bool& ownFolder)
     // Omega Ruby and Alpha Sapphire: the FullDex Builder's folders in /switch (n3ds.h).
     N3ds::AddSwitch(games);
     // (A dump of one with no folder in /switch yet: listed, to be set up on a PC.)
-    N3ds::AddSwitchDumps({ dir, dir + "/roms" }, games);
+    {
+        std::vector<std::string> where = { dir, dir + "/roms" };
+        for (const std::string& sub : Launcher::SubFolders(dir + "/roms")) where.push_back(sub); // (roms/3DS and the like)
+        N3ds::AddSwitchDumps(where, games);
+    }
     // (Their saves: a copy beside the game's folder kept the same as the game's own, n3ds.h.)
     for (Launcher::Game& g : games)
         if (g.platform == Launcher::N3DS && !g.needsSetup)
@@ -1880,7 +1950,7 @@ bool Start(int& argc, char**& argv)
     std::string funcsPath;
     if (!heartSilver)
     {
-        const std::string own = gameDir + "/funcs.txt", builtIn = std::string("romfs:/funcs/") + code + ".txt";
+        const std::string own = gameDir + "/funcs.txt", builtIn = "romfs:/funcs/" + FuncsCode(code) + ".txt";
         if (stat(own.c_str(), &st) == 0) funcsPath = own;
         else if (RomfsReady() && stat("romfs:/funcs", &st) == 0)
         {

@@ -37,7 +37,7 @@ struct DrawJob { bool wantShot = false; };
 static void Run(bool blocks, bool sync, bool swapAccepted) {
     clockNow = 1; lastDriverReturn = 0; driverBlocks = blocks;
     bool syncToDisplay = sync, swapPaced = swapAccepted, pipelined = false, perfOn = false;
-    int swapQuick = 0, swapSlow = 0;
+    int swapQuick = 0, swapSlow = 0, swapShort = 0;
     uint64_t perfFreq = 1000000, nextTick = 0, lastShownAt = 0, lastPresentRet = 0, lastRefresh = 0;
     int shownGaps = 0, shownGapsLong = 0, presented = 0, shownFps = 0, refreshSamples = 0;
     uint32_t fpsSince = 0;
@@ -313,7 +313,7 @@ int main(int argc, char** argv)
             self.assertEqual(table[(8, 'battleB')][-1][2], 6)
             # (Too heavy for four frames in 33 ms: the floor holds, and the pictures are late.)
             self.assertEqual(table[(8, 'heavy')][-1][2], 4)
-            # (The speed set's frames fit: what intent 45 chose, unchanged.)
+            # (The speed set's frames fit: unchanged.)
             self.assertEqual(table[(2, 'light')][-1][1:], (1, 2))
             self.assertEqual(table[(3, 'light')][-1][1:], (1, 3))
             self.assertEqual(table[(4, 'light')][-1][1:], (1, 4))

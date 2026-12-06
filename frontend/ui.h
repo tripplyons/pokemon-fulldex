@@ -261,7 +261,7 @@ struct Menu
     enum { K_PLAIN, K_TOGGLE, K_PICKER, K_LINK, K_SECTION, K_BACK, K_FOLDER, K_SLOT, K_KEY, K_ACTION };
     std::string headerNote; // (settings pages: a few words at the header's right, CHEATS' counts)
     // A preview's pictures (MenuItem::preview), one per choice (its art: which variant).
-    enum { P_NONE, P_LAYOUT, P_LARGE, P_SECOND, P_ASPECT, P_FULLSCREEN, P_SMOOTH, P_BATTLE, P_FPS, P_COMPANION, P_PARTY, P_FILTER, P_MOTION, P_WIDE, P_RES, P_PAD, P_KEY, P_SHORTCUTS, P_TOUCH, P_CPARTY, P_CBAG, P_CDEX, P_CPLACE, P_CBATTLE, P_CMON, P_CITEM, P_CDEXMON, P_CGUIDE, P_CBFOE, P_CBMOVE, P_CBCOVER, P_CHEATNOTE };
+    enum { P_NONE, P_LAYOUT, P_LARGE, P_SECOND, P_ASPECT, P_FULLSCREEN, P_SMOOTH, P_BATTLE, P_FPS, P_COMPANION, P_PARTY, P_FILTER, P_MOTION, P_WIDE, P_RES, P_PAD, P_KEY, P_SHORTCUTS, P_TOUCH, P_CPARTY, P_CBAG, P_CDEX, P_CPLACE, P_CBATTLE, P_CMON, P_CITEM, P_CDEXMON, P_CGUIDE, P_CBFOE, P_CBMOVE, P_CBCOVER, P_CHEATNOTE, P_CEDIT };
     // P_PAD and P_KEY (CONTROLS): the controller drawn in its maker's layout (padStyle: Controls::Style;
     // a choice's art is the input lit, Controls::IN_*), the inputs held now lit too (padLive, a bit
     // per input), or a keyboard's key.
@@ -281,6 +281,7 @@ struct Menu
     bool freeScroll = false; // (a finger has scrolled the list: the chosen row need not be in view)
     bool tallRows = false;
     float rowTall = 1.0f; // (a settings page's rows this many times as high, their text and icons a little larger: BAG)
+    bool rowSubs = false; // (the launcher's settings: each row's sub, a line on what it does, under its name)
     // COMPANION's previews (P_CPARTY, P_CBAG, P_CDEX, P_CPLACE): what the game holds now, read by
     // the companion (companion_data.h); icons and the map from the player's own ROM, ARGB.
     struct CompanionView
@@ -348,6 +349,7 @@ struct Menu
         float markerX = -1, markerY = -1; // (the player on the map, in parts of it; -1: not known)
         int balls = -1; // (Poke Balls carried, for the status bar; -1: not known)
         long long money = -1; // (the trainer's money, for the status bar and BAG; -1: not known)
+        int editMon = -1; // (EDIT POKEMON, P_CEDIT: the party Pokemon being changed, its card beside every row)
         std::vector<Mon> battle; // (in a battle: the foe first, then yours)
         std::vector<std::string> battleLines; // (how the types match up, CompanionBattle::Lines)
     } companion;
@@ -370,7 +372,7 @@ struct Menu
     // CLEAN text (on: Noto Sans, ui_clean_font.h, in title case) or the pixel font (the Retro look).
     // Japanese and Korean menus keep the pixel font, which has their letters.
     static inline bool Clean = true;
-    static bool UseClean() { return Clean && ((UiLang::lang != 5 && UiLang::lang != 6) || CleanFont::Cjk()); }
+    static bool UseClean() { return Clean && (!UiLang::IsTall(UiLang::lang) || CleanFont::Cjk()); }
     static int Px(int scale, bool big = false) { return (big ? 14 : 12) * scale; }
     static int TW(const std::string& s, int scale, bool big = false)
     {
@@ -634,6 +636,19 @@ struct Menu
     // chosen tile over it. Drawn whole each time, the Switch took about 200 ms a press.)
     mutable std::vector<uint32_t> tilesBase;
     mutable std::string tilesBaseKey;
+    // (Each tile as drawn chosen, its glow and the quarter of a tile round it, kept while the page's
+    // base is: chosen again, it is put back rather than drawn again. A phone took 8 ms for the glow
+    // and 2 for the frost on each move, the page not being solid there.)
+    mutable std::vector<std::vector<uint32_t>> chosenPatches;
+    mutable uint32_t chosenPatchAccent = 0;
+    bool ChosenPatchRect(int i, int cw, int ch, int& x0, int& y0, int& x1, int& y1) const
+    {
+        if (npFocus >= 0 || i < 0 || i >= (int)items.size() || i >= (int)tileX.size() || tileSize <= 0) return false;
+        const int m = tileSize / 4;
+        x0 = std::max(0, tileX[i] - m); y0 = std::max(0, tileY[i] - m);
+        x1 = std::min(cw, tileX[i] + tileSize + m); y1 = std::min(ch, tileY[i] + tileSize + m);
+        return x1 > x0 && y1 > y0;
+    }
     void DrawTiles(Canvas& c, const std::string& hint) const
     {
         std::string key = std::to_string(c.w) + "x" + std::to_string(c.h) + " " + std::to_string(c.BackdropSig()) + " " + std::to_string(columns) + " " + std::to_string(npFocus) + " " + hint + "|" +
@@ -644,9 +659,25 @@ struct Menu
         const bool reuse = key == tilesBaseKey && tilesBase.size() == c.px.size() && tileX.size() == items.size() && tileSize > 0;
         if (reuse)
         {
-            std::copy(tilesBase.begin(), tilesBase.end(), c.px.begin());
+            { Glass::ProfScope prof(4); std::copy(tilesBase.begin(), tilesBase.end(), c.px.begin()); }
             Glass::Mark(c, 0, 0, c.w, c.h);
+            int x0, y0, x1, y1;
+            if (!ChosenPatchRect(selected, c.w, c.h, x0, y0, x1, y1)) { DrawChosenTile(c); return; }
+            if (chosenPatches.size() != items.size() || chosenPatchAccent != Glass::Accent())
+            {
+                chosenPatches.assign(items.size(), {});
+                chosenPatchAccent = Glass::Accent();
+            }
+            std::vector<uint32_t>& patch = chosenPatches[selected];
+            const int w = x1 - x0;
+            if (patch.size() == (size_t)w * (y1 - y0))
+            {
+                for (int y = y0; y < y1; y++) std::copy_n(patch.data() + (size_t)(y - y0) * w, w, c.px.data() + (size_t)y * c.w + x0);
+                return;
+            }
             DrawChosenTile(c);
+            patch.resize((size_t)w * (y1 - y0));
+            for (int y = y0; y < y1; y++) std::copy_n(c.px.data() + (size_t)y * c.w + x0, w, patch.data() + (size_t)(y - y0) * w);
             return;
         }
         const bool solid = Glass::Backdrop(c);
@@ -669,7 +700,7 @@ struct Menu
         drawnX = gx - gap; drawnY = gy - gap; drawnW = gridW + 2 * gap; drawnH = gridH + 2 * gap;
         drawnLineH = 0; drawnFirstY = 0; scroll = 0;
         const int headY = gy - 9 * scale - gap;
-        TXRaw(c, gx, headY, "Fulldex", scale, GlassText);
+        TXRaw(c, gx, headY, "FullDex", scale, GlassText);
         // (One size for every tile's name: the largest at which the longest still fits. Larger
         // menus: clean text a pixel at a time, as in whole steps of the pixel font's scale one long
         // name, as ACHIEVEMENTS, halved them all.)
@@ -717,6 +748,7 @@ struct Menu
         tilesScale = scale;
         tilesBase = c.px;
         tilesBaseKey = key;
+        chosenPatches.clear();
         DrawChosenTile(c);
     }
     mutable bool tilesSolid = false;
@@ -734,9 +766,10 @@ struct Menu
         if (npFocus >= 0 || i < 0 || i >= (int)items.size() || i >= (int)tileX.size()) return;
         const int s = tileSize, x = tileX[i], y = tileY[i], ls = tilesLabelScale, scale = tilesScale;
         const bool off = items[i].disabled;
-        Glass::Glow(c, x, y, s, s, s * 0.09f, s / 200.0f);
+        { Glass::ProfScope prof(5); Glass::Glow(c, x, y, s, s, s * 0.09f, s / 200.0f); }
         FrostBox(c, tilesSolid, x, y, s, s, s * 0.09f, true, (float)std::max(2, scale), true);
         const uint32_t ink = off ? GlassOff : GlassText;
+        Glass::ProfScope prof(6);
         if (items[i].icon >= 0) Glass::DrawIcon(c, items[i].icon, x + s * 0.5f, y + s * 0.4f, s * 0.19f, ink);
         TileLabel(c, x, y, s, items[i].label, ls, ink);
         if (!items[i].value.empty())
@@ -771,7 +804,7 @@ struct Menu
         // in the language's table.)
         auto shownValue = [](const MenuItem& item) { return item.info ? item.value : "< " + UiLang::Tr(item.value) + " >"; };
         int boxW = (boxUnits > 0 ? boxUnits : 190) * scale;
-        if (UiLang::lang)
+        if (!UiLang::IsEnglish(UiLang::lang))
             for (const auto& item : items)
                 boxW = std::max(boxW, TW(item.label, scale) + (item.value.empty() ? 0 : TW(shownValue(item), scale)) + 20 * scale);
         if (boxW > c.w - 8) boxW = c.w - 8;

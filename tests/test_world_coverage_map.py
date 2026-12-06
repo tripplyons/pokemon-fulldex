@@ -13,6 +13,8 @@ class WorldCoverageMapTests(unittest.TestCase):
             text=text[:start]+text[end:]
             assert text.count('worldCovers(x, y)')==1
             text=text.replace('worldCovers(x, y)','MergedWideCovers(*wide, v, outW, outH, el.sx + x, sy)')
+            assert text.count('worldPixel(x, y)')==1
+            text=text.replace('worldPixel(x, y)','MergedWidePixelAt(*wide, v, outW, outH, el.sx + x, sy)')
             text=text.replace('GpuCompositor','ReferenceGpuCompositor')
             (temp/'gpucompose_reference.h').write_text(text,encoding='utf-8')
             exe=temp/'world-map'

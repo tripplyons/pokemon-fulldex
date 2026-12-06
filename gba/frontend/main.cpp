@@ -33,6 +33,7 @@
 #ifdef GBAW_EMBEDDED
 #include "embed.h"
 #include "gba_glass.h" // (the pause menu as the DS games draw it; Fulldex's frontend folder)
+#include "controls.h"  // (KEYS AND BUTTONS: the DS games' bindings, Fulldex's frontend folder)
 #include "android_second_screen.h" // (TWO SCREENS: the companion on a dual-screen handheld's second display)
 #include "companion_tabs.h"
 #include "auto_state.h"
@@ -42,11 +43,17 @@
 #include "gba_guides.h"    // (COMPANION's GUIDE)
 #include "companion_types.h"
 #include "move_advice.h" // (MOVE ADVICE, after PokeDaisy's)
+#include "link_gba.h" // (LINK CABLE)
 // Cheats (CHEATS in the pause menu): Fulldex's, from its frontend folder (on the include path when
 // built into it). All off until the player turns one on.
 #if __has_include("gba_cheats.h")
+#include "folders.h"
 #include "gba_cheats.h"
 #define GBAW_CHEATS 1
+#endif
+#ifdef GBAW_CHEATS
+#include <mgba/core/cheats.h>
+#include <mgba/internal/gba/cheats.h>
 #endif
 // (The launcher has stb_image too: this one's kept to this file.)
 #define STB_IMAGE_STATIC
@@ -188,7 +195,8 @@ const std::vector<Setting>& SettingsList()
           "ON: THE COLOURS AS THEY LOOKED ON A GBA'S SCREEN (THE GAMES WERE MADE EXTRA BRIGHT FOR IT). "
           "OFF: THE GAME'S OWN COLOURS." },
         { "zoom", "ZOOM AND LOOK AROUND", onOff, "1",
-          "ON: A CLICK OF THE RIGHT STICK (C ON A KEYBOARD) ZOOMS OUT IN STEPS TO SHOW MORE OF THE MAP, AND THE RIGHT STICK "
+          "ON: A CLICK OF THE RIGHT STICK (C ON A KEYBOARD, ZOOM ON THE TOUCH CONTROLS) ZOOMS OUT IN STEPS TO SHOW MORE OF "
+          "THE MAP, AND THE RIGHT STICK "
           "(I, J, K, L) LOOKS AROUND IT. MENUS AND BATTLES COME BACK CLOSE BY THEMSELVES. RUBY, SAPPHIRE, EMERALD, FIRERED, "
           "LEAFGREEN, ULTRA VIOLET AND MONOMYTH." },
         { "zoom_text", "AUTO ZOOM IN", onOff, "1",
@@ -275,9 +283,9 @@ const std::vector<Setting>& SettingsList()
         // (FAST FORWARD on or off, in CONTROLS: the pause menu's tiles are the DS games' eight.)
         { "fast_lock", "FAST FORWARD", { { "0", "OFF" }, { "1", "ON" } }, "0",
           "FAST FORWARD ON OR OFF UNTIL IT IS CHANGED AGAIN, AS THE FAST FORWARD BUTTON TOGGLES IT." },
-        { "auto_state", "AUTO SAVE STATE", { { "0", "OFF" }, { "1", "ON" } }, "0",
+        { "auto_state", "AUTO SAVE STATE", { { "0", "OFF" }, { "1", "ON" } }, "1",
           "KEEP A SEPARATE STATE EVERY MINUTE, WHEN BACKGROUNDED AND ON EXIT. MANUAL SLOTS STAY AS THEY ARE. KEEP SAVING IN THE GAME TOO." },
-        { "auto_resume", "RESUME ON START", { { "0", "OFF" }, { "1", "ON" } }, "0",
+        { "auto_resume", "RESUME ON START", { { "0", "OFF" }, { "1", "ON" } }, "1",
           "RESUME THIS ROM'S AUTOMATIC STATE ON THE NEXT START, KEEPING ITS NORMAL SAVE. TURN OFF TO START NORMALLY." },
 #endif
         { "fast_button", "FAST FORWARD BUTTON", { { "hold", "HOLD" }, { "toggle", "TOGGLE" } }, "hold",
@@ -330,6 +338,23 @@ struct Settings
         std::string s;
         for (const auto& kv : values) s += kv.first + "=" + kv.second + "\n";
         Games::WriteFile(path, std::vector<uint8_t>(s.begin(), s.end()));
+    }
+    // A setting written into the file by hand under another name (aspect=, as the DS games' settings and the
+    // menu call ASPECT RATIO, kept here as widescreen=): taken as that setting if its value is one of its
+    // own, and passed on to Fulldex's settings too (where the next game's start brings it back from)
+    void TakeAlias(const char* from, const char* to)
+    {
+        auto it = values.find(from);
+        if (it == values.end()) return;
+        const std::string v = it->second;
+        values.erase(it);
+        bool known = false;
+        for (const Setting& st : SettingsList())
+            if (std::string(st.key) == to)
+                for (const auto& o : st.values) known |= o.first == v;
+        if (known) values[to] = v;
+        Save();
+        if (known) ToHost(to);
     }
     std::string Get(const char* key) const
     {
@@ -699,6 +724,9 @@ struct App
     enum Screen { LIST, SETTINGS, PLAY } screen = LIST;
     Screen settingsBack = LIST;
     std::vector<Games::Game> games;
+    GbaLink::Link cable;          // LINK CABLE: the second game joined to this one
+    std::vector<int> linkChoices; // (its page's games, by their place in games)
+    SDL_Texture* cableTex = nullptr;
     int listSel = 0;
     int listCols = 3; // (the game list's columns, as last drawn: up and down move by a row)
     int settingsSel = 0;
@@ -741,6 +769,10 @@ struct App
     // patch), the camera, the frame's middle 240 x 160 as WIDE wants it, and the window drawn after the last frame
     // (shown instead of the picture while zoomShown: past what the widescreen patch draws).
     bool pkWide = false;
+    // EXPAND (PokeDaisy's way, GPL-3.0): a game with no widescreen patch that WIDE knows (Emerald Rogue) is still
+    // widescreen on the map, the sides drawn from the game's map by WIDE's view, as ZOOM at 1x. noPatch: this game
+    // has no patch (the picture stays the GBA's own 240 wide); expandOnly: and WIDE knows it.
+    bool noPatch = false, expandOnly = false;
     // GAMEPLAY (gameplay.h): the ROM's writes for INSTANT TEXT and REUSABLE TMS, which of them are in, the game's wild
     // encounter switch, and whether pk_wide.c knows this game's field (RUN INDOORS, WILD ENCOUNTERS).
     std::vector<GbaGameplay::Write> gpText, gpTms;
@@ -763,7 +795,12 @@ struct App
     std::vector<uint32_t> zoomBuf = std::vector<uint32_t>((size_t)PkWideCamera::Camera::MaxW * PkWideCamera::Camera::MaxH);
     PkWideCamera::Window zoomWin;
     bool zoomShown = false;
+    // (ZOOM pressed at 1x with the stick still: WIDE's scene is not read then (the skip), so it may be old. zoomAsk
+    // is the frames left until it has been read fresh, then the step is taken; sceneFresh: the last frame read it.)
+    int zoomAsk = 0;
+    bool sceneFresh = false;
     int wideExtra = -1;
+    int narrowFrames = 0; // (frames the game has drawn only its 240 columns of a wide picture: #303)
     bool paused = false;
     Menu pause;
     bool fastToggle = false;
@@ -780,7 +817,7 @@ struct App
     // RetroAchievements, from the program this is built into (embed.h). None in the standalone game.
     const GbaWide::AchievementsHost* ra = nullptr;
     bool raReady = false;
-    enum PausePage { P_ROOT, P_RA, P_LIST, P_LOGIN, P_CHEATS, P_DISPLAY, P_SOUND, P_CONTROLS, P_SETTINGS, P_QUIT, P_RESET, P_SAVE, P_LOAD, P_DEX, P_DEXENTRY, P_COMP, P_PARTY, P_BAG, P_PLACE, P_BATTLE, P_GUIDE, P_GAMEPLAY, P_FLY, P_FLYMON, P_BOXES, P_BOXMON, P_PARTYMON, P_ITEM, P_ITEMMON, P_ITEMMOVE, P_DEXKEYS } pausePage = P_ROOT;
+    enum PausePage { P_ROOT, P_RA, P_LIST, P_LOGIN, P_CHEATS, P_DISPLAY, P_SOUND, P_CONTROLS, P_SETTINGS, P_QUIT, P_RESET, P_SAVE, P_LOAD, P_DEX, P_DEXENTRY, P_COMP, P_PARTY, P_BAG, P_PLACE, P_BATTLE, P_GUIDE, P_GAMEPLAY, P_FLY, P_FLYMON, P_BOXES, P_BOXMON, P_PARTYMON, P_ITEM, P_ITEMMON, P_ITEMMOVE, P_DEXKEYS, P_LINK } pausePage = P_ROOT;
     // POKEDEX (gba_dex.h): the ROM as it was before the widescreen patch, read when first opened;
     // the species of each of its list's rows, the one whose page is open, and that one's pictures.
     std::vector<uint8_t> dexRom;
@@ -911,6 +948,107 @@ struct App
     GbaCheats::Engine cheats;
     CheatBus cheatBus;
     std::string cheatsFile; // which are on: <cheats folder>/<game>-on.txt
+    // Codes of your own (Action Replay, GameShark or CodeBreaker), as the DS games take them: a text file in
+    // the cheats folder named after the ROM (My Hack.txt for My Hack.gba) or else after the game's code
+    // (BPEE.txt for Emerald), a cheat's name on a line and its code under it. mGBA's own cheat device runs
+    // them. Which are on: <cheats folder>/<game>-codes-on.txt, a name a line.
+    struct UserCheat { std::string name; std::vector<std::string> lines; struct mCheatSet* set = nullptr; };
+    std::vector<UserCheat> userCheats;
+    std::string userCheatsFile;
+    int UserCheatsOn() const { int n = 0; for (const UserCheat& u : userCheats) n += u.set && u.set->enabled; return n; }
+    int CheatsOn() const { return cheats.OnCount() + UserCheatsOn(); }
+    bool CheatsShown() const { return cheats.Active() || !userCheats.empty(); }
+    static bool ReadText(const std::string& path, std::string& out)
+    {
+        FILE* f = fopen(path.c_str(), "rb");
+        if (!f) return false;
+        out.clear();
+        char buf[4096];
+        size_t got;
+        while ((got = fread(buf, 1, sizeof buf, f)) > 0 && out.size() < (1u << 20)) out.append(buf, got);
+        fclose(f);
+        return true;
+    }
+    void LoadUserCheats(const std::string& folder, const std::string& romPath, const std::string& code)
+    {
+        userCheats.clear();
+        std::string stem = romPath;
+        const size_t slash = stem.find_last_of("/\\");
+        if (slash != std::string::npos) stem = stem.substr(slash + 1);
+        const size_t dot = stem.rfind('.');
+        if (dot != std::string::npos) stem = stem.substr(0, dot);
+        std::string text, from;
+        // (Looked for beside the GBA saves (their cheats folder), then in the cheats folder the
+        // player chose in FOLDERS, where the DS games' codes are.)
+        std::vector<std::string> files = { folder + "/" + stem + ".txt", folder + "/" + code + ".txt" };
+        if (!FolderSet::CheatsDir().empty() && FolderSet::CheatsDir() != folder)
+            for (const std::string& name : { stem, code }) files.push_back(FolderSet::CheatsDir() + "/" + name + ".txt");
+        for (const std::string& file : files)
+            if (!code.empty() && ReadText(file, text)) { from = file; break; }
+        if (from.empty()) return;
+        fprintf(stderr, "[gba] codes of your own: %s\n", from.c_str());
+        // (A code line: hex digits, with spaces or a colon between, 12 or more of them. Anything else
+        // is a cheat's name; a line starting with # is a note.)
+        auto isCode = [](const std::string& l) {
+            int hex = 0;
+            for (char c : l)
+            {
+                if (isxdigit((unsigned char)c)) hex++;
+                else if (c != ' ' && c != ':' && c != '\t' && c != '-') return false;
+            }
+            return hex >= 12;
+        };
+        size_t at = 0;
+        while (at <= text.size())
+        {
+            size_t end = text.find('\n', at);
+            if (end == std::string::npos) end = text.size();
+            std::string l = text.substr(at, end - at);
+            at = end + 1;
+            while (!l.empty() && (l.back() == '\r' || l.back() == ' ' || l.back() == '\t')) l.pop_back();
+            size_t lead = 0;
+            while (lead < l.size() && (l[lead] == ' ' || l[lead] == '\t')) lead++;
+            l = l.substr(lead);
+            if (l.empty() || l[0] == '#') continue;
+            if (isCode(l))
+            {
+                if (userCheats.empty()) userCheats.push_back({ "CODE" });
+                userCheats.back().lines.push_back(l);
+            }
+            else userCheats.push_back({ l });
+        }
+        userCheats.erase(std::remove_if(userCheats.begin(), userCheats.end(), [](const UserCheat& u) { return u.lines.empty(); }), userCheats.end());
+        struct mCheatDevice* device = userCheats.empty() ? nullptr : core->cheatDevice(core);
+        if (!device) { userCheats.clear(); return; }
+        std::set<std::string> on;
+        if (ReadText(userCheatsFile, text))
+            for (size_t a = 0; a < text.size();)
+            {
+                size_t e = text.find('\n', a);
+                if (e == std::string::npos) e = text.size();
+                std::string n = text.substr(a, e - a);
+                while (!n.empty() && n.back() == '\r') n.pop_back();
+                if (!n.empty()) on.insert(n);
+                a = e + 1;
+            }
+        for (UserCheat& u : userCheats)
+        {
+            u.set = device->createSet(device, u.name.c_str());
+            bool ok = true;
+            for (const std::string& l : u.lines) ok = mCheatAddLine(u.set, l.c_str(), GBA_CHEAT_AUTODETECT) && ok;
+            u.set->enabled = on.count(u.name) > 0;
+            mCheatAddSet(device, u.set);
+            if (!ok) fprintf(stderr, "[gba] cheat %s: a line of its code was not understood\n", u.name.c_str());
+        }
+        fprintf(stderr, "[gba] codes of your own: %d from %s, %d on\n", (int)userCheats.size(), from.c_str(), UserCheatsOn());
+    }
+    bool SaveUserCheats() const
+    {
+        FILE* f = fopen(userCheatsFile.c_str(), "wb");
+        if (!f) return false;
+        for (const UserCheat& u : userCheats) if (u.set && u.set->enabled) fprintf(f, "%s\n", u.name.c_str());
+        return fclose(f) == 0;
+    }
 #endif
     // After a menu closes, the game gets no keys until all are let go (Enter or A choosing in
     // the pause menu would otherwise press the game's START or A).
@@ -1008,6 +1146,7 @@ struct App
         Games::MakeDir(saves);
         Games::MakeDir(states);
         set.Load(data + "/gba-settings.ini");
+        set.TakeAlias("aspect", "widescreen");
         touchProfile.Load(data + "/touch-layout-gba.cfg");
         listCache = saves + "/gba-rom-list.txt";
     }
@@ -1217,6 +1356,19 @@ struct App
             Toast(error, 5000);
             return false;
         }
+        noPatch = g.patch.empty();
+        expandOnly = false;
+        // (The ROM as it runs, as a short mark: kept beside the automatic state. The game copies some of
+        // its code into memory as it starts, so a state carries the code of the ROM it was made with: one
+        // made without the widescreen patch (ASPECT RATIO 4:3 or 3:2 then) or with an older patch kept the
+        // game at 240 columns, centred, ever after, as each quit saved it again: #303.)
+        {
+            uint64_t h = 1469598103934665603ull;
+            for (uint8_t b : rom) { h ^= b; h *= 1099511628211ull; }
+            char buf[24];
+            snprintf(buf, sizeof buf, "%016llx", (unsigned long long)h);
+            romMark = buf;
+        }
         core = mCoreCreate(mPLATFORM_GBA);
         if (!core || !core->init(core))
         {
@@ -1234,6 +1386,14 @@ struct App
         mCoreConfigLoadDefaults(&core->config, &opts);
         mCoreConfigSetDefaultValue(&core->config, "idleOptimization", "detect");
         wideExtra = WantedExtra();
+        // (The game takes its width as it starts and keeps it: a state made from a game started at 4:3
+        // stays at 240 columns, centred, when resumed wide. The width it started with goes in the mark.)
+        sessionMark = romMark + ":" + std::to_string(wideExtra);
+        {
+            int ow = 0, oh = 0;
+            if (ren) SDL_GetRendererOutputSize(ren, &ow, &oh);
+            fprintf(stderr, "[gba] wide columns each side at the start: %d (ASPECT RATIO %s, window %dx%d, patch %s)\n", wideExtra, set.Get("widescreen").c_str(), ow, oh, noPatch ? "none" : "on");
+        }
         mCoreConfigSetIntValue(&core->config, "gba.wideExtra", wideExtra);
         mCoreLoadConfig(core);
         core->setVideoBuffer(core, video.data(), MaxW);
@@ -1265,6 +1425,8 @@ struct App
             cheats.Load(cheatsFile);
             fprintf(stderr, "[gba] cheats: %s, %d on\n", cheats.GameName(), cheats.OnCount());
         }
+        userCheatsFile = GbaCheats::FolderFor(saves) + "/" + g.key + "-codes-on.txt";
+        LoadUserCheats(GbaCheats::FolderFor(saves), g.rom, Games::Header(rom, 0xAC, 4));
         CheatsToHost();
 #endif
         SetVolume();
@@ -1287,6 +1449,17 @@ struct App
         CompanionTypes::romChart.clear();
         dexPicFor = -1;
         pkWide = pk_wide_configure(doCrc32(sold.data(), sold.size())) != 0;
+        if (!pkWide && !g.patch.empty())
+        {
+            // (A hack whose patch is a known build's but whose CRC isn't, Monomyth made from another Emerald: Zoom and
+            // the rest by that build's row, its RAM and tables being the hack's own.)
+            static const struct { const char* patch; uint32_t crc; } kSameAs[] = {
+                { "monomyth10", 0x8441c61b }, { "monomyth", 0x6ea29055 }, { "monomyth12", 0xc17b3cf0 } };
+            const uint32_t crc = doCrc32(sold.data(), sold.size());
+            for (const auto& k : kSameAs)
+                if (g.patch == k.patch && pk_wide_add_same_as(crc, k.crc)) pkWide = pk_wide_configure(crc) != 0;
+        }
+        expandOnly = noPatch && pkWide && !ownShape;
         {
             // (GAMEPLAY: what this ROM's own code lets through; INSTANT TEXT and REUSABLE TMS written now.)
             const std::vector<uint8_t>& id = sold.empty() ? rom : sold;
@@ -1329,6 +1502,7 @@ struct App
         camera.Reset();
         camera.level = 0;
         zoomShown = false;
+        zoomAsk = 0;
         fprintf(stderr, "[gba] zoom: %s\n", pkWide ? "this game is known" : "off for this game");
         game = g;
         screen = PLAY;
@@ -1341,7 +1515,9 @@ struct App
             SDL_ClearQueuedAudio(audio);
             SDL_PauseAudioDevice(audio, 0);
         }
-        if (g.patch.empty()) Toast("NO WIDESCREEN FOR THIS ROM: " + g.why, 4000);
+        if (noPatch) fprintf(stderr, "[gba] no widescreen patch: %s%s\n", g.why.c_str(), expandOnly ? " (the map in widescreen)" : "");
+        if (expandOnly) Toast("WIDESCREEN ON THE MAP: BATTLES AND MENUS IN THE GBA'S SHAPE", 4000);
+        else if (g.patch.empty()) Toast("NO WIDESCREEN FOR THIS ROM: " + g.why, 4000);
         else if (g.forced && !ownShape) Toast("ROM HACK: GLITCHY SIDES? TRY ASPECT RATIO 3:2", 6000);
 #ifdef GBAW_EMBEDDED
         // The ROM RetroAchievements knows is the one sold (sold), not the widescreen patch.
@@ -1362,6 +1538,7 @@ struct App
     void Stop()
     {
         if (!core) return;
+        FinishSaveInProgress(3000); // (a save the game was still writing: finished first)
 #ifdef GBAW_EMBEDDED
         SaveAutomatic();
         if (raReady && ra->end) ra->end(ra->ud);
@@ -1386,6 +1563,7 @@ struct App
         flyStage = 0;
         ffPlayer = GbaFfMusic::Player();
         if (followFind.joinable()) followFind.join(); // (the look for HeartGold: a second or so at most)
+        cable.Stop(); // (LINK CABLE: the second game's save written too)
         core->deinit(core); // (writes the save)
         core = nullptr;
         if (embedded)
@@ -1469,6 +1647,10 @@ struct App
 #ifdef GBAW_EMBEDDED
     std::string autoStatePath;
     bool autoStateBlocked = false, autoStatePlayed = false;
+    std::string romMark;            // (the ROM as it runs: see Load)
+    std::string sessionMark;        // (that and the columns the game started with; a resumed state's own)
+    unsigned long long narrowCheckUntil = 0; // (after a state is loaded: watched for a picture stuck at 240 columns)
+    int bothBlackFrames = 0;
     AutoState::Timer autoStateTimer;
 #endif
     std::vector<uint32_t> slotThumb[StateSlots]; // (the slots' pictures while SAVE or LOAD is open)
@@ -1491,6 +1673,19 @@ struct App
         for (char& c : out) c = (char)toupper((unsigned char)c);
         return out;
     }
+    // RETRY LAST BATTLE: the game as it was when the last battle began, in its own file.
+    std::string BattleRetryPath() const { return states + "/" + game.key + ".battle.ss"; }
+    void SaveBattleRetry()
+    {
+        const bool ok = GbaStateFile::Save(BattleRetryPath(), [&](const std::string& pending) {
+            struct VFile* vf = VFileOpen(pending.c_str(), O_CREAT | O_TRUNC | O_RDWR);
+            if (!vf) return false;
+            const bool wrote = mCoreSaveStateNamed(core, vf, SAVESTATE_RTC);
+            const bool closed = vf->close(vf);
+            return wrote && closed;
+        });
+        fprintf(stderr, "[battle retry gba] %s\n", ok ? "kept the battle's start" : "could not keep the battle's start");
+    }
     void SaveState(int slot = 0)
     {
         const bool ok = GbaStateFile::Save(StatePath(slot), [&](const std::string& pending) {
@@ -1507,9 +1702,10 @@ struct App
 #endif
         Toast(ok ? "STATE SAVED" : "STATE SAVE FAILED - PREVIOUS SLOT KEPT");
     }
-    void LoadState(int slot = 0)
+    void LoadState(int slot = 0) { LoadStateFile(StatePath(slot)); }
+    void LoadStateFile(const std::string& path)
     {
-        struct VFile* vf = VFileOpen(StatePath(slot).c_str(), O_RDONLY);
+        struct VFile* vf = VFileOpen(path.c_str(), O_RDONLY);
         if (!vf)
         {
             Toast("NO SAVED STATE FOR THIS GAME YET");
@@ -1518,6 +1714,7 @@ struct App
         const bool ok = mCoreLoadStateNamed(core, vf, SAVESTATE_RTC);
         vf->close(vf);
         if (ok && ZoomOn()) { camera.Reset(); pk_wide_jump(core, frame240.data()); zoomShown = false; }
+        if (ok) { narrowCheckUntil = gameFrames + 600; bothBlackFrames = 0; }
         // (SHINY ODDS rolls again for a wild Pokemon the state already holds: a hunt by loading a state
         // before an encounter got one roll only, as the same Pokemon came back each time.)
         if (ok) shiny.Reset();
@@ -1531,6 +1728,41 @@ struct App
     }
 
 #ifdef GBAW_EMBEDDED
+    // A save in progress finishes before the game stops (after PokeDaisy's pk_ndsm_finish_save, GPL-3.0): a GBA
+    // Pokemon save writes its sectors over a few hundred frames, and stopping in the middle (QUIT, or a phone
+    // closing the app in the background) keeps the save before it instead. While mGBA still counts the save as
+    // being written (savedata.dirty, cleared a few frames after the last write), frames go on with no buttons held,
+    // for at most maxMs; deinit then writes the save out.
+    void FinishSaveInProgress(unsigned maxMs)
+    {
+        if (!core || core->platform(core) != mPLATFORM_GBA) return;
+        struct GBA* gba = (struct GBA*)core->board;
+        if (!gba->memory.savedata.dirty) return;
+        const Uint32 start = SDL_GetTicks();
+        core->setKeys(core, 0);
+        int ran = 0;
+        while (gba->memory.savedata.dirty && SDL_GetTicks() - start < maxMs)
+        {
+            core->runFrame(core);
+            ran++;
+        }
+        fprintf(stderr, "[save] let the save in progress finish: %d frames%s\n", ran, gba->memory.savedata.dirty ? " (time up)" : "");
+    }
+
+    // (The in-game save as it is now, as a short mark: kept beside the automatic state, so a resume
+    // never goes back over a save that changed since, on another device or from a backup.)
+    std::string SaveMark() const
+    {
+        if (!core || core->platform(core) != mPLATFORM_GBA) return "";
+        const struct GBA* gba = (const struct GBA*)core->board;
+        if (!gba->memory.savedata.data) return "";
+        const size_t n = GBASavedataSize(&gba->memory.savedata);
+        uint64_t h = 1469598103934665603ull;
+        for (size_t i = 0; i < n; i++) { h ^= gba->memory.savedata.data[i]; h *= 1099511628211ull; }
+        char buf[24];
+        snprintf(buf, sizeof buf, "%016llx", (unsigned long long)h);
+        return buf;
+    }
     void SaveAutomatic()
     {
         if (!core || !autoStatePlayed || autoStateBlocked || autoStatePath.empty() || set.Get("auto_state") != "1") return;
@@ -1543,11 +1775,41 @@ struct App
         });
         autoStateTimer.Saved(SDL_GetTicks());
         fprintf(stderr, "[auto-state gba] %s frame=%llu\n", saved ? "saved" : "failed; previous state kept", gameFrames);
+        if (saved)
+        {
+            const std::string mark = SaveMark();
+            fprintf(stderr, "[auto-state gba] save mark %s\n", mark.c_str());
+            if (FILE* f = fopen((autoStatePath + ".save").c_str(), "wb")) { fputs(mark.c_str(), f); fclose(f); }
+            if (FILE* f = fopen((autoStatePath + ".rom").c_str(), "wb")) { fputs(sessionMark.c_str(), f); fclose(f); }
+        }
         if (!saved) { autoStateBlocked = true; Toast("AUTO STATE FAILED - PREVIOUS STATE KEPT"); }
     }
     bool ResumeAutomatic()
     {
         if (set.Get("auto_resume") != "1" || !AutoState::Present(autoStatePath)) return true;
+        {
+            char kept[40] = "";
+            if (FILE* f = fopen((autoStatePath + ".save").c_str(), "rb")) { const size_t r = fread(kept, 1, sizeof kept - 1, f); kept[r] = 0; fclose(f); }
+            const std::string now = SaveMark();
+            if (kept[0] && !now.empty() && now != kept)
+            {
+                fprintf(stderr, "[auto-state gba] the save changed since the automatic state (%s, now %s): started from the save\n", kept, now.c_str());
+                Toast("SAVE CHANGED SINCE YOU LEFT - STARTED FROM THE SAVE");
+                return true;
+            }
+        }
+        {
+            // (A state made with the ROM running another way (the widescreen patch on or off, or another
+            // version of it): not resumed, as it would keep the game as it was then. From the save.)
+            char made[64] = "";
+            if (FILE* f = fopen((autoStatePath + ".rom").c_str(), "rb")) { const size_t r = fread(made, 1, sizeof made - 1, f); made[r] = 0; fclose(f); }
+            if (made[0] && !sessionMark.empty() && sessionMark != made)
+            {
+                fprintf(stderr, "[auto-state gba] made with the game running another way (%s, now %s: its width or an update): started from the save\n", made, sessionMark.c_str());
+                Toast("WIDESCREEN CHANGED SINCE YOU LEFT - STARTED FROM THE SAVE", 5000);
+                return true;
+            }
+        }
         // Keep a recovery state before a loader can mutate the current console.
         VFile* before = VFileMemChunk(nullptr, 0);
         if (!before || !mCoreSaveStateNamed(core, before, SAVESTATE_RTC))
@@ -1572,6 +1834,13 @@ struct App
         }
         before->close(before);
         autoStatePlayed = true;
+        narrowCheckUntil = gameFrames + 600; bothBlackFrames = 0;
+        {
+            // (The game is as the state had it: its mark goes on with it.)
+            char made[64] = "";
+            if (FILE* f = fopen((autoStatePath + ".rom").c_str(), "rb")) { const size_t r = fread(made, 1, sizeof made - 1, f); made[r] = 0; fclose(f); }
+            if (made[0]) sessionMark = made;
+        }
         shiny.Reset();
         camera.Reset();
         if (ZoomOn()) { pk_wide_jump(core, frame240.data()); zoomShown = false; }
@@ -1587,6 +1856,7 @@ struct App
     // How many columns the picture gets on each side: the window's shape, or WIDESCREEN.
     int WantedExtra() const
     {
+        if (noPatch) return 0; // (no patch: the game draws its own 240; EXPAND, if any, fills the sides)
         const std::string w = set.Get("widescreen");
         double aspect;
         if (w == "off" || w == "3:2" || w == "4:3") return 0;
@@ -1606,10 +1876,29 @@ struct App
     }
 
     // Keys held for the game.
+    // KEYS AND BUTTONS, the game list's (Controls, as the DS games read them): the GBA's buttons
+    // follow a key or controller button changed there (FD-04: they kept the defaults). With none
+    // changed the bindings are the usual buttons, as before.
+    Controls::Bindings ctl;
+    bool PadIn(int in) const
+    {
+        if (in < 0) return false;
+        if (in == Controls::IN_LT) return pads.Axis(SDL_CONTROLLER_AXIS_TRIGGERLEFT) > 16000;
+        if (in == Controls::IN_RT) return pads.Axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000;
+        return in < Controls::IN_LT && pads.Button((SDL_GameControllerButton)in);
+    }
+    bool PadAct(int a) const { return PadIn(ctl.Pad(a, ByLabel())); }
+    bool KeyAct(int a) const { return ctl.KeyCustom(a) && ctl.Key(a) > 0 && ctl.Key(a) < SDL_NUM_SCANCODES && key[ctl.Key(a)]; }
     uint32_t GameKeys() const
     {
         uint32_t k = 0;
         auto on = [&](GbaKey g) { k |= 1u << g; };
+        {
+            const std::pair<int, GbaKey> custom[] = { { Controls::A, K_A }, { Controls::B, K_B }, { Controls::L, K_L }, { Controls::R, K_R },
+                { Controls::START, K_START }, { Controls::SELECT, K_SELECT }, { Controls::UP, K_UP }, { Controls::DOWN, K_DOWN },
+                { Controls::LEFT, K_LEFT }, { Controls::RIGHT, K_RIGHT } };
+            for (const auto& c : custom) if (KeyAct(c.first)) on(c.second);
+        }
         if (key[SDL_SCANCODE_X]) on(K_A);
         if (key[SDL_SCANCODE_Z]) on(K_B);
         if (key[SDL_SCANCODE_BACKSPACE] || key[SDL_SCANCODE_RSHIFT]) on(K_SELECT);
@@ -1621,11 +1910,12 @@ struct App
         if (key[SDL_SCANCODE_W] || key[SDL_SCANCODE_S]) on(K_R);
         if (key[SDL_SCANCODE_Q] || key[SDL_SCANCODE_A]) on(K_L);
         const bool byLabel = ByLabel();
-        if (pads.Button(byLabel ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B)) on(K_A);
-        if (pads.Button(byLabel ? SDL_CONTROLLER_BUTTON_B : SDL_CONTROLLER_BUTTON_A)) on(K_B);
+        (void)byLabel;
+        if (PadAct(Controls::A)) on(K_A);
+        if (PadAct(Controls::B)) on(K_B);
         {
             // START BUTTON: PAUSE MENU (start) or GBA START. The other is START and SELECT together.
-            const bool st = pads.Button(SDL_CONTROLLER_BUTTON_START), sel = pads.Button(SDL_CONTROLLER_BUTTON_BACK);
+            const bool st = PadAct(Controls::START), sel = PadAct(Controls::SELECT);
             const Uint32 now = SDL_GetTicks();
             const bool stAlone = (st && !sel && !comboOn && now - plusAt >= 150) || (int32_t)(plusPulse - now) > 0;
             const bool selAlone = (sel && !st && !comboOn && now - minusAt >= 150) || (int32_t)(minusPulse - now) > 0;
@@ -1640,8 +1930,16 @@ struct App
                 else if (selAlone) on(K_SELECT);
             }
         }
-        if (pads.Button(SDL_CONTROLLER_BUTTON_LEFTSHOULDER)) on(K_L);
-        if (pads.Button(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER)) on(K_R);
+        if (PadAct(Controls::L)) on(K_L);
+        if (PadAct(Controls::R)) on(K_R);
+        if (ctl.PadCustom())
+        {
+            // (Directions given other buttons; the D-pad and the stick still move as well.)
+            if (PadAct(Controls::UP)) on(K_UP);
+            if (PadAct(Controls::DOWN)) on(K_DOWN);
+            if (PadAct(Controls::LEFT)) on(K_LEFT);
+            if (PadAct(Controls::RIGHT)) on(K_RIGHT);
+        }
         k |= (touchHeld | touchTap) & 0x3FF;
         const int d = pads.Dirs();
         if (d & 1) on(K_UP);
@@ -1652,7 +1950,7 @@ struct App
     }
     bool FastDown() const
     {
-        return key[SDL_SCANCODE_LSHIFT] || pads.Axis(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) > 16000;
+        return key[SDL_SCANCODE_LSHIFT] || KeyAct(Controls::FAST) || PadAct(Controls::FAST);
     }
     bool FastForward() const
     {
@@ -1709,12 +2007,16 @@ struct App
         // is inside the picture.)
         const bool idle = camera.level == 0 && std::fabs(camera.stickX) < 0.2f && std::fabs(camera.stickY) < 0.2f;
         // (DAY AND NIGHT goes by the scene too: a one-pixel view then.)
-        if (!shown || !w.valid || (idle && camera.Plain() && !SceneWanted() && !flying))
+        // (EXPAND, expandOnly: no patch draws the sides, so the plain 1x view is WIDE's too.)
+        if (!shown || !w.valid || (idle && camera.Plain() && !SceneWanted() && !flying && !expandOnly && zoomAsk == 0))
         {
+            sceneFresh = false;
             pk_wide_skip(core, frame240.data());
             return;
         }
-        if ((camera.Plain() || inside) && !flying)
+        if (zoomAsk > 0 && --zoomAsk == 0) ZoomCycle();   // (the scene from the frame before this one: fresh)
+        sceneFresh = true;
+        if (((camera.Plain() && !expandOnly) || inside) && !flying)
         {
             uint32_t px = 0;
             struct PkWideView one = { 0, 0, 1, 1 };
@@ -1747,7 +2049,7 @@ struct App
 
     bool FlightView() const { return flightRec && pkWide && pk_flight_state() != PK_FLIGHT_IDLE; }
     // ZOOM AND LOOK AROUND on, for a game WIDE knows.
-    bool ZoomOn() const { return pkWide && set.Get("zoom") == "1"; }
+    bool ZoomOn() const { return pkWide && (set.Get("zoom") == "1" || expandOnly); }
 
     // ZOOM: the next step out (back to 1x after the last), said in a toast.
     void ZoomCycle()
@@ -1755,6 +2057,19 @@ struct App
         if (!ZoomOn())
         {
             Toast(!pkWide ? "ZOOM ISN'T AVAILABLE FOR THIS GAME YET" : "ZOOM AND LOOK AROUND IS OFF (DISPLAY)");
+            return;
+        }
+        // (Only on the map: in a battle, a menu or a text box the camera is held close, and a step chosen there showed
+        // the battle drawn smaller between repeated strips on a phone (Discord, Beforedeth: "zoom in feature with
+        // Monomyth bugs battles and loading scenes").)
+        if (camera.level == 0 && !sceneFresh)
+        {
+            zoomAsk = 2;
+            return;
+        }
+        if (pk_wide_scene() != PkWideCamera::SCENE_FIELD)
+        {
+            Toast("ZOOM WORKS ON THE OVERWORLD", 1200);
             return;
         }
         const int l = camera.Cycle();
@@ -1768,12 +2083,15 @@ struct App
         const int e = WantedExtra();
         if (e != wideExtra)
         {
+            // (In game.log: how wide the picture is asked to be, and why, for reports like #303.)
+            fprintf(stderr, "[gba] wide columns each side: %d (was %d; ASPECT RATIO %s, patch %s)\n", e, wideExtra, set.Get("widescreen").c_str(), noPatch ? "none" : "on");
             wideExtra = e;
             mCoreConfigSetIntValue(&core->config, "gba.wideExtra", wideExtra);
             core->reloadConfigOption(core, "gba.wideExtra", nullptr);
         }
         uint32_t keys = paused ? 0 : GameKeys();
 #ifdef GBAW_EMBEDDED
+        touchLayout.zoomOn = ZoomOn(); // (the touch controls' ZOOM button: Touch::Layout::zoomOn)
         if (!paused) keys = NavTick(keys); // (FULLDEX NAV open: the keys are the watch's)
 #endif
         if (holdKeys)
@@ -1788,7 +2106,24 @@ struct App
         if (!paused) ShinyAlertFrame();
         if (!paused) ItemPopupFrame();
         if (!paused) LevelCapFrame();
-        core->runFrame(core);
+        if (testMode)
+            if (const char* tl = getenv("GBAW_TEST_LINK"))
+            {
+                // (Tests: "frame,switch frame,part of a file name": that game joined by the cable at the frame, the
+                // buttons to it at the second.)
+                static long long at = -1, sw = -1;
+                static char want[128] = {};
+                if (at == -1) { at = -2; sscanf(tl, "%lld,%lld,%127[^\n]", &at, &sw, want); }
+                if ((long long)gameFrames == at)
+                {
+                    if (games.empty()) games = Games::Scan(roms, saves, listCache);
+                    for (const Games::Game& o : games)
+                        if (o.key != game.key && o.fileName.find(want) != std::string::npos) { LinkTo(o); break; }
+                }
+                if ((long long)gameFrames == sw) cable.controlP2 = !cable.controlP2;
+            }
+        if (cable.on) cable.RunFrame(keys); // (LINK CABLE: the second game beside it, the keys to the one being played)
+        else core->runFrame(core);
         fly.FrameEnded();
         if (!paused) { FlyFrame(); TmFrame(); }
         FogUndo();
@@ -2019,6 +2354,7 @@ struct App
                 if (cheats.Has(i)) pause.items.push_back({ GbaCheats::About(i).name, cheats.On(i) ? "ON" : "OFF" });
                 else pause.items.push_back({ GbaCheats::About(i).name, "-", true });
             }
+            for (const UserCheat& u : userCheats) pause.items.push_back({ u.name, u.set && u.set->enabled ? "ON" : "OFF" });
             pause.items.push_back({ "BACK", "" });
             return;
         }
@@ -2071,12 +2407,34 @@ struct App
                 pause.items.push_back({ "SLOT " + std::to_string(i + 1), GbaGlass::SlotWhen(StatePath(i)), true });
                 GbaGlass::LoadSlotPicture(StatePath(i), slotThumb[i], slotThumbW[i], slotThumbH[i]);
             }
+            if (pausePage == P_LOAD && !GbaGlass::SlotWhen(BattleRetryPath()).empty())
+                pause.items.push_back({ "RETRY LAST BATTLE", GbaGlass::SlotWhen(BattleRetryPath()) });
             pause.items.push_back({ "BACK", "" });
             return;
         }
         if (pausePage == P_SETTINGS)
         {
-            for (const char* l : { "DISPLAY", "SOUND", "CONTROLS", "GAMEPLAY", "RESET GAME", "BACK" }) pause.items.push_back({ l, "" });
+            for (const char* l : { "DISPLAY", "SOUND", "CONTROLS", "GAMEPLAY", "LINK CABLE", "RESET GAME", "BACK" }) pause.items.push_back({ l, "" });
+            return;
+        }
+        if (pausePage == P_LINK)
+        {
+            // LINK CABLE: the games to join to this one; once joined, which one the buttons play and the cable out.
+            if (cable.on)
+            {
+                pause.items.push_back({ "PLAYER 2", cable.name, true });
+                pause.items.push_back({ "SWITCH PLAYER", cable.controlP2 ? "PLAYER 2" : "PLAYER 1" });
+                pause.items.push_back({ "UNPLUG THE CABLE", "" });
+            }
+            else
+            {
+                if (games.empty()) games = Games::Scan(roms, saves, listCache);
+                linkChoices.clear();
+                for (size_t i = 0; i < games.size(); i++)
+                    if (games[i].key != game.key) { linkChoices.push_back((int)i); pause.items.push_back({ CableName(games[i]), "CONNECT" }); }
+                if (linkChoices.empty()) pause.items.push_back({ "NO OTHER GBA GAMES", "", true });
+            }
+            pause.items.push_back({ "BACK", "" });
             return;
         }
         if (pausePage == P_QUIT || pausePage == P_RESET)
@@ -2096,7 +2454,7 @@ struct App
             // second row. FAST FORWARD's on and off is in CONTROLS too.)
             pause.items.push_back({ "FAST FORWARD", fastToggle ? "ON" : "OFF" });
 #ifdef GBAW_CHEATS
-            pause.items.push_back({ "CHEATS", cheats.Active() && cheats.OnCount() ? std::to_string(cheats.OnCount()) + " ON" : "" });
+            pause.items.push_back({ "CHEATS", CheatsShown() && CheatsOn() ? std::to_string(CheatsOn()) + " ON" : "" });
 #else
             pause.items.push_back({ "CHEATS", "" });
 #endif
@@ -2122,7 +2480,7 @@ struct App
         pause.items.push_back({ "SETTINGS", "" });
 #endif
 #ifdef GBAW_CHEATS
-        if (cheats.Active()) pause.items.push_back({ "CHEATS", cheats.OnCount() ? std::to_string(cheats.OnCount()) + " ON" : "" });
+        if (CheatsShown()) pause.items.push_back({ "CHEATS", CheatsOn() ? std::to_string(CheatsOn()) + " ON" : "" });
 #endif
 #if defined(GBAW_PHONE) && !defined(GBAW_EMBEDDED)
         pause.items.push_back({ "TOUCH CONTROLS", "" });
@@ -2249,7 +2607,7 @@ struct App
     // The achievements host is told whether any cheat is on (achievements pause while one is).
     void CheatsToHost()
     {
-        if (ra && ra->cheats) ra->cheats(ra->ud, cheats.OnCount() > 0 ? 1 : 0);
+        if (ra && ra->cheats) ra->cheats(ra->ud, CheatsOn() > 0 ? 1 : 0);
     }
     // CHEATS: a row a cheat (A, or left and right, turns it on or off: kept at once), then BACK.
     void CheatsInput(const MenuIn& in)
@@ -2263,13 +2621,23 @@ struct App
             Resume();
             return;
         }
-        if (in.back || (in.accept && pause.selected == GbaCheats::COUNT))
+        if (in.back || (in.accept && pause.selected == GbaCheats::COUNT + (int)userCheats.size()))
         {
             GoPage(P_ROOT, "CHEATS");
             return;
         }
         if (!in.accept && !in.left && !in.right) return;
         const int i = pause.selected;
+        if (i >= GbaCheats::COUNT && i < GbaCheats::COUNT + (int)userCheats.size())
+        {
+            UserCheat& u = userCheats[i - GbaCheats::COUNT];
+            if (!u.set) return;
+            u.set->enabled = !u.set->enabled;
+            if (!SaveUserCheats()) Toast("COULDN'T SAVE THE CHEATS");
+            CheatsToHost();
+            fprintf(stderr, "[gba] cheat %s %s\n", u.name.c_str(), u.set->enabled ? "on" : "off");
+            return;
+        }
         if (i < 0 || i >= GbaCheats::COUNT || !cheats.Has(i)) return;
         cheats.Set(i, !cheats.On(i));
         if (!cheats.Save(cheatsFile)) Toast("COULDN'T SAVE THE CHEATS");
@@ -4413,6 +4781,44 @@ struct App
         if (raReady && ra && ra->reset) ra->reset(ra->ud);
         Resume();
     }
+    // LINK CABLE: another of the games started beside this one, joined to it (its ROM as the GBA had it, with no
+    // widescreen patch; its own save, copied in from beside its ROM the first time as this one's is).
+    // A game's name as the game list shows it: FireRed, Monomyth (not POKEMON FIRERED, MONOMYTH_V1_0).
+    static std::string CableName(const Games::Game& o)
+    {
+        const HackNames::Hack* hack = HackNames::ForPatch(o.patch);
+        if (hack && HackNames::IsThatHack(*hack, o.sha1, o.fileName)) return hack->name;
+        static const char* const own[][2] = { { "firered", "FireRed" }, { "leafgreen", "LeafGreen" }, { "emerald", "Emerald" }, { "ruby", "Ruby" }, { "sapphire", "Sapphire" } };
+        if (o.known)
+            for (const auto& k : own)
+                if (o.key.rfind(k[0], 0) == 0) return k[1];
+        std::string n = o.name;
+        for (const char* p : { "POKEMON ", "Pokemon ", "POKEMON_" })
+            if (n.rfind(p, 0) == 0) { n = n.substr(strlen(p)); break; }
+        bool start = true;
+        for (char& ch : n)
+        {
+            if (ch == '_') ch = ' ';
+            ch = (char)(start ? toupper((unsigned char)ch) : tolower((unsigned char)ch));
+            start = ch == ' ' || ch == '-';
+        }
+        return n;
+    }
+    void LinkTo(const Games::Game& o)
+    {
+        std::vector<uint8_t> wide, plain;
+        std::string error;
+        if (!Games::Prepare(o, wide, error, &plain, false)) { Toast(error); return; }
+        const std::string sv = saves + "/" + o.key + ".sav";
+        if (!Games::Exists(sv) && Games::Exists(Games::SaveBeside(o)))
+        {
+            std::vector<uint8_t> s;
+            if (Games::ReadFile(Games::SaveBeside(o), s, 1 << 20)) Games::WriteFile(sv, s);
+        }
+        if (!cable.Start(core, plain.empty() ? wide : plain, sv, CableName(o), error)) { Toast(error); return; }
+        Toast(UiLang::F("{0} IS JOINED BY THE CABLE", { CableName(o) }));
+        Resume();
+    }
     // SETTINGS (links to DISPLAY, SOUND, CONTROLS, and RESET GAME) and the two questions.
     void HubPageInput(const MenuIn& in)
     {
@@ -4423,10 +4829,25 @@ struct App
         }
         const int n = (int)pause.items.size();
         const std::string item = pause.selected >= 0 && pause.selected < n ? pause.items[pause.selected].label : std::string();
+        if (pausePage == P_LINK)
+        {
+            if (in.back || (in.accept && item == "BACK")) { GoPage(P_SETTINGS, "LINK CABLE"); return; }
+            if (!in.accept) return;
+            if (item == "SWITCH PLAYER") { cable.controlP2 = !cable.controlP2; holdKeys = true; Resume(); }
+            else if (item == "UNPLUG THE CABLE") { cable.Stop(); Toast("THE CABLE IS UNPLUGGED"); BuildPause(); pause.selected = 0; }
+            else if (!cable.on && pause.selected >= 0 && pause.selected < (int)linkChoices.size()) LinkTo(games[linkChoices[pause.selected]]);
+            return;
+        }
         if (pausePage == P_SAVE || pausePage == P_LOAD)
         {
             const bool saving = pausePage == P_SAVE;
+            if (in.accept && cable.on && item != "BACK") { Toast("UNPLUG THE LINK CABLE FIRST"); return; } // (a state would leave the two games out of step)
             if (in.back || (in.accept && item == "BACK")) GoPage(P_ROOT, saving ? "SAVE STATE" : "LOAD STATE");
+            else if (in.accept && !saving && item == "RETRY LAST BATTLE")
+            {
+                LoadStateFile(BattleRetryPath());
+                Resume();
+            }
             else if (in.accept && pause.selected < StateSlots)
             {
                 if (!saving && StateDate(pause.selected).empty()) return;
@@ -4447,6 +4868,12 @@ struct App
                 pause.selected = 0;
             }
             else if (item == "RESET GAME") GoPage(P_RESET, "CANCEL");
+            else if (item == "LINK CABLE")
+            {
+                pausePage = P_LINK;
+                BuildPause();
+                pause.selected = 0;
+            }
             return;
         }
         const bool quitting = pausePage == P_QUIT;
@@ -4497,6 +4924,7 @@ struct App
         g.icon = -1;
         g.tall = false;
         g.slotGrid = false;
+        g.keyGrid = false; // (SEARCH POKEDEX's keyboard: only on its own page, not left on the next one)
         g.title.clear();
         g.note.clear();
         g.headerNote.clear();
@@ -4578,8 +5006,36 @@ struct App
                 else if (l == "GAMEPLAY")
                     link(i, "GAMEPLAY", IC_SPARKLE, "", "Instant text, reusable TMs, wild encounters",
                          "Changes to how the game plays, made in the running game only: instant text, TMs kept after use, running indoors and how many wild Pok\xC3\xA9" "mon turn up.");
+                else if (l == "LINK CABLE")
+                    link(i, "LINK CABLE", IC_PEOPLE, cable.on ? cable.name : "", "Trade and battle with another of your games",
+                         "Runs another of your GBA games beside this one, joined by a link cable, so the two can trade or battle at a Pok\xC3\xA9mon Center's Cable Club. Each keeps its own save.");
                 else if (l == "RESET GAME")
                     link(i, "RESET GAME", IC_REWIND, "", "Start again from the title screen", "Restarts the game. Progress since your last save in the game will be lost.");
+            }
+        }
+        else if (pausePage == P_LINK)
+        {
+            page("LINK CABLE", IC_PEOPLE);
+            for (int i = 0; i < n; i++)
+            {
+                const std::string& l = pause.items[i].label;
+                if (l == "BACK") continue;
+                if (l == "SWITCH PLAYER")
+                    link(i, "SWITCH PLAYER", IC_PAD, pause.items[i].value, "Which game your buttons play",
+                         "Your buttons play one game at a time: switch to move in the other. The one you play fills the screen; the other shows in the corner.");
+                else if (l == "UNPLUG THE CABLE")
+                    link(i, "UNPLUG THE CABLE", IC_POWER, "", "Stop the second game", "Stops the second game. Save in it first: what it did since its last save is lost.");
+                else if (l == "PLAYER 2" || l == "NO OTHER GBA GAMES")
+                {
+                    Item it;
+                    it.label = l;
+                    it.kind = PLAIN;
+                    it.value = pause.items[i].value;
+                    put(it, i);
+                }
+                else
+                    link(i, l.c_str(), IC_PEOPLE, UiLang::Tr("CONNECT"), "Join it by the cable",
+                         "Starts this game beside yours, joined by a link cable. Go upstairs in a Pok\xC3\xA9mon Center in both to trade or battle.");
             }
         }
         else if (pausePage == P_SAVE || pausePage == P_LOAD)
@@ -4600,6 +5056,18 @@ struct App
                 it.thumbH = slotThumbH[i];
                 put(it, i);
             }
+            for (int i = StateSlots; i < n; i++)
+                if (pause.items[i].label == "RETRY LAST BATTLE")
+                {
+                    // (As the DS games' LOAD: a pill over the slots.)
+                    Item it;
+                    it.label = pause.items[i].label;
+                    it.value = pause.items[i].value;
+                    it.kind = LINK;
+                    it.icon = IC_REWIND;
+                    it.desc = "Back to the start of the last battle, to try it again. Your in-game save stays as it is.";
+                    put(it, i);
+                }
         }
         else if (pausePage == P_QUIT || pausePage == P_RESET)
         {
@@ -4929,7 +5397,7 @@ struct App
         else if (pausePage == P_CHEATS)
         {
             page("CHEATS", IC_CHEATS);
-            if (cheats.OnCount()) g.headerNote = std::to_string(cheats.OnCount()) + " ON";
+            if (CheatsOn()) g.headerNote = std::to_string(CheatsOn()) + " ON";
             for (int i = 0; i < n && i < GbaCheats::COUNT; i++)
             {
                 Item it;
@@ -4941,6 +5409,19 @@ struct App
                 it.value = it.choice ? "ON" : "OFF";
                 it.disabled = !cheats.Has(i);
                 it.desc = cheats.Has(i) ? GbaCheats::About(i).note : "NOT FOR THIS VERSION OF THE GAME.";
+                it.tip = "Achievements pause while any cheat is on.";
+                put(it, i);
+            }
+            for (int i = GbaCheats::COUNT; i < n && i < GbaCheats::COUNT + (int)userCheats.size(); i++)
+            {
+                const UserCheat& u = userCheats[i - GbaCheats::COUNT];
+                Item it;
+                it.label = u.name;
+                it.kind = TOGGLE;
+                it.icon = IC_CHEATS;
+                it.choices = { "OFF", "ON" };
+                it.choice = u.set && u.set->enabled ? 1 : 0;
+                it.value = it.choice ? "ON" : "OFF";
                 it.tip = "Achievements pause while any cheat is on.";
                 put(it, i);
             }
@@ -5056,7 +5537,7 @@ struct App
         if (compConfig && compConfig->gMain)
         {
             const bool inBattle = (core->busRead8(core, compConfig->gMain + compConfig->inBattleOff) & 2) != 0;
-            if (inBattle && !navBattleWas) navBattleAt = gameFrames + 90;
+            if (inBattle && !navBattleWas) { navBattleAt = gameFrames + 90; if (!testMode || getenv("GBAW_TEST_RETRY")) SaveBattleRetry(); }
             navBattleWas = inBattle;
             if (navBattleAt && gameFrames >= navBattleAt)
             {
@@ -5278,7 +5759,7 @@ struct App
 #endif
     {
 #ifdef GBAW_EMBEDDED
-        if (pausePage == P_SETTINGS || pausePage == P_QUIT || pausePage == P_RESET || pausePage == P_SAVE || pausePage == P_LOAD)
+        if (pausePage == P_SETTINGS || pausePage == P_QUIT || pausePage == P_RESET || pausePage == P_SAVE || pausePage == P_LOAD || pausePage == P_LINK)
         {
             HubPageInput(in);
             return;
@@ -5425,7 +5906,7 @@ struct App
         }
         if (item == "RETROACHIEVEMENTS" && !raReady) return;
 #ifdef GBAW_CHEATS
-        if (item == "CHEATS" && !cheats.Active()) return;
+        if (item == "CHEATS" && !CheatsShown()) return;
 #endif
 #endif
         if (item == "RESUME") Resume();
@@ -5691,7 +6172,56 @@ struct App
             zoomDrawCost = (double)(SDL_GetPerformanceCounter() - t0) * 1000.0 / (double)SDL_GetPerformanceFrequency();
             return;
         }
-        const int w = GbaW + 2 * wideExtra;
+        // (#303: a game drawing only its own 240 columns while the picture is laid out wide (the
+        // widescreen patch not running, for whatever reason) stood at the left of a wide frame, black
+        // on its right. Where the columns right of the 240 stay black for a second while those at
+        // the left of a wide picture don't (a dark cave is black on both sides), the 240 are shown
+        // centred instead, until the wide columns have a picture again.)
+        if (wideExtra > 0)
+        {
+            bool rightBlack = true, leftBlack = true;
+            for (int y = 0; y < GbaH && (rightBlack || leftBlack); y += 4)
+            {
+                for (int x = GbaW; x < GbaW + 2 * wideExtra && rightBlack; x += 2)
+                    if (video[(size_t)y * MaxW + x] & 0xFFFFFF) rightBlack = false;
+                for (int x = 0; x < 2 * wideExtra && leftBlack; x += 2)
+                    if (video[(size_t)y * MaxW + x] & 0xFFFFFF) leftBlack = false;
+            }
+            if (rightBlack && !leftBlack) { if (narrowFrames < 1000) narrowFrames++; }
+            else narrowFrames = 0;
+            // (Both sides black for two seconds just after a state was loaded: a state made before the
+            // widescreen patch ran (an older one, from before its mark was kept). Not kept again as the
+            // automatic state, so the next start, from the save, is wide again.)
+            if (narrowCheckUntil && gameFrames < narrowCheckUntil)
+            {
+                // (Centred: the outer columns on both sides black, the 240 between them not.)
+                bool outerBlack = true, middleLit = false;
+                for (int y = 0; y < GbaH && outerBlack; y += 4)
+                    for (int x = 0; x < wideExtra && outerBlack; x += 2)
+                        if ((video[(size_t)y * MaxW + x] & 0xFFFFFF) || (video[(size_t)y * MaxW + GbaW + wideExtra + x] & 0xFFFFFF)) outerBlack = false;
+                for (int y = 0; y < GbaH && !middleLit; y += 8)
+                    for (int x = wideExtra; x < wideExtra + GbaW && !middleLit; x += 8)
+                        if (video[(size_t)y * MaxW + x] & 0xFFFFFF) middleLit = true;
+                bothBlackFrames = outerBlack && middleLit ? bothBlackFrames + 1 : 0;
+                if (bothBlackFrames == 120)
+                {
+                    narrowCheckUntil = 0;
+                    fprintf(stderr, "[gba] the state loaded draws 240 columns: made without widescreen; not kept as the automatic state\n");
+                    if (autoStatePlayed && !autoStatePath.empty())
+                    {
+                        autoStateBlocked = true;
+                        std::remove(autoStatePath.c_str());
+                        std::remove((autoStatePath + ".save").c_str());
+                        std::remove((autoStatePath + ".rom").c_str());
+                    }
+                    Toast("THIS STATE WAS MADE WITHOUT WIDESCREEN. SAVE IN THE GAME, THEN START IT AGAIN FOR WIDESCREEN", 8000);
+                }
+            }
+            else narrowCheckUntil = 0;
+            if (narrowFrames == 60) fprintf(stderr, "[gba] the game draws 240 columns, not the wide picture: shown centred (#303)\n");
+        }
+        else narrowFrames = 0;
+        const int w = narrowFrames >= 60 ? GbaW : GbaW + 2 * wideExtra;
         int ow, oh;
         SDL_GetRendererOutputSize(ren, &ow, &oh);
         const std::string scaling = set.Get("scaling");
@@ -5966,11 +6496,42 @@ struct App
         c.TextCentred(c.w / 2, c.h - 14, Hint("UP/DOWN: CHOOSE   LEFT/RIGHT: CHANGE   ESC: BACK", "D-PAD: CHOOSE AND CHANGE   B: BACK", "TAP TO CHOOSE, AGAIN TO CHANGE"), 1, Colour::Hint);
     }
 
+    // LINK CABLE: the second game's picture, in the corner, or filling the screen while the buttons play it.
+    void DrawCable()
+    {
+        int ow, oh;
+        SDL_GetRendererOutputSize(ren, &ow, &oh);
+        if (!cableTex)
+        {
+            cableTex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, 240, 160);
+            if (cableTex) SDL_SetTextureScaleMode(cableTex, SDL_ScaleModeNearest);
+        }
+        if (!cableTex || cable.video.size() < 240 * 160) return;
+        SDL_UpdateTexture(cableTex, nullptr, cable.video.data(), 240 * 4);
+        SDL_Rect dst;
+        if (cable.controlP2)
+        {
+            const int w = std::min(ow, oh * 3 / 2), h = w * 2 / 3;
+            dst = { (ow - w) / 2, (oh - h) / 2, w, h };
+            SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+            SDL_RenderClear(ren);
+        }
+        else
+        {
+            const int w = std::max(120, ow / 4), h = w * 2 / 3, m = std::max(8, ow / 80);
+            dst = { ow - w - m, m, w, h };
+            const SDL_Rect edge = { dst.x - 2, dst.y - 2, dst.w + 4, dst.h + 4 };
+            SDL_SetRenderDrawColor(ren, 255, 255, 255, 255);
+            SDL_RenderFillRect(ren, &edge);
+        }
+        SDL_RenderCopy(ren, cableTex, nullptr, &dst);
+    }
     void Draw()
     {
         SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
         SDL_RenderClear(ren);
         if (core) DrawGame();
+        if (core && cable.on) DrawCable();
 #ifdef GBAW_EMBEDDED
         if (core && screen == PLAY && !paused) DrawNav();
 #endif
@@ -5997,6 +6558,7 @@ struct App
         settingsRect = UiRect();
         touchLayout = Touch::Make(ui.w, ui.h);
         Touch::Apply(touchLayout, touchProfile, ui.w, ui.h);
+        touchLayout.zoomOn = ZoomOn(); // (made again for each picture: the ZOOM button's, Touch::Layout::zoomOn)
         bool any = true;
         if (screen == LIST) DrawList(ui);
         else if (screen == SETTINGS) DrawSettings(ui);
@@ -6183,6 +6745,7 @@ struct App
 #ifdef GBAW_EMBEDDED
             case SDL_APP_WILLENTERBACKGROUND:
             case SDL_APP_TERMINATING:
+                FinishSaveInProgress(1500);
                 SaveAutomatic();
                 break;
 #endif
@@ -6406,12 +6969,15 @@ struct App
                 fingers.erase(f.fingerId);
             else
             {
+                touchLayout.zoomOn = ZoomOn();
                 const uint32_t m = Touch::Hit(touchLayout, x, y);
                 if (f.type == SDL_FINGERDOWN)
                 {
                     if (m & (1u << Touch::MENU)) in.menu = true;
                     // (The >> button on the screen: a tap turns fast forward on, another off.)
                     if (m & (1u << Touch::FAST)) fastToggle = !fastToggle;
+                    // (ZOOM: zooms out a step, as a click of the right stick does; phones have no right stick.)
+                    if ((m & (1u << Touch::ZOOM)) && ZoomOn()) ZoomCycle();
 #ifdef GBAW_EMBEDDED
                     // (FULLDEX NAV: its button opens and closes the watch; a tap on an app uses it, one off the
                     // watch and the controls closes it.)
@@ -6560,6 +7126,8 @@ struct App
                 for (char& c : name) if (c == '_') c = ' ';
                 for (int i = 0; i < GbaCheats::COUNT; i++)
                     if (name == GbaCheats::About(i).name) cheats.Set(i, !cheats.On(i));
+                for (UserCheat& u : userCheats)
+                    if (name == u.name && u.set) u.set->enabled = !u.set->enabled;
                 fprintf(stderr, "[gba] test: cheat %s, %d on\n", name.c_str(), cheats.OnCount());
                 l.done = 2;
             }
@@ -6621,6 +7189,22 @@ struct App
                 quit = true;
                 l.done = 2;
             }
+            // ("set FRAME key=value": a setting changed as the menu would, for the tests.)
+            if (l.what == "set" && down)
+            {
+                const size_t eq = l.arg.find('=');
+                if (eq != std::string::npos) set.values[l.arg.substr(0, eq)] = l.arg.substr(eq + 1);
+                l.done = 2;
+            }
+            if (l.what == "page" && down && core)
+            {
+                // (Tests: "page <frame> <number>": the pause menu opened on that page (its place in PausePage), for pictures.)
+                if (!paused) OpenPause();
+                pausePage = (PausePage)atoi(l.arg.c_str());
+                BuildPause();
+                pause.selected = 0;
+                l.done = 2;
+            }
         }
     }
     void ScriptShots()
@@ -6636,6 +7220,17 @@ struct App
     }
 
     // -----------------------------------------------------------------------------------------
+
+    // The sound queued against Sound()'s target: -1 running low (under 3/8 of twice the target), 1 near full (over
+    // 7/10 of it), else 0.
+    int AudioGuard()
+    {
+        if (!audio || have.freq <= 0) return 0;
+        const double frameBytes = have.freq / Fps * 4;
+        const double target = std::max(frameBytes * 4, have.samples * 4.0 * 2);
+        const double queued = SDL_GetQueuedAudioSize(audio);
+        return queued < target * 0.75 ? -1 : queued > target * 1.4 ? 1 : 0;
+    }
 
     int Run()
     {
@@ -6654,6 +7249,7 @@ struct App
         int perFrame = 1; // pictures for each GBA frame
         const bool canLock = realTime && !getenv("GBAW_TEST_CLOCK");
         bool lockToVsync = false;
+        int catchUps = 0; // (frames run at once in a row for the sound, below)
         PresentClock presentClock;
         int vsyncCount = 0, lastEven = 0;
         if (realTime) Note("screen %d Hz", refresh);
@@ -6714,6 +7310,17 @@ struct App
                 if (lockToVsync)
                     run = ++vsyncCount >= perFrame ? 1 : 0;
                 if (run && lockToVsync) vsyncCount = 0;
+                // The sound guards the pace (PokeDaisy's vsyncPace, GitHub #80 there): with a refresh missed its frame
+                // never ran and the sound buffer runs low, so the next frame runs at once (two in a row at most) rather
+                // than the buffer running dry, which was the crackle; a buffer near full waits for the next refresh.
+                // The small rate nudge in Sound() keeps it near its target in between.
+                if (lockToVsync && audio && !FastForward() && SceneSpeed() <= 1)
+                {
+                    const int g = AudioGuard();
+                    if (g < 0 && catchUps < 2) { run += 1; catchUps++; }
+                    else if (g > 0 && run) { run = 0; vsyncCount = perFrame - 1; }
+                    if (g >= 0) catchUps = 0;
+                }
                 if (realTime && !lockToVsync)
                 {
                     due += dt * Fps;
@@ -6723,6 +7330,25 @@ struct App
                     {
                         run = 4; // (after a stall: carry on rather than racing to catch up)
                         due = 0;
+                    }
+                }
+                // SAVE STATE, LOAD STATE and RESET GAME as KEYS AND BUTTONS sets them, as in the DS games (a
+                // quick restart without the menu): once as each goes down, not while paused.
+                {
+                    static bool was[3] = {};
+                    const int acts[3] = { Controls::SAVE, Controls::LOAD, Controls::RESET };
+                    for (int i = 0; i < 3; i++)
+                    {
+                        const int sc = ctl.Key(acts[i]);
+                        const bool down = !paused && ((sc > 0 && sc < SDL_NUM_SCANCODES && key[sc]) || PadAct(acts[i]));
+                        if (down && !was[i])
+                        {
+                            fprintf(stderr, "[gba] shortcut: %s\n", i == 0 ? "save state" : i == 1 ? "load state" : "reset");
+                            if (i == 0) SaveState();
+                            else if (i == 1) LoadState();
+                            else { ResetGame(); Toast("GAME RESET"); }
+                        }
+                        was[i] = down;
                     }
                 }
                 int speed = FastForward() ? std::max(2, set.Int("ff_speed")) : SceneSpeed();
@@ -6834,9 +7460,16 @@ struct App
             if (realTime && !lockToVsync)
             {
                 // (No vsync, or not at 60 Hz: don't spin faster than needed.)
-                const double spent = (double)(SDL_GetPerformanceCounter() - now) / freq;
-                const double wait = presentClock.Wait(spent);
-                if (wait > 0) std::this_thread::sleep_for(std::chrono::duration<double>(wait));
+                const Uint64 at = SDL_GetPerformanceCounter();
+                const double spent = (double)(at - now) / freq;
+                const double wait = presentClock.Until((double)at / freq);
+                if (wait > 0)
+                {
+                    // (Most of it asleep, the last 3 ms watching the clock: a sleep can overshoot.)
+                    if (wait > 0.004) SDL_Delay((Uint32)((wait - 0.003) * 1000));
+                    const Uint64 until = at + (Uint64)(wait * freq);
+                    while (SDL_GetPerformanceCounter() < until) std::this_thread::yield();
+                }
                 else if (spent < 0.002) SDL_Delay(1);
             }
             frame++;
@@ -6991,6 +7624,13 @@ bool Play(const std::string& file, const Options& o)
     app->embedded = true;
     app->ra = o.achievements;
     app->UseFolders(o.roms, o.saves, o.data);
+    if (!o.controls.empty())
+    {
+        app->ctl.Load(o.controls);
+        int keys = 0;
+        for (int a = 0; a < Controls::COUNT; a++) keys += app->ctl.KeyCustom(a);
+        fprintf(stderr, "[gba] keys and buttons: %d keys changed, controller %s\n", keys, app->ctl.PadCustom() ? "changed" : "as it comes");
+    }
     if (const char* script = getenv("GBAW_TEST_SCRIPT"))
         if (*script) app->LoadScript(script);
     if (!app->OpenWindow(o.fullscreen ? 0 : o.w, o.fullscreen ? 0 : o.h, o.fullscreen ? 1 : 0))

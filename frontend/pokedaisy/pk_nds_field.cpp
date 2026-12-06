@@ -374,7 +374,10 @@ const PkNdsFieldGame* pk_nds_field_game(const char code[4], int revision)
     // (European Platinum, CPUE rev 10: the US rev 1 cart's code at the same addresses.)
     if (memcmp(code, "CPUE", 4) == 0 && (revision == 1 || revision == 10)) return &PLATINUM_US_REV1;
     if (memcmp(code, "CPUF", 4) == 0 && revision == 0) return &PLATINUM_FR;
-    if ((memcmp(code, "IPKE", 4) == 0 || memcmp(code, "IPGE", 4) == 0) && revision == 0) return &HEARTGOLD_US;
+    // (The English European HeartGold and SoulSilver, IPKE / IPGE rev 10: the US carts' code at the same addresses. The
+    // European SoulSilver's ARM9, unpacked, is the US HeartGold's size with the same layout, differing only in a few
+    // words of data; its overlays are the same sizes at the same places. Without it there was no FLY or OPEN PC there.)
+    if ((memcmp(code, "IPKE", 4) == 0 || memcmp(code, "IPGE", 4) == 0) && (revision == 0 || revision == 10)) return &HEARTGOLD_US;
     if ((memcmp(code, "IPKD", 4) == 0 || memcmp(code, "IPGD", 4) == 0) && revision == 0) return &HEARTGOLD_DE;
     if ((memcmp(code, "IPKF", 4) == 0 || memcmp(code, "IPGF", 4) == 0) && revision == 0) return &HEARTGOLD_FR;
     if (memcmp(code, "IRBO", 4) == 0 && revision == 0) return &BLACK_US;

@@ -129,7 +129,7 @@ public:
             if(snapshot.dexReady&&species<(int)snapshot.caught.size()&&species<(int)snapshot.seen.size())Add(snapshot.caught[species]?"CAUGHT":snapshot.seen[species]?"SEEN":"NOT SEEN");
             int first=data.Type(species,0),second=data.Type(species,1);
             if(CompanionTypes::Valid(first))Add(std::string(CompanionTypes::Name(first))+(first!=second?std::string(" / ")+CompanionTypes::Name(second):""));
-            if(species<(int)data.descriptions.size())Add(data.descriptions[species]);
+            if(!data.Description(species).empty())Add(data.Description(species));
             if(species<(int)data.personal.size()&&data.personal[species].size()>=6)
             {
                 Add("BASE HP / ATK / DEF / SPEED / SPA / SPD");

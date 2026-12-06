@@ -8,6 +8,7 @@
 #include "companion_dex.h"
 #include "companion_guides.h"
 #include <deque>
+#include <functional>
 #include <map>
 #include <sstream>
 #include <cctype>
@@ -43,7 +44,7 @@ inline Bytes RomFile(const Bytes& rom,std::string path)
     return {};
 }
 // (keep: which members to copy; the others are left empty, as a big archive's unused ones.)
-inline std::vector<Bytes> Narc(const Bytes& data,bool (*keep)(size_t)=nullptr)
+inline std::vector<Bytes> Narc(const Bytes& data,const std::function<bool(size_t)>& keep=nullptr)
 {
     std::vector<Bytes> result;
     if(data.size()<16||memcmp(data.data(),"NARC",4))return result;
@@ -232,7 +233,13 @@ struct Metadata
         return MachineLabel(gen5,index);
     }
     const std::vector<uint16_t>& EggMoves(int species)const{static const std::vector<uint16_t> none;return species>0&&species<(int)eggMoves.size()?eggMoves[species]:none;}
-    MapImage Picture(int species,bool shiny,bool female=false)const{return BattlePicture(battlePics,gen5,species,shiny,female);}
+    MapImage Picture(int species,bool shiny,bool female=false)const
+    {
+        // (A Black 2 hack's later Pokemon: theirs after Black 2's, or none where that is not known.)
+        if(gen5&&gen5First&&species>=gen5First)
+            return gen5PictureBase<0||species>gen5Max?MapImage{}:BattlePicture(battlePics,gen5,species,shiny,female,gen5PictureBase+20*(species-gen5First));
+        return BattlePicture(battlePics,gen5,species,shiny,female);
+    }
     bool gen5=false;
     MapImage regionMap;
     // (Party icons: the ROM's icon archive and its palettes, HGSS and Platinum; companion_icons.h.)
@@ -261,7 +268,10 @@ struct Metadata
     {
         if(gen5)
         {
-            const int member=gen5IconStart+2*species;
+            // (A Black 2 hack's later Pokemon: theirs after Black 2's, or none where that is not known.)
+            const bool later=gen5First&&species>=gen5First;
+            if(later&&(gen5IconBase<0||species>gen5Max))return false;
+            const int member=later?gen5IconBase+2*(species-gen5First):gen5IconStart+2*species;
             if(egg||iconPalettes.empty()||gen5IconStart<0||species<1||species>=(int)gen5IconPalettes.size()||member>=(int)monIcons.size())return false;
             const int pal=gen5IconPalettes[species];
             return pal<(int)iconPalettes.size()&&CompanionIcons::Icon(monIcons[member],iconPalettes[pal],out);
@@ -343,6 +353,7 @@ struct Metadata
     std::vector<Bytes> wildRecords;
     std::vector<std::pair<int,int>> placePoints;
     bool hgss=false;
+    bool dpGame=false; // (Diamond or Pearl: Load)
     std::vector<std::string> trainerNames;
     std::vector<Bytes> trainerData,trainerTeams;
     static std::string Name(const std::vector<std::string>& names,int id,const char* fallback)
@@ -409,12 +420,51 @@ struct Metadata
         for(size_t i=0;i<forms.size();i++)if(forms[i]==id)return (int)i+1;
         return 0;
     }
+    // (A Black 2 hack with more Pokemon than Black 2's 649, Boundless Black 2's 1,025: its later
+    // ones after Black 2's eggs and props (650-686) in an order of its own (Froakie 710, Chespin
+    // 809), its Pokedex's national order in a/0/9/7's fourth member, the species of each national
+    // number in turn (Black 2's: none past 649). gen5National[n - 1]: number n's species;
+    // gen5NationalOf[species]: its number, 0 for none. Empty: Black 2's own.)
+    std::vector<int> gen5National,gen5NationalOf;
+    int gen5Max=649; // (the highest species a Pokemon can be, Gen 5)
+    // (Its later Pokemon: from gen5First, the first past 649 in the national order. Their Pokedex
+    // flags, which Black 2's save has no room for, in the hack's own memory: nine sets of bits by
+    // species (caught, then seen as each sex and shiny, as Black 2's), gen5DexExtraBytes each, read
+    // only while the word at the state + 4 says they are loaded and the one at + 8 is clear, as its
+    // getter does (0: none). Their icons and battle pictures after Black 2's own in the archives,
+    // two and twenty a species from gen5IconBase and gen5PictureBase (-1: not known, none shown).)
+    int gen5First=0,gen5IconBase=-1,gen5PictureBase=-1;
+    // (Black 2's own: 1,510 icons in a/0/0/7, 15,065 pictures in a/0/0/4 and 733 Pokedex texts,
+    // after which such a hack puts its later Pokemon's, in their order.)
+    static constexpr int black2Icons=1510,black2Pictures=15065,black2Texts=733;
+    // A Pokemon's Pokedex text. (A Black 2 hack's later Pokemon: theirs after Black 2's own, as their
+    // icons are; none where those are not known.)
+    std::string Description(int id)const
+    {
+        if(gen5&&gen5First&&id>=gen5First)
+        {
+            if(gen5IconBase<0||id>gen5Max)return "";
+            id=black2Texts+(id-gen5First);
+        }
+        return id>=0&&id<(int)descriptions.size()?descriptions[id]:std::string();
+    }
+    uint32_t gen5DexExtra=0,gen5DexExtraState=0;int gen5DexExtraBytes=0;
     // The Pokedex's own numbering: HG-Engine's later Pokemon by their national numbers, not their
-    // places in the ROM (Victini 494, kept at 544); its forms none.
-    int DexCount(int maxSpecies)const{return engine.on?engine.nationalCount:maxSpecies;}
-    int DexSpecies(int number)const{return engine.on?engine.Internal(number):number;}
-    int DexNumber(int id)const{return engine.on?engine.National(id):id;}
-    bool InDex(int id,int maxSpecies)const{return engine.on?engine.National(id)>0:id>=1&&id<=maxSpecies;}
+    // places in the ROM (Victini 494, kept at 544); its forms none. (A Black 2 hack's by gen5National.)
+    int DexCount(int maxSpecies)const{return engine.on?engine.nationalCount:!gen5National.empty()?(int)gen5National.size():maxSpecies;}
+    int DexSpecies(int number)const
+    {
+        if(engine.on)return engine.Internal(number);
+        if(!gen5National.empty())return number>=1&&number<=(int)gen5National.size()?gen5National[number-1]:0;
+        return number;
+    }
+    int DexNumber(int id)const
+    {
+        if(engine.on)return engine.National(id);
+        if(!gen5National.empty())return id>=0&&id<(int)gen5NationalOf.size()?gen5NationalOf[id]:0;
+        return id;
+    }
+    bool InDex(int id,int maxSpecies)const{return engine.on?engine.National(id)>0:!gen5National.empty()?DexNumber(id)>0:id>=1&&id<=maxSpecies;}
     std::string Move(int id)const{return id?Name(moves,id,"MOVE"):"NONE";}
     std::string ItemName(int id)const{return id?Name(items,id,"ITEM"):"NONE";}
     std::string PlaceName(int map)const
@@ -431,7 +481,7 @@ struct Metadata
         const auto& b=wildRecords[set];
         auto add=[&](int species,int low,int high,const std::string& method)
         {
-            if(species<1||species>(engine.on?engine.count-1:gen5?649:493)||low<0||high<low||high>100)return;
+            if(species<1||species>(engine.on?engine.count-1:gen5?gen5Max:493)||low<0||high<low||high>100)return;
             if((low==0)!=(high==0))return;
             for(auto& entry:out)if(entry.species==species&&entry.method==method)
             {
@@ -501,7 +551,7 @@ struct Metadata
         static const std::vector<Habitat> none;
         if(!habitatsBuilt)
         {
-            habitatsBuilt=true;habitats.assign(engine.on?engine.count:gen5?650:494,{});
+            habitatsBuilt=true;habitats.assign(engine.on?engine.count:gen5?gen5Max+1:494,{});
             std::set<int> sets;
             for(int map=0;map<(int)mapRecords.size();map++)
             {
@@ -986,11 +1036,23 @@ struct Metadata
         const std::string family=code.substr(0,std::min<size_t>(3,code.size()));
         bool hg=family=="IPK"||family=="IPG";hgss=hg;
         const bool ss=family=="IPG";
+        // (Diamond and Pearl: Platinum's engine with their own archives (no pl_ prefix) and text banks,
+        // found by what they hold in the US carts: species 362, moves 588, items 344, places 382.)
+        const bool dp=family=="ADA"||family=="APA",pearl=family=="APA";dpGame=dp;
         // (Black 2 and White 2: UPR ZX's gen5_offsets.ini text banks and archives, each bank checked
         // by what it holds and else looked for.)
         const bool b2=family=="IRE"||family=="IRD";
-        auto msg=Narc(RomFile(rom,gen5?"a/0/0/2":hg?"a/0/2/7":"msgdata/pl_msg.narc"));
+        auto msg=Narc(RomFile(rom,gen5?"a/0/0/2":hg?"a/0/2/7":dp?"msgdata/msg.narc":"msgdata/pl_msg.narc"));
         auto bank=[&](int n){return n>=0&&n<(int)msg.size()?Text(msg[n],gen5):std::vector<std::string>{};};
+        // HeartGold and SoulSilver's text banks (the US numbers), or Origin HeartGold's (#295: built on
+        // the Japanese game with 817 banks, each moved 3 to 12 places; found by their sizes, so a
+        // translated copy is found too: 1,439 species names at 232 and 921 moves at 739).
+        struct HgBanks{int species=237,moves=750,items=222,itemDesc=221,places=279,abilities=720,trainerNames=729,trainerClasses=730,dex=803;} hgb;
+        if(hg&&msg.size()==817&&bank(237).size()<494&&bank(232).size()>=1400&&bank(739).size()>=900)
+        {
+            hgb={232,739,219,218,272,711,719,720,791};
+            fprintf(stderr,"[companion] Origin HeartGold's text banks\n");
+        }
         auto upper=[](std::string t){for(char& ch:t)ch=(char)std::toupper((unsigned char)ch);return t;};
         auto checked=[&](int n,int entry,const char* want)
         {
@@ -1003,11 +1065,12 @@ struct Metadata
         {
             species=checked(90,1,"BULBASAUR");moves=checked(403,1,"POUND");items=checked(64,1,"MASTER BALL");
             places=bank(109);
+            LoadGen5National(rom);
         }
-        else {species=bank(gen5?70:hg?237:412);moves=bank(gen5?203:hg?750:647);items=bank(gen5?54:hg?222:392);
+        else {species=bank(gen5?70:hg?hgb.species:dp?362:412);moves=bank(gen5?203:hg?hgb.moves:dp?588:647);items=bank(gen5?54:hg?hgb.items:dp?344:392);
         // HGSS item.c LoadItemDescription: msg_0221; Platinum TEXT_BANK_ITEM_DESCRIPTIONS: 391.
         // Black (U) text bank 53 is also identified by UPR ZX's gen5_offsets.ini.
-        places=bank(gen5?89:hg?279:433);}
+        places=bank(gen5?89:hg?hgb.places:dp?382:433);}
         // (A hack whose text is laid out otherwise, as Origin HeartGold's (the Japanese game's, its
         // banks moved): nothing read from it, rather than other text in place of its names.)
         if(!gen5&&!b2&&(species.size()<494||moves.size()<400||items.size()<400))
@@ -1016,7 +1079,7 @@ struct Metadata
             return;
         }
         regionMap=ReferenceMap(Narc(RomFile(rom,gen5?"a/0/8/5":hg?"a/1/4/4":"graphic/tmap_gra.narc")),gen5,hg);
-        if(!gen5){monIcons=Narc(RomFile(rom,hg?"a/0/2/0":"poketool/icongra/pl_poke_icon.narc"));if(!monIcons.empty())iconPalettes=CompanionIcons::Palettes(monIcons[0]);}
+        if(!gen5){monIcons=Narc(RomFile(rom,hg?"a/0/2/0":dp?"poketool/icongra/poke_icon.narc":"poketool/icongra/pl_poke_icon.narc"));if(!monIcons.empty())iconPalettes=CompanionIcons::Palettes(monIcons[0]);}
         else
         {
             monIcons=Narc(RomFile(rom,"a/0/0/7"));
@@ -1038,7 +1101,7 @@ struct Metadata
                     mapPlaces.push_back(record.place);mapRecords.push_back(record);
                 }
         }
-        const size_t wildRecordCount=Narc(RomFile(rom,b2?"a/1/2/7":gen5?"a/1/2/6":hg?(ss?"a/1/3/6":"a/0/3/7"):"fielddata/encountdata/pl_enc_data.narc")).size();
+        const size_t wildRecordCount=Narc(RomFile(rom,b2?"a/1/2/7":gen5?"a/1/2/6":hg?(ss?"a/1/3/6":"a/0/3/7"):dp?(pearl?"fielddata/encountdata/p_enc_data.narc":"fielddata/encountdata/d_enc_data.narc"):"fielddata/encountdata/pl_enc_data.narc")).size();
         if(!gen5)
         {
             auto arm=RomArm9(rom),names=RomFile(rom,"fielddata/maptable/mapname.bin");
@@ -1095,18 +1158,19 @@ struct Metadata
                     if(map<(int)mapPlaces.size()&&mapPlaces[map]<(int)placePoints.size()&&x<regionMap.width&&y<regionMap.height)placePoints[mapPlaces[map]]={x,y};
                 }
         }
-        wildRecords=Narc(RomFile(rom,b2?"a/1/2/7":gen5?"a/1/2/6":hg?(ss?"a/1/3/6":"a/0/3/7"):"fielddata/encountdata/pl_enc_data.narc"));
-        itemDescriptions=bank(b2?63:gen5?53:hg?221:391);
-        descriptions=bank(b2?442:gen5?235:hg?(ss?804:803):706);abilities=b2?checked(374,1,"STENCH"):bank(gen5?182:hg?720:610);
+        wildRecords=Narc(RomFile(rom,b2?"a/1/2/7":gen5?"a/1/2/6":hg?(ss?"a/1/3/6":"a/0/3/7"):dp?(pearl?"fielddata/encountdata/p_enc_data.narc":"fielddata/encountdata/d_enc_data.narc"):"fielddata/encountdata/pl_enc_data.narc"));
+        itemDescriptions=bank(b2?63:gen5?53:hg?hgb.itemDesc:dp?343:391);
+        descriptions=bank(b2?442:gen5?235:hg?(hgb.dex!=803?hgb.dex:ss?804:803):dp?(pearl?616:615):706);abilities=b2?checked(374,1,"STENCH"):bank(gen5?182:hg?hgb.abilities:dp?552:610);
         // Trainer layouts and name banks are documented by UPR ZX Gen4/Gen5RomHandler.
         trainerData=Narc(RomFile(rom,b2?"a/0/9/1":gen5?"a/0/9/2":hg?"a/0/5/5":"poketool/trainer/trdata.narc"));
         trainerTeams=Narc(RomFile(rom,b2?"a/0/9/2":gen5?"a/0/9/3":hg?"a/0/5/6":"poketool/trainer/trpoke.narc"));
-        trainerNames=bank(b2?382:gen5?190:hg?729:618);
-        const auto trainerClasses=bank(b2?383:gen5?191:hg?730:619);
-        personal=Narc(RomFile(rom,gen5?"a/0/1/6":hg?"a/0/0/2":"poketool/personal/pl_personal.narc"));
+        trainerNames=bank(b2?382:gen5?190:hg?hgb.trainerNames:dp?559:618);
+        const auto trainerClasses=bank(b2?383:gen5?191:hg?hgb.trainerClasses:dp?560:619);
+        personal=Narc(RomFile(rom,gen5?"a/0/1/6":hg?"a/0/0/2":dp?(pearl&&!RomFile(rom,"poketool/personal/personal_pearl.narc").empty()?"poketool/personal/personal_pearl.narc":"poketool/personal/personal.narc"):"poketool/personal/pl_personal.narc"));
         evolutions=Narc(RomFile(rom,gen5?"a/0/1/9":hg?"a/0/3/4":"poketool/personal/evo.narc"));
         learnsets=Narc(RomFile(rom,gen5?"a/0/1/8":hg?"a/0/3/3":"poketool/personal/wotbl.narc"));
-        moveRecords=Narc(RomFile(rom,gen5?"a/0/2/1":hg?"a/0/1/1":"poketool/waza/pl_waza_tbl.narc"));
+        moveRecords=Narc(RomFile(rom,gen5?"a/0/2/1":hg?"a/0/1/1":dp?"poketool/waza/waza_tbl.narc":"poketool/waza/pl_waza_tbl.narc"));
+        if(b2)FindGen5Later(RomArm9(rom));
         LoadDex(rom,hg,b2);
         // (An HG-Engine hack: its own tables in place of HeartGold's.)
         if(hg&&engine.Load(rom,personal,learnsets,species,std::max(moves.size(),moveRecords.size()),items,abilities.size(),msg))
@@ -1231,6 +1295,64 @@ struct Metadata
         if(!placed)out.insert(out.begin(),made.begin(),made.end());
         return out;
     }
+    // A Black 2 hack's own national order (gen5National): a/0/9/7's fourth member, a species for
+    // each number, used only when it has more than Black 2's 649, the first 649 Black 2's own and
+    // every one a species the ROM names.
+    void LoadGen5National(const Bytes& rom)
+    {
+        const auto orders=Narc(RomFile(rom,"a/0/9/7"));
+        if(orders.size()<4||orders[3].size()/2<=649||orders[3].size()/2>4096)return;
+        const Bytes& o=orders[3];const int n=(int)(o.size()/2);
+        std::vector<int> order;int most=649;
+        for(int i=0;i<n;i++)
+        {
+            const int sp=U16(o.data()+2*i);
+            if(sp<1||sp>=(int)species.size()||species[sp].empty()||(i<649&&sp!=i+1))return;
+            order.push_back(sp);most=std::max(most,sp);
+        }
+        std::vector<int> of(most+1,0);
+        for(int i=0;i<n;i++){if(of[order[i]])return;of[order[i]]=i+1;}
+        gen5National=std::move(order);gen5NationalOf=std::move(of);gen5Max=most;
+    }
+    // Where such a hack keeps the flags of its later Pokemon (gen5DexExtra): found in its ARM9 by
+    // the constants its getter and its setter both have, the state's address, the highest species
+    // they take (1231: 154 bytes of bits) and the flags' address after the state's. (Boundless Black
+    // 2: 0x022087DC and 0x02208904, from Froakie, 710.) Their icons' palettes: a word for each of
+    // them, its national number in the low 14 bits and its palette in the top 2 (Black 2's table, a
+    // byte a species, ends at 755), found by the national order. Their icons and pictures: right after
+    // Black 2's own (its archives' 1,510 icons and 15,065 pictures), used only where the hack's code
+    // says so, by the constants it works them out with (its first later species' number taken away,
+    // then half the icons' count or the pictures' added).
+    void FindGen5Later(const Bytes& arm)
+    {
+        if(gen5National.empty())return;
+        gen5First=gen5Max;for(size_t i=649;i<gen5National.size();i++)gen5First=std::min(gen5First,gen5National[i]);
+        for(size_t o=0;o+12<=arm.size()&&!gen5DexExtra;o+=4)
+        {
+            const uint32_t state=U32(arm.data()+o),last=U32(arm.data()+o+4),flags=U32(arm.data()+o+8);
+            if(last<(uint32_t)gen5Max||last>=4096||((last+1)&7)||(state&3)||(flags&3)||state<0x02000000||state>=0x02400000||flags<=state||flags-state>=0x1000)continue;
+            bool twice=false;
+            for(size_t p=o+4;p+12<=arm.size()&&!twice;p+=4)twice=!memcmp(arm.data()+p,arm.data()+o,12);
+            if(twice){gen5DexExtraState=state;gen5DexExtra=flags;gen5DexExtraBytes=(int)(last/8+1);}
+        }
+        const int count=gen5Max-gen5First+1;
+        for(size_t o=0;o+2*count<=arm.size();o+=2)
+        {
+            bool ok=true;
+            for(int i=0;i<count&&ok;i++)ok=DexNumber(gen5First+i)>0&&(U16(arm.data()+o+2*i)&0x3FFF)==DexNumber(gen5First+i);
+            if(!ok)continue;
+            if(gen5IconPalettes.size()<(size_t)gen5Max+1)gen5IconPalettes.resize(gen5Max+1,0);
+            for(int i=0;i<count;i++)gen5IconPalettes[gen5First+i]=(uint8_t)(U16(arm.data()+o+2*i)>>14);
+            break;
+        }
+        for(size_t o=0;o+8<=arm.size();o+=4)
+        {
+            if(U32(arm.data()+o)!=(uint32_t)-gen5First)continue;
+            const uint32_t x=U32(arm.data()+o+4);
+            if(x==black2Icons/2)gen5IconBase=black2Icons;
+            if(x==black2Pictures)gen5PictureBase=black2Pictures;
+        }
+    }
     void LoadDex(const Bytes& rom,bool hg,bool b2)
     {
         machineMoves=FindMachineMoves(RomArm9(rom),gen5);
@@ -1309,7 +1431,10 @@ struct Metadata
         if(!gen5)dexSizes=Narc(RomFile(rom,hg?"a/0/7/4":"application/zukanlist/zkn_data/zukan_data_gira.narc"));
         if(dexSizes.size()>2)dexSizes.resize(2);
         // Only the members a front picture uses are kept (the archive also has backs and animations).
-        battlePics=Narc(RomFile(rom,gen5?"a/0/0/4":hg?"a/0/0/4":"poketool/pokegra/pl_pokegra.narc"),gen5?[](size_t i){const size_t k=i%20;return k<=1||k>=18;}:[](size_t i){return i%6>=2;});
+        // (A Black 2 hack's later Pokemon: their twenty from gen5PictureBase.)
+        const int later=gen5PictureBase;
+        battlePics=Narc(RomFile(rom,gen5?"a/0/0/4":hg?"a/0/0/4":dpGame?"poketool/pokegra/pokegra.narc":"poketool/pokegra/pl_pokegra.narc"),
+            gen5?std::function<bool(size_t)>([later](size_t i){const size_t k=later>=0&&i>=(size_t)later?(i-later)%20:i%20;return k<=1||k>=18;}):std::function<bool(size_t)>([](size_t i){return i%6>=2;}));
     }
 };
 }

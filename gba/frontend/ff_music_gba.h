@@ -42,6 +42,8 @@ struct Songs
     uint32_t idle = 0;       // a `b .` in the ROM
     uint32_t headerXor = 0;  // (Monomyth stores the headers top bit flipped)
     std::map<uint32_t, int> ids; // song header (ROM offset) -> song number
+    std::map<int, uint32_t> headers; // song number -> its header (ROM offset)
+    std::vector<int> bgm;        // every song the table plays on the BGM player (`ms` 0), once each, in table order
     bool ok = false;
 };
 
@@ -89,7 +91,9 @@ inline Songs Locate(const std::vector<uint8_t>& rom)
         {
             const uint32_t h = u32(t + k * 8) ^ sig.headerXor;
             if (h < 0x08000000 || h - 0x08000000 >= rom.size()) break;
-            s.ids.emplace(h - 0x08000000, k);
+            const bool fresh = s.ids.emplace(h - 0x08000000, k).second;
+            s.headers.emplace(k, h - 0x08000000);
+            if (fresh && k > 0 && u16(t + k * 8 + 4) == 0) s.bgm.push_back(k);
         }
         s.numStart = 0x08000000 + (uint32_t)at + 1;
         s.headerXor = sig.headerXor;
@@ -99,6 +103,24 @@ inline Songs Locate(const std::vector<uint8_t>& rom)
         return s;
     }
     return s;
+}
+
+// ---- The songs recorded ahead, in the background (FfMusicRenderer.prefetchList) ------------------------------------
+// Retail FireRed / LeafGreen and Emerald: each map's field music and every battle theme (PokeDaisy's generated
+// MapMusicFireRed / MapMusicEmerald, from the decompilations); any other game: every song its table plays on the BGM
+// player.
+inline std::vector<int> BackgroundSongs(const std::vector<uint8_t>& rom, const Songs& s)
+{
+    static const int fireRed[] = { 264, 274, 279, 280, 287, 288, 289, 291, 292, 293, 294, 295, 296, 297, 298, 299, 300, 304,
+                                   306, 307, 308, 309, 313, 314, 327, 331, 333, 334, 335, 336, 337, 339, 340, 341, 344 };
+    static const int emerald[] = { 359, 360, 361, 362, 363, 366, 374, 381, 382, 384, 386, 398, 399, 401, 402, 404, 405, 406,
+                                   408, 411, 418, 422, 427, 428, 429, 430, 432, 433, 437, 438, 445, 470, 471, 472, 474, 475,
+                                   476, 477, 478, 479, 480, 481, 482, 483, 543 };
+    const std::string code = rom.size() >= 0xB0 ? std::string((const char*)&rom[0xAC], 4) : "";
+    const bool retail = rom.size() <= (16u << 20);
+    if (retail && (code.rfind("BPR", 0) == 0 || code.rfind("BPG", 0) == 0)) return std::vector<int>(std::begin(fireRed), std::end(fireRed));
+    if (retail && code.rfind("BPE", 0) == 0) return std::vector<int>(std::begin(emerald), std::end(emerald));
+    return s.bgm;
 }
 
 // ---- What is playing ---------------------------------------------------------------------------------------------
@@ -236,6 +258,14 @@ public:
         this->dir = dir;
         stop = false;
         Log("songs found: %u, m4aSongNumStart %08x", (unsigned)songs.ids.size(), songs.numStart);
+        // (Each song once, ahead of fast forward: a song first heard while the game races then has its clip, where it
+        // was silent until it was recorded. Done once per game: `prefetched` in its folder.)
+        std::error_code ec;
+        if (!dir.empty() && !std::filesystem::exists(dir + "/prefetched", ec))
+            for (int id : BackgroundSongs(rom, songs))
+                if (auto h = songs.headers.find(id); h != songs.headers.end()) background.push_back(h->second + 1);
+        backgroundFull = false;
+        Log("background songs to record: %u", (unsigned)background.size());
         worker = std::thread([this] { Run(); });
     }
     void Stop()
@@ -248,6 +278,7 @@ public:
         if (worker.joinable()) worker.join();
         std::lock_guard<std::mutex> l(m);
         queue.clear();
+        background.clear();
         clips.clear();
         failed.clear();
         asked.clear();
@@ -290,8 +321,10 @@ private:
     std::condition_variable cv;
     bool stop = false;
     std::deque<uint32_t> queue;
+    std::deque<uint32_t> background; // (recorded only while nothing is asked for: an asked song stops one mid-way)
     std::map<uint32_t, std::shared_ptr<const Clip>> clips;
     std::set<uint32_t> failed, asked;
+    bool backgroundFull = false;
 
     // A line in the folder's log.txt (what was recorded, what wasn't and why).
     void Log(const char* fmt, unsigned a = 0, unsigned b = 0, unsigned c = 0)
@@ -331,7 +364,30 @@ private:
         clips[key] = c;
         return true;
     }
-    // The clips of every game together are kept under about 400 MB: the ones played longest ago go first.
+    // The clips of every game together are kept within a budget (PokeDaisy's FfMusicBudget): a quarter of the room
+    // the clips and the free space make, 1.5 GB at most. The ones played longest ago go first.
+    uintmax_t ClipBytes()
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+        uintmax_t total = 0;
+        for (auto it = fs::recursive_directory_iterator(fs::path(dir).parent_path(), ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+            if (it->is_regular_file(ec) && it->path().extension() == ".ffm") total += it->file_size(ec);
+        return total;
+    }
+    uintmax_t Budget(uintmax_t clipBytes)
+    {
+        std::error_code ec;
+        const auto space = std::filesystem::space(dir, ec);
+        const uintmax_t room = ec ? 0 : space.available;
+        return std::min<uintmax_t>(1536ull << 20, (clipBytes + room) / 4);
+    }
+    // Whether the background pass may record another song: only into free room, 32 MB kept spare.
+    bool RoomForBackground()
+    {
+        const uintmax_t used = ClipBytes();
+        return used + (32ull << 20) < Budget(used);
+    }
     void Trim()
     {
         namespace fs = std::filesystem;
@@ -346,7 +402,8 @@ private:
                 files.push_back({ it->last_write_time(ec), it->path() });
             }
         std::sort(files.begin(), files.end());
-        for (size_t i = 0; i < files.size() && total > (400ull << 20); i++)
+        const uintmax_t budget = Budget(total);
+        for (size_t i = 0; i < files.size() && total > budget; i++)
         {
             const uintmax_t size = fs::file_size(files[i].second, ec);
             if (fs::remove(files[i].second, ec)) total -= size;
@@ -444,7 +501,12 @@ private:
         return false;
     }
     // Records one song: 1 recorded, 0 failed (interrupted, never started, or ended by itself).
-    int Record(Core& c, uint32_t key, std::vector<int16_t>& buf)
+    bool Asked()
+    {
+        std::lock_guard<std::mutex> l(m);
+        return !queue.empty();
+    }
+    int Record(Core& c, uint32_t key, std::vector<int16_t>& buf, bool inBackground = false)
     {
         auto it = songs.ids.find(key - 1);
         if (it == songs.ids.end()) return 0;
@@ -468,6 +530,7 @@ private:
             bool spoiled = false;
             while (buf.size() < stopAt && starts.size() < 100 * 60 + 60 && !Stopping())
             {
+                if (inBackground && (starts.size() & 63) == 0 && Asked()) return -1; // (a song the player hears now first)
                 starts.push_back(buf.size());
                 Frame(c, &buf);
                 if (const uint32_t k2 = CurrentKey(c.core); k2 != key)
@@ -507,12 +570,57 @@ private:
         for (;;)
         {
             uint32_t key = 0;
+            bool inBackground = false;
             {
                 std::unique_lock<std::mutex> l(m);
-                cv.wait(l, [&] { return stop || !queue.empty(); });
+                cv.wait(l, [&] { return stop || !queue.empty() || (!background.empty() && !backgroundFull); });
                 if (stop) break;
-                key = queue.front();
-                queue.pop_front();
+                if (!queue.empty()) { key = queue.front(); queue.pop_front(); }
+                else { key = background.front(); background.pop_front(); inBackground = true; }
+            }
+            if (inBackground)
+            {
+                // (Already on disk, heard already, or asked for: nothing to do. Loaded only when heard, not now.)
+                std::error_code ec;
+                bool skip = std::filesystem::exists(FileOf(key), ec);
+                {
+                    std::lock_guard<std::mutex> l(m);
+                    skip = skip || clips.count(key) || failed.count(key) || asked.count(key);
+                }
+                if (!skip && !RoomForBackground())
+                {
+                    Log("background: the clips' budget is full, no more songs this time");
+                    std::lock_guard<std::mutex> l(m);
+                    backgroundFull = true;
+                    continue;
+                }
+                if (!skip)
+                {
+                    if (!core)
+                    {
+                        core = Boot();
+                        Log(core ? "copy booted and parked on %08x" : "the copy didn't boot or park", songs.idle);
+                    }
+                    const int got = core ? Record(*core, key, buf, true) : 0;
+                    if (got < 0)
+                    {
+                        std::lock_guard<std::mutex> l(m);
+                        background.push_front(key); // (again after the asked song)
+                        continue;
+                    }
+                    Log(got ? "background song %07x recorded" : "background song %07x not recorded", key - 1);
+                    if (got) { std::lock_guard<std::mutex> l(m); clips.erase(key); } // (on disk; in memory when heard)
+                    buf.clear();
+                    buf.shrink_to_fit();
+                }
+                bool done;
+                {
+                    std::lock_guard<std::mutex> l(m);
+                    done = background.empty() && !backgroundFull;
+                }
+                if (done && !dir.empty())
+                    if (FILE* f = fopen((dir + "/prefetched").c_str(), "w")) { fputs("1\n", f); fclose(f); }
+                continue;
             }
             if (LoadFile(key)) continue;
             if (!core)

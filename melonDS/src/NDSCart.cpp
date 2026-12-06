@@ -1630,8 +1630,9 @@ std::unique_ptr<CartCommon> ParseROM(std::unique_ptr<u8[]>&& romdata, u32 romlen
     u32 arm9base = header.ARM9ROMOffset;
     bool homebrew = header.IsHomebrew();
 
+    const u32 paramscode = args && args->ROMParamsCode ? *args->ROMParamsCode : gamecode;
     ROMListEntry romparams {};
-    if (!ReadROMParams(gamecode, &romparams))
+    if (!ReadROMParams(paramscode, &romparams))
     {
         // set defaults
         Log(LogLevel::Warn, "ROM entry not found for gamecode %d\n", gamecode);
@@ -1644,6 +1645,9 @@ std::unique_ptr<CartCommon> ParseROM(std::unique_ptr<u8[]>&& romdata, u32 romlen
             romparams.SaveMemType = 2; // assume EEPROM 64k (TODO FIXME)
     }
 
+    if (args && args->RetailSaveMemType) romparams.SaveMemType = *args->RetailSaveMemType;
+    // A hardware override must not change the identity used for KEY1.
+    romparams.GameCode = gamecode;
     if (romparams.ROMSize != romlen)
         Log(LogLevel::Warn, "!! bad ROM size %d (expected %d) rounded to %d\n", romlen, romparams.ROMSize, cartromsize);
 
@@ -1670,9 +1674,9 @@ std::unique_ptr<CartCommon> ParseROM(std::unique_ptr<u8[]>&& romdata, u32 romlen
     //cartid = 0x80007FC2; // pokémon typing adventure
 
     u32 irversion = 0;
-    if ((gamecode & 0xFF) == 'I')
+    if ((paramscode & 0xFF) == 'I')
     {
-        if (((gamecode >> 8) & 0xFF) < 'P')
+        if (((paramscode >> 8) & 0xFF) < 'P')
             irversion = 1; // Active Health / Walk with Me
         else
             irversion = 2; // Pokémon HG/SS, B/W, B2/W2

@@ -31,11 +31,20 @@ namespace GbaConfig {
 }
 #include "ff_actions.h"
 
+// SDL's prebuilt Windows DLL and MinGW can use separate CRT environment copies.
+// Set both so this test's SDL_getenv and std::getenv see the same Deck setting.
+static void SetTestEnvironment(const char* name, const char* value) {
+#ifdef _WIN32
+    _putenv_s(name, value);
+#endif
+    SDL_setenv(name, value, 1);
+}
+
 int main(int argc, char** argv) {
     assert(argc == 2);
     const std::string root = argv[1], cfgPath = root + "/settings.cfg", ini = root + "/gba-settings.ini";
     // Fresh Deck defaults need a menu button even when Steam owns Guide.
-    SDL_setenv("SteamDeck", "1", 1);
+    SetTestEnvironment("SteamDeck", "1");
     DsConfig::Settings deckDs;
     GbaConfig::Settings deckGba;
     assert(deckDs.startMenu && deckGba.Get("gba_start") == "menu");
@@ -44,7 +53,7 @@ int main(int argc, char** argv) {
     deckGba.values["gba_start"] = "start";
     assert(!deckDs.startMenu && deckGba.Get("gba_start") == "start");
     std::remove(cfgPath.c_str());
-    SDL_setenv("SteamDeck", "0", 1);
+    SetTestEnvironment("SteamDeck", "0");
     GbaConfig::Settings desktopGba;
     assert(desktopGba.Get("gba_start") == "start");
 #ifndef __SWITCH__

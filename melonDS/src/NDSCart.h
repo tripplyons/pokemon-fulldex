@@ -70,6 +70,12 @@ struct NDSCartArgs
     /// If 0, then the cart's SRAM buffer will be empty.
     /// Ignored for homebrew ROMs.
     u32 SRAMLength = 0;
+
+    /// Hardware profile of a hack with a changed header code; ROM bytes stay intact.
+    /// Encryption and direct boot still use the actual header code.
+    std::optional<u32> ROMParamsCode = std::nullopt;
+    /// A hack may expand its flash beyond the base game's save memory.
+    std::optional<u32> RetailSaveMemType = std::nullopt;
 };
 
 // CartCommon -- base code shared by all cart types
