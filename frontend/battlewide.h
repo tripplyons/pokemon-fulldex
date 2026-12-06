@@ -903,6 +903,12 @@ public:
                                 translucentRight >= EnemyGapRight && translucentRight - translucentLeft >= 64;
         if (enemyShift > 0 && !wideEffect)
         {
+            // During send-out the platforms are priority-3 sprites. A hovering Pokémon
+            // can leave its platform and shadow as a separate foreground component.
+            auto platformAt = [&](int sx, int y) {
+                const int i = y * 256 + sx;
+                return C.objPrio[i] == 3 && LayerClass(top.flags[i]) == LAYER_OBJ;
+            };
             // (The pieces that are neither Pokémon's, each with its middle: see below.)
             std::vector<int> parts;
             std::vector<std::pair<int, int>> partEnds;
@@ -922,8 +928,11 @@ public:
                     Stack.pop_back();
                     Members.push_back(p);
                     const int x = p % w, y = p / w;
-                    atEnemy |= std::abs(x - extend - EnemyX) <= 10 && std::abs(y - EnemyY) <= 10;
-                    atPlayer |= std::abs(x - extend - PlayerX) <= 10 && std::abs(y - PlayerY) <= 10;
+                    const int sx = x - extend;
+                    if (std::abs(sx - EnemyX) <= 10)
+                        atEnemy |= std::abs(y - EnemyY) <= 10 || (y < EnemyBottom && platformAt(sx, y));
+                    if (std::abs(sx - PlayerX) <= 10)
+                        atPlayer |= std::abs(y - PlayerY) <= 10 || (y >= EnemyBottom && platformAt(sx, y));
                     x0 = std::min(x0, x); x1 = std::max(x1, x);
                     y0 = std::min(y0, y); y1 = std::max(y1, y);
                     for (int dy = -1; dy <= 1; dy++)
