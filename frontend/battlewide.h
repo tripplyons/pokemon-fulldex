@@ -200,7 +200,10 @@ public:
                         for (int k = 0; k < kinds[half] && !known; k++) known = seen[half][k] == e;
                         if (!known && kinds[half] < 8) seen[half][kinds[half]++] = e;
                     }
-            if (one[0] != one[1] && kinds[one[0] ? 1 : 0] >= 8) l.emptyHalf = one[0] ? 0 : 1;
+            // (Set either way: the layers are kept from one Grab to the next, and a half found
+            // empty during a move's effect stayed so for every battle after it, their upper
+            // rows left in place with the wild Pokémon moved out past its platform.)
+            l.emptyHalf = one[0] != one[1] && kinds[one[0] ? 1 : 0] >= 8 ? (one[0] ? 0 : 1) : -1;
         }
         uint8_t layerMask = 0;
         for (int i = 0; i < nLayers; i++) layerMask |= 1 << layers[i].num;
