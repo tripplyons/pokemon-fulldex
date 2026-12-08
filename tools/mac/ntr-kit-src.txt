@@ -1,0 +1,3 @@
+plat-ntr
+hgss-heartgold
+hgss-soulsilver

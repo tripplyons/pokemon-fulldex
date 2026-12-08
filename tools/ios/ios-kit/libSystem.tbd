@@ -1,0 +1,10 @@
+--- !tapi-tbd
+tbd-version:     4
+targets:         [ arm64-ios, arm64-ios-simulator, x86_64-ios-simulator ]
+install-name:    '/usr/lib/libSystem.B.dylib'
+current-version: 1351
+exports:
+  - targets:     [ arm64-ios, arm64-ios-simulator, x86_64-ios-simulator ]
+    symbols:     [ _memcpy, _memmove, _memset, _memcmp, _strlen, ___assert_rtn, _abort, _malloc, _calloc, _realloc,
+                   _free, ___stack_chk_fail, ___stack_chk_guard, dyld_stub_binder ]
+...

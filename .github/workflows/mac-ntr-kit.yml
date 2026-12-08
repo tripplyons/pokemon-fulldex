@@ -1,0 +1,136 @@
+# The Mac kit for the native Platinum and HeartGold / SoulSilver (tools/mac/mac_ntr_kit.py): libntr and its libraries
+# compiled for macOS from the sources FullDex's Linux build used (an input of the draft release mac-build-inputs:
+# <src>.tar.xz, made by make_mac_ntr_src.py; no game code), with SDL2 and enet, for Apple silicon and Intel; and the
+# iPhone's (arch ios: iPhones and iPads, OpenGL ES, the on-screen buttons; the game built on the player's PC).
+name: Mac libntr kit
+
+# (Started by a push that changes the builder or tools/mac/ntr-kit-src.txt: a workflow not yet on the default branch
+# cannot be started by hand.)
+on:
+  push:
+    paths:
+      - tools/mac/mac_ntr_kit.py
+      - tools/mac/ntr_gles.py
+      - tools/mac/ntr_ios.py
+      - tools/mac/fd_apple.c
+      - tools/ios/plat_build_ios.py
+      - tools/ios/hgss_build_ios.py
+      - tools/ios/ios_decomp_check.py
+      - tools/ios/ios_tbd.py
+      - tools/mac/ntr-kit-src.txt
+      - .github/workflows/mac-ntr-kit.yml
+
+permissions:
+  contents: write   # (the inputs are a draft release, which only a token that may write sees)
+
+jobs:
+  kit:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x86_64, ios]
+        src: [plat-ntr, hgss-heartgold, hgss-soulsilver]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "cmake>=3.21,<4" ninja
+      - name: The sources
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SRC=${{ matrix.src }}; echo "SRC=$SRC" >> "$GITHUB_ENV"
+          if [ "${{ matrix.arch }}" = ios ]; then echo "KIT=$SRC-ios" >> "$GITHUB_ENV"; else echo "KIT=$SRC-mac-${{ matrix.arch }}" >> "$GITHUB_ENV"; fi
+          gh release download mac-build-inputs -R "${{ github.repository }}" -p "$SRC.tar.xz" -D inputs
+          tar -xJf "inputs/$SRC.tar.xz" -C inputs
+      - run: python tools/mac/mac_ntr_kit.py "inputs/${{ env.SRC }}" ${{ matrix.arch }} "kit/${{ env.KIT }}"
+      - run: tar -cJf "${{ env.KIT }}.tar.xz" -C kit "${{ env.KIT }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.KIT }}
+          path: ${{ env.KIT }}.tar.xz
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.KIT }}-log
+          path: kit/*-work/compile-*.log
+
+  # The Mac builders checked with these kits: each game compiled and linked from its public source at the pin, no ROM
+  # (tools/mac/mac_decomp_check.py); nothing of the game kept or uploaded, and only the compiler's error lines shown
+  # (never its quotes of the game's code).
+  check:
+    needs: kit
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [platinum, heartgold, soulsilver]
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"   # (the Mac Native Builder's own Python)
+      - name: The builders
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download mac-build-inputs -R "${{ github.repository }}" -p mac-builders.tar.xz -D inputs
+          mkdir -p b && tar -xJf inputs/mac-builders.tar.xz -C b
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.game == 'platinum' && 'plat-ntr' || format('hgss-{0}', matrix.game) }}-mac-x86_64
+          path: inputs
+      - name: The kit
+        run: |
+          mkdir -p kit
+          for t in inputs/*-mac-x86_64.tar.xz; do tar -xJf "$t" -C kit; done
+          if [ -d kit/plat-ntr-mac-x86_64 ]; then mv kit/plat-ntr-mac-x86_64 kit/plat; else mv kit/hgss-${{ matrix.game }}-mac-x86_64 kit/hgss-${{ matrix.game }}; fi
+          ls kit
+      - run: python tools/mac/mac_decomp_check.py ${{ matrix.game }} b "${{ matrix.game == 'platinum' && 'kit/plat' || 'kit' }}" work
+
+  # Put On My iPhone's builders checked with the iPhone kits as the player's PC runs them: the game compiled and linked
+  # for iPhones from its public source at the pin with LLVM's clang and ld64.lld and no Apple SDK in the build, no ROM
+  # (tools/ios/ios_decomp_check.py); the iOS SDK only sorts what the game takes from iOS into the link stubs (names,
+  # uploaded). Nothing of the game kept or uploaded; only the compiler's error lines shown.
+  ios-check:
+    needs: kit
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [platinum, heartgold, soulsilver]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: LLVM
+        run: |
+          brew install llvm lld >/dev/null
+          echo "LLVM=$(brew --prefix llvm)" >> "$GITHUB_ENV"
+          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+      - name: The builders
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download mac-build-inputs -R "${{ github.repository }}" -p mac-builders.tar.xz -D inputs
+          mkdir -p b && tar -xJf inputs/mac-builders.tar.xz -C b
+          cp tools/ios/plat_build_ios.py b/plat/; cp tools/ios/hgss_build_ios.py b/hgss/
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.game == 'platinum' && 'plat-ntr' || format('hgss-{0}', matrix.game) }}-ios
+          path: inputs
+      - name: The kit
+        run: |
+          mkdir -p kit
+          for t in inputs/*-ios.tar.xz; do tar -xJf "$t" -C kit; done
+          if [ -d kit/plat-ntr-ios ]; then mv kit/plat-ntr-ios kit/plat; else mv kit/hgss-${{ matrix.game }}-ios kit/hgss-${{ matrix.game }}; fi
+          ls kit
+      - run: python tools/ios/ios_decomp_check.py ${{ matrix.game }} b "${{ matrix.game == 'platinum' && 'kit/plat' || 'kit' }}" tools/ios/ios-kit "$LLVM/bin" "$LLVM/include/c++/v1" work
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-stubs-${{ matrix.game }}
+          path: work/tbd

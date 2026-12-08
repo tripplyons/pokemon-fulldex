@@ -50,6 +50,7 @@
 #include "diagnostics.h" // (REPORT A BUG: the version, the device and the end of game.log)
 #include "crash_note.h" // (crash.txt beside game.log when FullDex stops unexpectedly)
 #include "n3ds.h" // (Omega Ruby and Alpha Sapphire: listed and started)
+#include "native_ios.h" // (FullDex for iPhone: the DS games the player's PC made native, Put On My iPhone)
 #include "now_playing.h" // (the music bar on the home screen)
 #include "discord_presence.h" // (Discord shows "In the launcher" or the game being played; needs an Application ID)
 #include "cloud_autosync.h"
@@ -1958,9 +1959,11 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                     F.popup = 0;
 #ifdef _WIN32
                     Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack; // (its rows before it is drawn)
-                    Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+                    Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]); Launcher::PopupNativeIos() = Launcher::NativeDsIosBuildable(games[selected]); Launcher::PopupNativePhone() = Launcher::NativeDsPhoneBuildable(games[selected]);
 #elif defined(FULLDEX_NATIVE_PC_LINUX)
                     Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+#elif defined(FULLDEX_NATIVE_PC_MAC)
+                    Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
 #endif
 #ifdef __ANDROID__
                     Launcher::PopupGl() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && JavaBool("threeDsCanForceOpenGl");
@@ -2020,6 +2023,32 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 }
                 // (Put On This PC: the native Windows program built from the player's ROM, the same dialog; PC_NATIVE)
                 if (item == 9 && valid && Launcher::NativeDsBuildable(games[selected]))
+                {
+                    N3ds::SetupOpenAndGo(fo.dir, games[selected], 6);
+                    F.dialog = 21; F.drow = 0;
+                    N3ds::SetupFill(F);
+                    return;
+                }
+                // (Black and White: Put On My iPhone builds the game's code for FullDex for iPhone, the same dialog, kind 7)
+                // (Platinum, HeartGold, SoulSilver: Put On My Phone builds the game for FullDex for Android, kind 8)
+                if (item == 11 && valid && games[selected].platform == Launcher::DS && Launcher::NativeDsPhoneBuildable(games[selected]))
+                {
+                    N3ds::SetupOpenAndGo(fo.dir, games[selected], 8);
+                    F.dialog = 21; F.drow = 0;
+                    N3ds::SetupFill(F);
+                    return;
+                }
+                if (item == 10 && valid && Launcher::NativeDsIosBuildable(games[selected]))
+                {
+                    N3ds::SetupOpenAndGo(fo.dir, games[selected], 7);
+                    F.dialog = 21; F.drow = 0;
+                    N3ds::SetupFill(F);
+                    return;
+                }
+#endif
+#if defined(SSR_N3DS_PC) && defined(FULLDEX_NATIVE_PC_MAC)
+                // (Black and White on a Mac: Put On This Mac builds the game's code on this Mac, the same dialog; native_pc_mac.h)
+                if (item == 9 && valid && Launcher::PopupNativeDs())
                 {
                     N3ds::SetupOpenAndGo(fo.dir, games[selected], 6);
                     F.dialog = 21; F.drow = 0;
@@ -2118,9 +2147,11 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 F.popup = 0; // (A on a game: its menu, Play first)
 #ifdef _WIN32
                 Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack; // (its rows before it is drawn)
-                    Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+                Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]); Launcher::PopupNativeIos() = Launcher::NativeDsIosBuildable(games[selected]); Launcher::PopupNativePhone() = Launcher::NativeDsPhoneBuildable(games[selected]);
 #elif defined(FULLDEX_NATIVE_PC_LINUX)
-                    Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+                Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+#elif defined(FULLDEX_NATIVE_PC_MAC)
+                Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
 #endif
 #ifdef __ANDROID__
                 Launcher::PopupGl() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && JavaBool("threeDsCanForceOpenGl");
@@ -2396,7 +2427,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         {
             // (The 3DS setup: n3ds_setup.h does it; closed when it says so.)
             const std::string pick = F.drow >= 0 && F.drow < (int)F.dPaths.size() ? F.dPaths[F.drow] : std::string("#close");
-#if defined(SSR_N3DS_PC) && (defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX))
+#if defined(SSR_N3DS_PC) && (defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX) || defined(FULLDEX_NATIVE_PC_MAC))
             if (N3ds::SetupPick(pick)) { F.drow = 0; N3ds::SetupFill(F); }
             else dialogClose();
 #else
@@ -3924,10 +3955,12 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             if (selected < (int)games.size()) // (its rows first, as Game Options sets them: ITEM_ROWS)
             {
                 Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack;
-                Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+                Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]); Launcher::PopupNativeIos() = Launcher::NativeDsIosBuildable(games[selected]); Launcher::PopupNativePhone() = Launcher::NativeDsPhoneBuildable(games[selected]);
             }
 #elif defined(FULLDEX_NATIVE_PC_LINUX)
             if (selected < (int)games.size()) Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+#elif defined(FULLDEX_NATIVE_PC_MAC)
+            if (selected >= 0 && selected < (int)games.size()) Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
 #endif
             Launcher::Focus().popup = atoi(testItem); testItem = nullptr; choose();
         }
@@ -4056,7 +4089,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 if (np.artVersion != artSeen) { artSeen = np.artVersion; MB.art = np.art; MB.artW = np.artW; MB.artH = np.artH; }
                 if (MB.action >= 0) { if (!fake) NowPlaying::Command(MB.action); MB.action = -1; }
             }
-#if defined(SSR_N3DS_PC) && (defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX))
+#if defined(SSR_N3DS_PC) && (defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX) || defined(FULLDEX_NATIVE_PC_MAC))
             // (Put On My Switch / Phone: its dialog kept up to date; one note when it ends out of sight.)
             if (Launcher::Focus().dialog == 21) { N3ds::SetupFill(Launcher::Focus()); Launcher::Focus().drow = std::min(Launcher::Focus().drow, std::max(0, (int)Launcher::Focus().dItems.size() - 1)); }
             else if (N3ds::SJ().open) { std::lock_guard<std::mutex> sl(N3ds::SJ().m); N3ds::SJ().open = false; }
@@ -4522,7 +4555,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                     {
                         // (SSR_SETUP_KIND=menu: the game's options, as Game Options opens them, for a picture of its rows)
                         selected = gi; Launcher::Focus().banner = 2; Launcher::Focus().popup = 0;
-                        Launcher::Popup3ds() = true; Launcher::PopupNativeDs() = false;
+                        Launcher::Popup3ds() = true; Launcher::PopupNativeDs() = false; Launcher::PopupNativeIos() = false; Launcher::PopupNativePhone() = false;
                         keysAge = 0;
                         fprintf(stderr, "[launcher] test: the game options for %s\n", so);
                         break;
@@ -5270,7 +5303,7 @@ bool Start(int& argc, char**& argv)
             continue;
         }
 #endif
-#if defined(SSR_N3DS_PC) && (defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX))
+#if defined(SSR_N3DS_PC) && (defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX) || defined(FULLDEX_NATIVE_PC_MAC))
         // A DS game with its native program on this PC (Put On This PC): that program plays it, then the list again.
         // (A ROM it was not made from, or one it can't start, plays here as before.)
         if (games[chosen].platform == Launcher::DS)
@@ -5299,6 +5332,39 @@ bool Start(int& argc, char**& argv)
                     continue;
                 }
                 DiscordPresence::InLauncher();
+            }
+        }
+#endif
+#if defined(SSR_IOS_NATIVE_DS) || defined(SSR_MAC_NATIVE_DS) || defined(SSR_ANDROID_NATIVE_DS)
+        // A DS game whose native code the player's PC made (Put On My iPhone): it plays in FullDex's own process
+        // (native_ios.h), then the list again. (A ROM it was not made from plays in the emulator, as before.)
+        if (games[chosen].platform == Launcher::DS)
+        {
+            const std::string lib = NativeIos::Lib(fo.dir, games[chosen]);
+            if (!lib.empty())
+            {
+                const std::string rom = games[chosen].rom;
+                if (FILE* f = fopen(lastPath.c_str(), "w"))
+                {
+                    fprintf(f, "%s\n", rom.c_str());
+                    fclose(f);
+                }
+                const auto start = std::chrono::steady_clock::now();
+#if defined(SSR_IOS_NATIVE_DS) || defined(SSR_ANDROID_NATIVE_DS)
+                MobileOrientation::Game(false); // (sideways, as the 3DS games and the DS games' wide view)
+#endif
+                const char* lang = UiLang::lang >= 0 && UiLang::lang < UiLang::CodeCount ? UiLang::Codes[UiLang::lang] : "en";
+                if (NativeIos::Play(fo.dir, lib, games[chosen], fo.saves + "/" + games[chosen].saveName, lang))
+                {
+                    PlayTime::Add(fo.settings, (long long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count(), rom);
+                    if (g_direct) return false;
+                    directGame = -1;
+                    games = FindGames(fo, artCache);
+                    chosen = 0;
+                    for (size_t i = 0; i < games.size(); i++)
+                        if (games[i].rom == rom) chosen = (int)i;
+                    continue;
+                }
             }
         }
 #endif

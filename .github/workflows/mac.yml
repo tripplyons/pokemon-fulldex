@@ -44,6 +44,9 @@ jobs:
           # (the Mac 3DS kit, when the inputs have it: the 3DS games in the Apple silicon download)
           gh release download mac-build-inputs -R "${{ github.repository }}" -p mac-3ds-kit.tar.xz -D inputs || echo "no Mac 3DS kit in the inputs"
           if [ -f inputs/mac-3ds-kit.tar.xz ]; then echo "SSR_MAC_3DS_KIT=$PWD/inputs/mac-3ds-kit.tar.xz" >> "$GITHUB_ENV"; fi
+          # (the native DS kit, when the inputs have it: Black and White played natively)
+          gh release download mac-build-inputs -R "${{ github.repository }}" -p ios-native-ds-kit.tar.xz -D inputs || echo "no native DS kit in the inputs"
+          if [ -f inputs/ios-native-ds-kit.tar.xz ]; then echo "SSR_MAC_DS_KIT=$PWD/inputs/ios-native-ds-kit.tar.xz" >> "$GITHUB_ENV"; fi
           ls inputs
       - name: GBA games (mGBA and the widescreen patches, when the inputs include them)
         run: bash tools/apple/fetch_gba.sh inputs

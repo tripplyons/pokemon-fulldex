@@ -40,6 +40,15 @@ W2_COMMIT=be2c125a700c23702ba1c5a4ef63e0e970bcc87a
 BW1_DECOMP=https://github.com/Project-Holon/aletheia.git
 BW1_COMMIT=0d05b6ccc61fcea090d8318a00af9f1634810e18
 
+# The DS games played natively (Black and White): SSR_MAC_DS_KIT names ios-native-ds-kit.tar.xz (eidos's host,
+# the same kit as FullDex for iPhone's), unpacked and built into the program.
+KITDS=""
+if [ -n "${SSR_MAC_DS_KIT:-}" ]; then
+    [ -f "$SSR_MAC_DS_KIT" ] || { printf '\n== FAILED: SSR_MAC_DS_KIT: no %s\n' "$SSR_MAC_DS_KIT" >&2; exit 1; }
+    rm -rf "$HERE/build-mac-ds-kit"; mkdir -p "$HERE/build-mac-ds-kit"
+    tar -xJf "$SSR_MAC_DS_KIT" -C "$HERE/build-mac-ds-kit"
+    KITDS="$HERE/build-mac-ds-kit/ios-native-ds-kit"
+fi
 say() { printf '\n== %s\n' "$*"; }
 fail() { printf '\n== FAILED: %s\n' "$*" >&2; exit 1; }
 [ -f "$TABLES/sources.cmake" ] || fail "no tables in $TABLES (tools/soulsilver/tables_only.py makes them)"
@@ -93,6 +102,7 @@ ONLINE=()
 [ -n "${FULLDEX_RELAY_URL:-}" ] && ONLINE+=(-DFULLDEX_RELAY_URL="$FULLDEX_RELAY_URL")
 [ -n "${FULLDEX_GOOGLE_CLIENT_FILE:-}" ] && ONLINE+=(-DFULLDEX_GOOGLE_CLIENT_FILE="$FULLDEX_GOOGLE_CLIENT_FILE")
 OPTS+=(${ONLINE[@]+"${ONLINE[@]}"})
+[ -n "$KITDS" ] && OPTS+=(-DSSR_MAC_DS_KIT="$KITDS")
 [ -n "$ART" ] && OPTS+=(-DSSR_PC_ART="$ART")
 if [ -n "${SSR_GBA_DIR:-}" ]; then
     [ -f "$SSR_GBA_DIR/frontend/embed.h" ] || fail "SSR_GBA_DIR: not Pokemon GBA Widescreen: $SSR_GBA_DIR"

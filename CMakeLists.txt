@@ -474,6 +474,8 @@ endif()
 target_link_libraries(ssrecomp PRIVATE rcheevos)
 if(ANDROID)
     target_link_options(ssrecomp PRIVATE "-Wl,-z,max-page-size=16384" "-Wl,-z,common-page-size=16384")
+    # (Platinum, HeartGold and SoulSilver played natively: Put On My Phone's libraries, frontend/native_ios.h)
+    target_compile_definitions(ssrecomp PRIVATE SSR_ANDROID_NATIVE_DS=1)
 endif()
 if(WIN32)
     target_link_libraries(ssrecomp PRIVATE winhttp)
@@ -498,6 +500,32 @@ elseif(APPLE)
             target_include_directories(ssrecomp PRIVATE "${SSR_IOS_3DS_KIT}/include")
             target_link_libraries(ssrecomp PRIVATE "${SSR_IOS_3DS_KIT}/lib/libomega_ios.a"
                 "-framework Metal" "-framework QuartzCore" "-framework IOSurface" "-framework CoreFoundation" "-framework Security")
+        endif()
+        # The DS games played natively (frontend/native_ios.h): eidos's host from the native DS kit
+        # (SSR_IOS_DS_KIT, unpacked: Black and White); each game's own code comes from the player's PC
+        # (Put On My iPhone) as a framework of the app.
+        set(SSR_IOS_DS_KIT "" CACHE PATH "The unpacked native DS kit (ios-native-ds-kit), empty for none")
+        if(SSR_IOS_DS_KIT)
+            set(SSR_IOS_DS_FRONTEND "${CMAKE_CURRENT_SOURCE_DIR}/frontend" CACHE PATH "" FORCE)
+            add_subdirectory("${SSR_IOS_DS_KIT}" "${CMAKE_BINARY_DIR}/ios-native-ds")
+            target_compile_definitions(ssrecomp PRIVATE SSR_IOS_NATIVE_DS=1)
+            target_link_libraries(ssrecomp PRIVATE eidos_ios)
+            # (Platinum, HeartGold and SoulSilver's frameworks use this program's SDL2: all of it linked in and seen by them)
+            if(TARGET SDL2-static)
+                target_link_libraries(ssrecomp PRIVATE "-Wl,-force_load,$<TARGET_FILE:SDL2-static>"
+                    "-Wl,-exported_symbols_list,${CMAKE_CURRENT_SOURCE_DIR}/tools/ios/ntr_exports.txt")
+            endif()
+        endif()
+    else()
+        # The DS games played natively on a Mac (frontend/native_ios.h): the same kit (SSR_MAC_DS_KIT, the
+        # ios-native-ds-kit unpacked), its host built for the Mac; each game's code a bundle in ds/native,
+        # built from the player's ROM (Put On This Mac).
+        set(SSR_MAC_DS_KIT "" CACHE PATH "The unpacked native DS kit (ios-native-ds-kit), empty for none")
+        if(SSR_MAC_DS_KIT)
+            set(SSR_IOS_DS_FRONTEND "${CMAKE_CURRENT_SOURCE_DIR}/frontend" CACHE PATH "" FORCE)
+            add_subdirectory("${SSR_MAC_DS_KIT}" "${CMAKE_BINARY_DIR}/mac-native-ds")
+            target_compile_definitions(ssrecomp PRIVATE SSR_MAC_NATIVE_DS=1)
+            target_link_libraries(ssrecomp PRIVATE eidos_ios)
         endif()
     endif()
 elseif(SSR_SWITCH)
