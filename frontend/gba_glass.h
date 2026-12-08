@@ -58,6 +58,7 @@ struct MonCard
     std::string name, item, nature, ability;
     int level = 0, hp = 0, maxHp = 0, status = 0, type1 = -1, type2 = -1;
     bool egg = false;
+    int pokerus = 0; // (as Menu::CompanionView::Mon's)
     std::vector<uint32_t> icon;
     int iconW = 0, iconH = 0;
     int stats[6] = {}, iv[6] = {}, ev[6] = {};

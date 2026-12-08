@@ -21,9 +21,11 @@
 
 #include "ndsoverlays.h"
 
+#ifndef FULLDEX_NO_MELONDS // (the native build has no melonDS: LoadNames and Entered there)
 #include "ARM.h"
 #include "NDS.h"
 #include "SsrWatch.h"
+#endif
 
 class FuncWatch
 {
@@ -120,6 +122,7 @@ public:
     // Watches the functions named; with no names, every function in the table (for
     // --trace-funcs, which costs more). With the JIT only these become block boundaries, so it
     // keeps its optimisations elsewhere.
+#ifndef FULLDEX_NO_MELONDS // (the native build has no melonDS: LoadNames and Entered there)
     void Attach(melonDS::NDS& nds, const std::vector<std::string>& names)
     {
         Nds = &nds;
@@ -148,6 +151,7 @@ public:
         melonDS::SsrWatch.Hook = &FuncWatch::JitHook;
         melonDS::SsrWatch.User = this;
     }
+#endif
 
     void NextFrame() { Frame++; }
     uint32_t CurrentFrame() const { return Frame; }
@@ -163,6 +167,23 @@ public:
     uint32_t LastFrame(int f) const { return f >= 0 ? Last[f] : 0; }
     const Func& Get(int f) const { return Funcs[f]; }
     size_t Count() const { return Funcs.size(); }
+
+    // The native build (eidos's host/fdx_view.cpp), which has no emulator to watch: the functions known by name only,
+    // in the module's order, and their entries told each frame (Entered) by the module.
+    void LoadNames(const std::vector<std::string>& names)
+    {
+        Funcs.clear();
+        ByName.clear();
+        for (const std::string& n : names)
+        {
+            Func fn = {};
+            fn.name = n;
+            ByName.emplace(n, (int)Funcs.size());
+            Funcs.push_back(fn);
+        }
+        Last.assign(Funcs.size(), 0);
+    }
+    void Entered(int f) { if (f >= 0 && f < (int)Last.size()) Last[f] = Frame; }
 
     // Writes "module name" for every function entered in the last `frames` frames.
     void Dump(const std::string& path, unsigned frames) const
@@ -189,9 +210,11 @@ private:
             if (fn.check)
             {
                 if (addr < 0x02000000) continue;
+#ifndef FULLDEX_NO_MELONDS // (the native build has no melonDS: LoadNames and Entered there)
                 uint32_t mem;
                 memcpy(&mem, &Nds->MainRAM[addr & Nds->MainRAMMask], 4);
                 if (mem != fn.first) continue;
+#endif
             }
             Last[i] = Frame;
             for (const Enter& e : Enters)
@@ -217,6 +240,8 @@ private:
     std::vector<uint8_t> Bitmap, JitBitmap;
     std::unordered_map<uint32_t, std::vector<int>> ByAddr;
     std::unordered_multimap<std::string, int> ByName;
+#ifndef FULLDEX_NO_MELONDS // (the native build has no melonDS: LoadNames and Entered there)
     melonDS::NDS* Nds = nullptr;
+#endif
     uint32_t Frame = 1;
 };

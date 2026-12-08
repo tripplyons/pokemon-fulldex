@@ -1247,6 +1247,15 @@ inline void MonSummary(Canvas& c, const Menu::CompanionView::Mon& m, int x0, int
     if (!line.empty()) { T(c, x0, y + K(12), line, K(13), Desc, false, false); y += K(20); }
     T(c, x0, y + K(12), UiLang::F("Holding {0}", { m.item.empty() ? UiLang::Tr("nothing") : m.item }), K(13), Desc, false, false);
     y += K(26);
+    // (POKERUS, from PokeDaisy 1.7.1's party: it has it now (catching, it spreads to the party) or had it (cured: its
+    // EVs still double).)
+    if (!m.egg && m.pokerus)
+    {
+        const std::string pk = UiLang::Tr(m.pokerus == 1 ? "Pok\xC3\xA9rus: has it now, it spreads to the party" : "Pok\xC3\xA9rus: cured, its EVs still grow twice as fast");
+        Glass::Round(c, x0, y + K(2), K(8), K(8), K(4), m.pokerus == 1 ? 0xFFB57EDCu : 0xFF5BD47Au);
+        T(c, x0 + K(14), y + K(12), pk, K(13), Desc, false, false);
+        y += K(22);
+    }
     if (m.egg) return;
     // (Stats: each a bar, the longest the highest of the six; its IV after.)
     static const char* const names[] = { "HP", "Attack", "Defence", "Speed", "Sp. Atk", "Sp. Def" };
@@ -1521,9 +1530,11 @@ inline void BattleFoeSummary(Canvas& c, const Menu::CompanionView::Mon& m, int x
     if (CompanionTypes::Valid(m.type1)) cx += TypeChip(c, m.type1, cx, y + K(44), k * 1.1f) + K(6);
     if (CompanionTypes::Valid(m.type2) && m.type2 != m.type1) TypeChip(c, m.type2, cx, y + K(44), k * 1.1f);
     y += is + K(24);
-    if (!m.ability.empty()) { T(c, x0, y + K(14), UiLang::F("Ability: {0}", { m.ability }), K(17), Desc, false, false); y += K(26); }
+    // (Japanese, Korean and Chinese letters stand taller: these two lines further apart, or they overlap.)
+    const bool tall = UiLang::IsTall(UiLang::lang);
+    if (!m.ability.empty()) { T(c, x0, y + K(14), UiLang::F("Ability: {0}", { m.ability }), K(17), Desc, false, false); y += K(tall ? 34 : 26); }
     T(c, x0, y + K(14), UiLang::F("Holding {0}", { m.item.empty() ? UiLang::Tr("nothing") : m.item }), K(17), Desc, false, false);
-    y += K(36);
+    y += K(tall ? 42 : 36);
     if (!CompanionTypes::Valid(m.type1)) return;
     // (Each group: a heading, then the types as chips with how strong, wrapping while they fit.)
     struct Group { const char* name; bool (*in)(int); };
@@ -2316,7 +2327,7 @@ inline void Menu::DrawSettings(Canvas& c, const std::string& title, const std::s
     if (UiLarge() && !it.tip.empty())
     {
         const int tipLines = (int)Wrap(Sentence(it.tip), K(17), innerW - K(34), 4).size();
-        const int tipTop = pvY + pvH - pad - tipLines * K(23);
+        const int tipTop = pvY + pvH - pad - tipLines * (UiLang::IsTall(UiLang::lang) ? K(30) : K(23));
         const int room = tipTop - K(18) - K(8) - (y - descL + K(6));
         descMax = std::min(descMax, (size_t)std::max(1, room / std::max(1, descL)));
     }
@@ -2328,7 +2339,8 @@ inline void Menu::DrawSettings(Canvas& c, const std::string& title, const std::s
     int regionTop = y + K(10), regionBottom = pvY + pvH - pad;
     if (!it.tip.empty())
     {
-        const int tipPx = K(17), tipLine = K(23);
+        // (Japanese, Korean and Chinese letters stand taller: their lines a little further apart, or they overlap.)
+        const int tipPx = K(17), tipLine = UiLang::IsTall(UiLang::lang) ? K(30) : K(23);
         const auto lines = Wrap(Sentence(it.tip), tipPx, innerW - K(34), 4);
         const int tipTop = pvY + pvH - pad - (int)lines.size() * tipLine;
         Rule(c, pvX + pad, tipTop - K(18), innerW, std::max(1, K(1)), Line);
@@ -2704,8 +2716,10 @@ inline void Menu::DrawSlotGrid(Canvas& c, int x0, int w0, int top, int bottom, f
             Glass::Round(c, ix, iy, iw, ih, 8 * k, empty ? 0x08FFFFFF : 0x400A111C);
             Glass::DrawIcon(c, empty ? Glass::I_SAVE : Glass::I_PLAY, ix + iw * 0.5f, iy + ih * 0.5f, 13 * k, empty ? GlassHint : GlassText);
         }
-        T(c, cx + K(14), cy + imgH + K(26), it.label, K(17), empty && !sel ? GlassHint : GlassText, true);
-        T(c, cx + K(14), cy + imgH + K(48), empty ? std::string("Empty") : it.value, K(14), GlassHint);
+        // (Japanese, Korean and Chinese letters stand taller: the two lines further apart, or they overlap.)
+        const bool tallText = UiLang::IsTall(UiLang::lang);
+        T(c, cx + K(14), cy + imgH + K(tallText ? 22 : 26), it.label, K(17), empty && !sel ? GlassHint : GlassText, true);
+        T(c, cx + K(14), cy + imgH + K(tallText ? 53 : 48), empty ? std::string("Empty") : it.value, K(14), GlassHint);
         slotRects.push_back({ cx, cy, cw, ch, i });
         if (!sel && !nearSel && kx1 > kx0 && ky1 > ky0)
         {

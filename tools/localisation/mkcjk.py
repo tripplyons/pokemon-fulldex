@@ -1,17 +1,27 @@
 #!/usr/bin/env python3
 # Makes the launcher's Japanese and Korean fallback fonts: Noto Sans JP / KR (SIL OFL 1.1) cut down
 # to the kana, the common kanji (JIS X 0208 level 1), the hangul of KS X 1001 and whatever the
-# translations use. Needs fonttools. Usage: mkcjk.py <JP.otf> <KR.otf> <lang dir or .txt files...> <out.cpp>
-import sys, glob, os
+# translations use. With --sc, Noto Sans SC too (Simplified Chinese: GB 2312 level 1 and whatever the zh
+# texts use; launcher-zh.txt and the zh table of a .json given). Needs fonttools.
+# Usage: mkcjk.py <JP.otf> <KR.otf> [--sc <SC.otf>] <lang .txt files and .json tables...> <out.cpp>
+import sys, glob, os, json
 from fontTools import subset
 from fontTools.ttLib import TTFont
-jp, kr, outcpp = sys.argv[1], sys.argv[2], sys.argv[-1]
-texts = sys.argv[3:-1]
-used = set()
+args = sys.argv[1:]
+sc = None
+if "--sc" in args: i = args.index("--sc"); sc = args[i + 1]; del args[i:i + 2]
+jp, kr, outcpp = args[0], args[1], args[-1]
+texts = args[2:-1]
+used = set(); usedzh = set()
 for t in texts:
     for p in (glob.glob(t) if not os.path.isfile(t) else [t]):
+        if p.endswith(".json"):
+            for v in json.load(open(p, encoding="utf-8")).get("tables", {}).get("zh", {}).values():
+                usedzh.update(ord(ch) for ch in v if ord(ch) >= 0x2000)
+            continue
+        dst = usedzh if os.path.basename(p).endswith("-zh.txt") else used
         for ch in open(p, encoding="utf-8").read():
-            if ord(ch) >= 0x2000: used.add(ord(ch))
+            if ord(ch) >= 0x2000: dst.add(ord(ch))
 def rows(codec, r1, r2):
     s = set()
     for a in range(r1, r2 + 1):
@@ -28,10 +38,13 @@ def cut(src, chars, dst):
 d = os.path.dirname(os.path.abspath(outcpp))
 a = cut(jp, jpset, d + "/ja-cut.otf"); b = cut(kr, krset, d + "/ko-cut.otf")
 print("ja", a, "ko", b)
+scset = set(range(0x3000, 0x3040)) | set(range(0xFF01, 0xFF5F)) | set(range(0x2010, 0x2050)) | rows("gb2312", 0xB0, 0xD7) | usedzh
+c = cut(sc, scset, d + "/sc-cut.otf") if sc else 0
+if sc: print("sc", c)
 def arr(name, path):
     data = open(path, "rb").read()
     lines = ["extern const unsigned char %s[] = {" % name]
     for i in range(0, len(data), 24): lines.append(",".join(str(x) for x in data[i:i+24]) + ",")
     lines.append("};"); lines.append("extern const unsigned int %sSize = %d;" % (name, len(data)))
     return "\n".join(lines)
-open(outcpp, "w", newline="\n").write("// Made by tools/localisation/mkcjk.py: Noto Sans JP and KR (SIL Open Font License 1.1), cut down. See fonts/FONT-LICENSES.txt.\n#include \"launcher_cjk.h\"\n" + arr("kCjkJp", d + "/ja-cut.otf") + "\n" + arr("kCjkKr", d + "/ko-cut.otf") + "\n")
+open(outcpp, "w", newline="\n").write("// Made by tools/localisation/mkcjk.py: Noto Sans JP, KR and SC (SIL Open Font License 1.1), cut down. See fonts/FONT-LICENSES.txt.\n#include \"launcher_cjk.h\"\n" + arr("kCjkJp", d + "/ja-cut.otf") + "\n" + arr("kCjkKr", d + "/ko-cut.otf") + "\n" + (arr("kCjkSc", d + "/sc-cut.otf") + "\n" if sc else ""))

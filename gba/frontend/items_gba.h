@@ -105,7 +105,7 @@ inline bool IsMedicine(int id)
 inline bool IsPpOneMove(int id) { return id == 34 || id == 35 || id == 138 || id == 69 || id == 71; }
 inline bool IsPpAllMoves(int id) { return id == 36 || id == 37; }
 
-enum Result { USED, REPEL_ON, NOT_NOW, NONE_LEFT, NO_EFFECT, GIVEN, TAKEN, BAG_FULL, CHANGED, FAILED };
+enum Result { USED, REPEL_ON, NOT_NOW, NONE_LEFT, NO_EFFECT, GIVEN, TAKEN, BAG_FULL, CHANGED, FAILED, HATCHING, NOT_EGG, EGG_AHEAD };
 inline const char* Why(Result r)
 {
     switch (r)
@@ -117,6 +117,9 @@ inline const char* Why(Result r)
     case BAG_FULL: return "THE BAG IS FULL";
     case CHANGED: return "YOUR PARTY CHANGED: LOOK AGAIN";
     case FAILED: return "THAT DIDN'T WORK";
+    case HATCHING: return "IT HATCHES ON YOUR NEXT STEP";
+    case NOT_EGG: return "THAT ISN'T AN EGG THAT CAN HATCH";
+    case EGG_AHEAD: return "AN EGG HIGHER IN THE PARTY HATCHES FIRST";
     default: return "";
     }
 }
@@ -286,6 +289,39 @@ public:
         Call(fns->removeBagItem, { (uint32_t)held, 1 });
         return FAILED;
     }
+    // QUICK HATCH (from PokeDaisy 1.7.1's QuickHatch.kt, GPL 3): the Egg in [slot] hatches on the player's next step, the
+    // game's own way. daycare.c's TryProduceOrHatchEgg adds one to SaveBlock1's daycare step counter each step and, at
+    // 255, takes a cycle off each Egg in party order and hatches the first already at 0 (the "Huh?" and the hatch scene).
+    // So the Egg's cycles (MON_DATA_FRIENDSHIP) go to 0 through the game's SetMonData and the counter to 254. Refused when
+    // an Egg higher in the party is at 0 already (that one would hatch instead). Retail Emerald, FireRed, LeafGreen, Ruby
+    // and Sapphire (this table's games): SaveBlock1 behind gSaveBlock1Ptr (0x03005D8C Emerald, 0x03005008 FireRed /
+    // LeafGreen) or at gSaveBlock1 itself (0x02025734 Ruby / Sapphire); the counter at +0x314C, +0x309A, +0x30B6.
+    bool CanHatch() const { return Supported() && HatchSite(nullptr, nullptr); }
+    Result Hatch(int slot, uint32_t personality)
+    {
+        if (Result g = Gate(); g != USED) return g;
+        uint32_t sb = 0, off = 0;
+        if (!HatchSite(&sb, &off)) return FAILED;
+        bool ok = true;
+        const int count = PartyCount();
+        if (slot < 0 || slot >= count || Get(slot, 0, ok) != personality || !ok) return ok ? CHANGED : FAILED;
+        if (!Get(slot, 45, ok) || Get(slot, 4, ok)) return ok ? NOT_EGG : FAILED;   // (IS_EGG; SANITY_IS_BAD_EGG)
+        for (int i = 0; i < slot; i++)
+            if (Get(i, 45, ok) && !Get(i, 4, ok) && Get(i, 32, ok) == 0 && ok) return EGG_AHEAD;
+        if (!ok) return FAILED;
+        const uint32_t base = staticSave ? sb : core->busRead32(core, sb);
+        const uint32_t counter = base + off;
+        if (base < 0x02000000u || counter > 0x0203FFFFu) return FAILED;
+        const uint8_t b0 = (uint8_t)core->busRead8(core, fns->scratch), b1 = (uint8_t)core->busRead8(core, fns->scratch + 1);
+        core->busWrite8(core, fns->scratch, 0);
+        core->busWrite8(core, fns->scratch + 1, 0);
+        const bool called = Call(fns->setMonData, { Mon(slot), 32, fns->scratch });
+        core->busWrite8(core, fns->scratch, b0);
+        core->busWrite8(core, fns->scratch + 1, b1);
+        if (!called || Get(slot, 32, ok) != 0 || !ok) return FAILED;
+        core->busWrite8(core, counter, 254);
+        return core->busRead8(core, counter) == 254 ? HATCHING : FAILED;
+    }
     // The party slot's Pokemon as TAKE needs it (no calls: read from the snapshot's personality).
     // A TM or HM, first step: the bag's checks, then the controls locked and the fade to black. TmFinish follows once
     // it's black (about 30 frames, the game running).
@@ -337,6 +373,21 @@ private:
     const GbaFly::Fns* fly = nullptr;
     std::set<int> holdable, usable;
 
+    mutable bool staticSave = false;
+    // Where QUICK HATCH's step counter is: SaveBlock1's pointer (or SaveBlock1 itself: staticSave) and the offset.
+    bool HatchSite(uint32_t* sb, uint32_t* off) const
+    {
+        if (!fns) return false;
+        const std::string n = fns->name;
+        uint32_t s = 0, o = 0;
+        if (n == "Emerald") { s = 0x03005D8C; o = 0x314C; staticSave = false; }
+        else if (n == "FireRed" || n == "LeafGreen") { s = 0x03005008; o = 0x309A; staticSave = false; }
+        else if (n == "Ruby" || n == "Sapphire") { s = 0x02025734; o = 0x30B6; staticSave = true; }
+        else return false;
+        if (sb) *sb = s;
+        if (off) *off = o;
+        return true;
+    }
     uint32_t Mon(int slot) const { return fns->party + (uint32_t)slot * 100; }
     int PartyCount() const { return std::min(6, (int)core->busRead8(core, fns->partyCount)); }
     bool Call(uint32_t fn, std::vector<uint32_t> a, uint32_t* r0 = nullptr)

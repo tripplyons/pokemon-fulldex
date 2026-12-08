@@ -14,6 +14,7 @@
 #include "ui_clean_font_data.h"
 #include "launcher_cjk.h"
 #include "ui_title_lang.h"
+#include "ui_lang.h"
 
 namespace CleanFont
 {
@@ -47,12 +48,14 @@ inline Face& GetFace(int id, bool bold)
 }
 inline Face& Get(bool bold) { return GetFace(FontId(), bold); }
 
-// Japanese and Korean letters Noto Sans lacks: the launcher's own cut of Noto Sans JP and KR (launcher_cjk.h).
+// Japanese, Korean and Chinese letters Noto Sans lacks: the launcher's own cut of Noto Sans JP, KR and SC
+// (launcher_cjk.h). In Simplified Chinese the SC letters are used wherever they exist, so a hanzi takes its
+// Chinese shape, not the Japanese one; elsewhere SC only fills what JP lacks.
 // Cjk(): the launcher sets it while it draws, so its Japanese and Korean text is drawn smooth too.
 inline bool& Cjk() { static bool on = false; return on; }
 inline Face& CjkFace(uint32_t cp)
 {
-    static Face jp, kr;
+    static Face jp, kr, sc;
     static bool made = false;
     if (!made)
     {
@@ -61,9 +64,13 @@ inline Face& CjkFace(uint32_t cp)
         if (jp.ok) stbtt_GetFontVMetrics(&jp.info, &jp.ascent, &jp.descent, &jp.gap);
         kr.ok = stbtt_InitFont(&kr.info, kCjkKr, stbtt_GetFontOffsetForIndex(kCjkKr, 0)) != 0;
         if (kr.ok) stbtt_GetFontVMetrics(&kr.info, &kr.ascent, &kr.descent, &kr.gap);
+        sc.ok = stbtt_InitFont(&sc.info, kCjkSc, stbtt_GetFontOffsetForIndex(kCjkSc, 0)) != 0;
+        if (sc.ok) stbtt_GetFontVMetrics(&sc.info, &sc.ascent, &sc.descent, &sc.gap);
     }
     const bool hangul = (cp >= 0x1100 && cp <= 0x11FF) || (cp >= 0x3130 && cp <= 0x318F) || (cp >= 0xAC00 && cp <= 0xD7AF);
     if (hangul && kr.ok && stbtt_FindGlyphIndex(&kr.info, (int)cp)) return kr;
+    if (!hangul && sc.ok && stbtt_FindGlyphIndex(&sc.info, (int)cp)
+        && (UiLang::lang == UiLang::Zh || !jp.ok || !stbtt_FindGlyphIndex(&jp.info, (int)cp))) return sc;
     return jp;
 }
 
@@ -97,7 +104,7 @@ inline const Glyph& Get(bool bold, int px, uint32_t cp)
 {
     static std::map<uint64_t, Glyph> cache;
     const int id = FontId(), size = (int)(SizeScale() * 100 + 0.5f);
-    const uint64_t key = (uint64_t)bold << 63 | (uint64_t)(id & 0x7F) << 56 | (uint64_t)(size & 0xFF) << 48 | (uint64_t)(px & 0xFFFF) << 32 | cp;
+    const uint64_t key = (uint64_t)bold << 63 | (uint64_t)(id & 0x7F) << 56 | (uint64_t)(size & 0xFF) << 48 | (uint64_t)(px & 0xFFFF) << 32 | (uint64_t)(UiLang::lang == UiLang::Zh) << 31 | cp; // (bit 31: a hanzi's Chinese shape)
     auto it = cache.find(key);
     if (it != cache.end()) return it->second;
     Glyph g;

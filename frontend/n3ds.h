@@ -16,6 +16,10 @@
 //     the game's code interpreted (iOS lets no app build or load code); without the engine, Coming Soon.
 // ROM hacks with a title id of their own (Pokemon X Legacy and Y Legacy) play on Windows and Linux in a
 // folder of their own, from a copy of the dump that carries their game's title id (see Hack, below).
+// Older ROM hacks, which keep their game's title id, play there too: one made of mods (Rising Ruby, Sinking
+// Sapphire: a folder with Luma3DS's luma/titles/<title id> or Azahar's mods/<title id>) over the player's own
+// dump of its game (ModsHackOf), and one made into a .3ds told from its game by the title in its icon
+// (SameIdHack); each in a folder of its own, with a save of its own.
 #pragma once
 #include <algorithm>
 #include <chrono>
@@ -56,6 +60,12 @@
 #include <sys/wait.h>
 #include <cerrno>
 #include <unistd.h>
+#if defined(__linux__) && defined(__x86_64__)
+#include <cmath>
+#include <csignal>
+#include <fcntl.h>
+#include <sys/statvfs.h> // (native_pc_linux.h)
+#endif
 #if defined(__APPLE__)
 extern char** environ; // (macOS: unistd.h does not declare it; EnvWith reads it)
 #endif
@@ -251,6 +261,42 @@ inline const Title* HackOf(const std::string& path, const std::string& titleId, 
     return base;
 }
 
+// An older ROM hack made into a .3ds that kept its game's title id: the English title in its icon (SMDH) is not
+// the game's own (POKEMON OMEGA RUBY), so it is a hack, and plays as one with a title id of its own does, in a
+// folder named after that id and its title (3ds/000400000011C400-pokemon-glowing-garnet). A dump whose icon
+// cannot be read, or has no English title (a Japanese cartridge's), is its game.
+inline std::string Slug(const std::string& s)
+{
+    std::string k;
+    for (char c : s) k += isalnum((unsigned char)c) ? (char)tolower((unsigned char)c) : '-';
+    while (k.find("--") != std::string::npos) k.erase(k.find("--"), 1);
+    if (!k.empty() && k.back() == '-') k.pop_back();
+    if (!k.empty() && k.front() == '-') k.erase(0, 1);
+    return k.empty() ? std::string("hack") : k;
+}
+inline bool SameIdHack(const std::string& path, const Title& t, Hack& hack)
+{
+#ifdef _WIN32
+    FILE* f = _wfopen(std::filesystem::u8path(path).wstring().c_str(), L"rb");
+#else
+    FILE* f = fopen(path.c_str(), "rb");
+#endif
+    if (!f) return false;
+    unsigned char h[0x200] = {}, n[0x200] = {};
+    bool ok = fread(h, 1, sizeof h, f) == sizeof h && memcmp(h + 0x100, "NCSD", 4) == 0;
+    const long at = ok ? (long)U32At(h + 0x120) * 0x200 : 0;
+    ok = ok && at > 0 && fseek(f, at, SEEK_SET) == 0 && fread(n, 1, sizeof n, f) == sizeof n && memcmp(n + 0x100, "NCCH", 4) == 0 && (n[0x18F] & 4);
+    const std::string name = ok ? IconTitle(f, at, n) : "";
+    fclose(f);
+    // (A real title: some letters of the alphabet, which a Japanese one has none of.)
+    bool letters = false;
+    for (char c : name) letters |= isalpha((unsigned char)c) != 0;
+    if (!letters || name == t.name) return false;
+    hack.id = std::string(t.id) + "-" + Slug(name);
+    hack.name = name;
+    return true;
+}
+
 // Why a 3DS file with the ROMs is not in the list (#155), said once on the list: the one that matters most (an
 // Omega Ruby or Alpha Sapphire that cannot be played before another game, or a file that is no dump).
 inline std::string& SkipNote() { static std::string s; return s; }
@@ -337,9 +383,45 @@ inline const Title* Check(std::string& path, bool rename = true, Hack* hack = nu
     const Title* base = t ? nullptr : HackOf(path, id, h);
     if (!t && !base) { Skip(path, "NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)"); return nullptr; }
     if (crypt == 1) { Skip(path, "ENCRYPTED: DECRYPT IT FIRST (GODMODE9 ON YOUR 3DS)", 3); return nullptr; }
+    // (An older hack that kept its game's title id: where hacks play, its own; elsewhere it is listed as its game, as before.)
+    if (t && hack && SameIdHack(path, *t, h)) { *hack = h; return t; }
     if (base && !hack) { Skip(path, "A ROM HACK: 3DS ROM HACKS PLAY ON WINDOWS AND LINUX FOR NOW", 2); return nullptr; }
     if (base) { *hack = h; return base; }
     return t;
+}
+
+// A ROM hack made of mods, as most older 3DS hacks come for Luma3DS or Azahar (Rising Ruby, Sinking Sapphire): a
+// folder of its own with the ROMs, holding luma/titles/<title id>, mods/<title id> or <title id> (each with romfs/,
+// code.bin, code.ips, code.bps or exheader.bin, the code files also in exefs/), or luma/code_sections/<title
+// id>.bin, for one of the six games. It plays over the player's own dump of that game, its program given the
+// folder (mods.txt), which reads it as the 3DS's own patching would. (A luma or mods folder straight in the ROMs
+// folder is the games' own mods, which their program reads beside the dump: not a hack of its own.)
+inline bool ModsAt(const std::string& r)
+{
+    return IsDir(r + "/romfs") || IsFile(r + "/code.bin") || IsFile(r + "/code.ips") || IsFile(r + "/code.bps") || IsFile(r + "/exheader.bin")
+        || IsFile(r + "/exefs/code.bin") || IsFile(r + "/exefs/code.ips") || IsFile(r + "/exefs/code.bps");
+}
+inline const Title* ModsHackOf(const std::string& dir)
+{
+    std::string leaf = dir.substr(dir.find_last_of("/\\") + 1);
+    for (char& c : leaf) c = (char)tolower((unsigned char)c);
+    if (leaf == "mods" || leaf == "luma" || leaf == "romfs" || leaf == "exefs" || leaf == "titles") return nullptr;
+    for (const Title& t : kTitles)
+    {
+        std::string low = t.id;
+        for (char& c : low) c = (char)tolower((unsigned char)c);
+        for (const std::string& id : { std::string(t.id), low })
+            if (ModsAt(dir + "/luma/titles/" + id) || ModsAt(dir + "/mods/" + id) || ModsAt(dir + "/" + id) || IsFile(dir + "/luma/code_sections/" + id + ".bin"))
+                return &t;
+    }
+    return nullptr;
+}
+// (Its name: its folder's, as a DS hack's is its file's.)
+inline std::string ModsHackName(const std::string& dir)
+{
+    std::string n;
+    for (char c : dir.substr(dir.find_last_of("/\\") + 1)) n += c == '_' ? ' ' : (char)toupper((unsigned char)c);
+    return n.empty() ? "ROM HACK" : n;
 }
 
 // (A ROM hack's folder is named after its own title id: 3ds/000400000E4C3100 beside its game's 3ds/0004000000055D00.)
@@ -466,6 +548,11 @@ inline bool CopySave(const std::string& from, const std::vector<unsigned char>& 
 // The game's menu in FullDex's language (omega-nx lang.rs): FULLDEX_LANG. A language omega-nx has no
 // catalogue for (omega_nx: false in localisation/languages.json, pt today) falls back to en here.
 inline const char* MenuLanguage() { return UiLang::lang >= 0 && UiLang::lang < UiLang::CodeCount && UiLang::HasOmegaNx(UiLang::lang) ? UiLang::Codes[UiLang::lang] : "en"; }
+#ifdef __ANDROID__
+// Android: a game's HD texture pack from Put On My Phone, the folder <title id>-hd-textures in the ROM folders,
+// by title id (AddAndroid finds them).
+inline std::map<std::string, std::string>& PhoneTextures() { static std::map<std::string, std::string> m; return m; }
+#endif
 inline void TellSave(const std::string& copy)
 {
 #ifdef _WIN32
@@ -481,6 +568,15 @@ inline void SyncSave(const Launcher::Game& g, const std::string& copy, bool befo
     namespace fs = std::filesystem;
     if (g.platform != Launcher::N3DS || g.comingSoon || copy.empty() || IdOf(g).empty()) return;
     if (beforePlay) TellSave(copy);
+#ifdef __ANDROID__
+    // (the game's HD texture pack from Put On My Phone, when it is beside the ROMs: the engine reads it there)
+    if (beforePlay)
+    {
+        const auto tex = PhoneTextures().find(IdOf(g));
+        if (tex != PhoneTextures().end()) setenv("ZAKURO_HD_TEXTURES", tex->second.c_str(), 1);
+        else unsetenv("ZAKURO_HD_TEXTURES");
+    }
+#endif
     const std::string game = GameSave(g);
     std::vector<unsigned char> a, b;
     const bool hasGame = ReadSave(game, a), hasCopy = ReadSave(copy, b);
@@ -653,12 +749,16 @@ inline void AddAndroid(const std::vector<std::string>& romDirs, const std::strin
 {
     SkipNote().clear(); SkipRank() = 0;
     PhoneCodes().clear();
+    PhoneTextures().clear();
     for (const std::string& dir : romDirs)
         if (DIR* d = opendir(dir.c_str()))
         {
             while (dirent* e = readdir(d))
                 for (const Title& t : kTitles)
+                {
                     if (!strcasecmp(e->d_name, (std::string(t.id) + ".so").c_str())) PhoneCodes()[t.id] = dir + "/" + e->d_name;
+                    if (!strcasecmp(e->d_name, (std::string(t.id) + "-hd-textures").c_str())) PhoneTextures()[t.id] = dir + "/" + e->d_name;
+                }
             closedir(d);
         }
     auto have = [&](const Title& t) {
@@ -809,7 +909,8 @@ inline bool HaveProgram(const std::string& appDir) { std::error_code ec; return 
 // the code itself changed.
 inline std::string HackCopy(const Launcher::Game& g) { return g.folder + "/game.3ds"; }
 // (The dump the program is given: a hack's copy, else the player's own.)
-inline std::string PlayRom(const Launcher::Game& g) { return g.hack ? HackCopy(g) : g.rom; }
+// (One made of mods plays over its game's own dump.)
+inline std::string PlayRom(const Launcher::Game& g) { return !g.modsDump.empty() ? g.modsDump : g.hack ? HackCopy(g) : g.rom; }
 inline FILE* OpenFile(const std::string& path, const char* mode)
 {
 #ifdef _WIN32
@@ -961,10 +1062,40 @@ inline bool HackCodeBuilt(const Launcher::Game& g)
     const std::vector<std::string> src = ReadLines(g.folder + "/hack-source.txt"), built = ReadLines(g.folder + "/game-code.txt");
     return src.size() >= 2 && !src[1].empty() && !built.empty() && built[0] == src[1];
 }
+// The fingerprint of what a hack made of mods builds its game code from: the code files in its folder (code.bin,
+// code.ips, code.bps, exheader.bin, the .cro and .crs modules, each by its path, size and time) and its game's
+// dump's code. Its data alone changed leaves it the same: no new build for that.
+inline std::string ModsPrint(const Launcher::Game& g)
+{
+    namespace fs = std::filesystem;
+    std::vector<std::string> lines;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(W(g.rom), ec), end; !ec && it != end; it.increment(ec))
+    {
+        std::error_code e2;
+        if (!it->is_regular_file(e2)) continue;
+        std::string n = it->path().filename().u8string();
+        for (char& c : n) c = (char)tolower((unsigned char)c);
+        std::string up = it->path().parent_path().filename().u8string();
+        for (char& c : up) c = (char)tolower((unsigned char)c);
+        if (n == "code.bin" || n == ".code.bin" || n == "code.ips" || n == "code.bps" || n == "exheader.bin" || EndsWith(n, ".cro") || EndsWith(n, ".crs") || up == "code_sections")
+            lines.push_back(fs::relative(it->path(), W(g.rom), e2).generic_u8string() + " " + FileStamp(it->path().u8string()));
+    }
+    std::sort(lines.begin(), lines.end());
+    lines.push_back("dump " + CodePrint(g.modsDump));
+    Sha256 s;
+    for (const std::string& l : lines) { s.Add((const unsigned char*)l.data(), l.size()); s.Add((const unsigned char*)"\n", 1); }
+    return s.Hex();
+}
 inline bool Prepared(const Launcher::Game& g)
 {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(W(g.folder + "/" + kTitleLib), ec)) return false;
+    if (!g.modsDump.empty())
+    {
+        const std::vector<std::string> built = ReadLines(g.folder + "/game-code.txt");
+        return !built.empty() && built[0] == ModsPrint(g);
+    }
     return !g.hack || (HackCopyFresh(g) && HackCodeBuilt(g));
 }
 
@@ -998,6 +1129,34 @@ inline void AddPc(const std::vector<std::string>& romDirs, const std::string& ap
             if (dup) continue;
             games.push_back(Make(*t, path, folder, &hack));
             fprintf(stderr, "[3ds] %s: %s\n", games.back().name.c_str(), path.c_str());
+        }
+    }
+    // (ROM hacks made of mods: folders beside the dumps, each played over its game's dump found above.)
+    for (const std::string& dir : romDirs)
+    {
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(W(dir), ec), end; !ec && it != end; it.increment(ec))
+        {
+            std::error_code e2;
+            if (!it->is_directory(e2)) continue;
+            const std::string path = it->path().u8string();
+            const Title* t = ModsHackOf(path);
+            if (!t || !ProgramHere()) continue;
+            std::string dump;
+            for (const Launcher::Game& o : games)
+                if (o.platform == Launcher::N3DS && !o.hack && o.code == t->code) { dump = o.rom; break; }
+            if (dump.empty()) { Skip(path, "A 3DS ROM HACK FOLDER: PUT YOUR OWN DUMP OF ITS GAME IN YOUR ROMS FOLDER TOO", 2); continue; }
+            Hack hack;
+            hack.name = ModsHackName(path);
+            hack.id = std::string(t->id) + "-" + Slug(path.substr(path.find_last_of("/\\") + 1));
+            const std::string folder = appDir + "/3ds/" + hack.id;
+            bool dup = false;
+            for (const Launcher::Game& o : games) dup |= o.platform == Launcher::N3DS && o.folder == folder;
+            if (dup) continue;
+            Launcher::Game g = Make(*t, path, folder, &hack);
+            g.modsDump = dump;
+            games.push_back(g);
+            fprintf(stderr, "[3ds] %s: %s over %s\n", g.name.c_str(), path.c_str(), dump.c_str());
         }
     }
 }
@@ -1090,10 +1249,17 @@ inline bool MakeFolder(const std::string& appDir, const Launcher::Game& g)
     if (!f) { fprintf(stderr, "[3ds] cannot write %s/rom.txt\n", g.folder.c_str()); return false; }
     fprintf(f, "%s\n", PlayRom(g).c_str());
     fclose(f);
+    // (A ROM hack made of mods: mods.txt names its folder, which the program reads over the dump; none for the others.)
+    {
+        std::error_code e2;
+        if (!g.modsDump.empty()) WriteLines(g.folder + "/mods.txt", { g.rom });
+        else std::filesystem::remove(W(g.folder + "/mods.txt"), e2);
+    }
     // (The game's program checks the dump's "no encryption" marker, and some decrypted dumps lack
     // it: set it here, when the game is about to be made or played, never during the list's scan.
     // A ROM hack's copy has it already: the player's own dump of a hack is not written to.)
-    if (!g.hack) MarkDecrypted(g.rom);
+    if (!g.modsDump.empty()) MarkDecrypted(g.modsDump);
+    else if (!g.hack) MarkDecrypted(g.rom);
     return true;
 }
 
@@ -1115,7 +1281,7 @@ struct Prep
     std::atomic<bool> running { false };
     bool finished = false, failed = false, told = true;
     int done = 0, total = 0;
-    std::chrono::steady_clock::time_point started{};
+    std::chrono::steady_clock::time_point started{}, counted{}; // (counted: when this step's count began)
     std::string code, name, step, error;
 };
 // A preparation worker may still run during exit. Its mutex and strings must
@@ -1133,6 +1299,7 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
         p.finished = p.failed = false;
         p.told = false;
         p.done = p.total = 0;
+        p.counted = {};
         p.code = g.code;
         p.name = g.name;
         p.step = "GETTING READY";
@@ -1151,10 +1318,15 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
             fprintf(stderr, "[3ds] prepare: %s\n", l.c_str());
             std::lock_guard<std::mutex> lk(p.m);
             int a = 0, b = 0;
-            if (l.rfind("progress ", 0) == 0 && sscanf(l.c_str() + 9, "%d %d", &a, &b) == 2) { p.done = a; p.total = b; }
+            if (l.rfind("progress ", 0) == 0 && sscanf(l.c_str() + 9, "%d %d", &a, &b) == 2)
+            {
+                if (!p.counted.time_since_epoch().count()) p.counted = std::chrono::steady_clock::now();
+                p.done = a; p.total = b;
+            }
             else if (l.rfind("step ", 0) == 0)
             {
                 const std::string s = l.substr(5);
+                p.counted = {}; // (a new step: its own count)
                 p.step = s == "unpack-compiler" ? "UNPACKING THE COMPILER" : s == "translate" ? "TRANSLATING THE GAME'S CODE"
                        : s == "compile" ? "BUILDING THE GAME'S CODE" : s == "shaders" ? "FINDING THE SHADERS"
                        : s == "compile-shaders" ? "PREPARING THE SHADERS" : s == "finish" ? "FINISHING" : "WORKING";
@@ -1165,7 +1337,17 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
         // built again only when the code in it changed, so a hack whose data alone changed is ready at once.)
         std::string copyFailed;
         bool built = false;
-        if (g.hack)
+        if (g.hack && !g.modsDump.empty())
+        {
+            // (Made of mods: its code built again only when its code files changed.)
+            built = Prepared(g);
+            if (!built)
+            {
+                std::error_code ec;
+                for (const char* name : { kTitleLib, "game-code.txt", "title.hints", "title.mods" }) std::filesystem::remove(W(g.folder + "/" + name), ec);
+            }
+        }
+        else if (g.hack)
         {
             if (!HackCopyFresh(g))
             {
@@ -1289,7 +1471,12 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
             ok = !p.failed;
         }
         // (A hack's code built: from the code its copy has now.)
-        if (ok && g.hack && !built)
+        if (ok && g.hack && !built && !g.modsDump.empty())
+        {
+            std::error_code ec;
+            if (std::filesystem::is_regular_file(W(g.folder + "/" + kTitleLib), ec)) WriteLines(g.folder + "/game-code.txt", { ModsPrint(g) });
+        }
+        else if (ok && g.hack && !built)
         {
             const std::vector<std::string> src = ReadLines(g.folder + "/hack-source.txt");
             std::error_code ec;
@@ -1305,6 +1492,8 @@ inline void StartPrepare(const std::string& appDir, const Launcher::Game& g)
 
 #ifdef _WIN32
 #include "n3ds_setup.h" // (Put On My Switch, Put On My Phone)
+#elif defined(FULLDEX_NATIVE_PC_LINUX)
+#include "native_pc_linux.h" // (Put On This PC on Linux)
 #endif
 
 // What the launcher says about it: while it is being made, and once, when it ends. "" otherwise.
@@ -1332,6 +1521,7 @@ struct StatusInfo
     bool active = false, running = false, finished = false, failed = false;
     int done = 0, total = 0;
     long long elapsed = 0; // seconds since it started
+    long long counting = -1; // seconds since this step's count began (-1: no count yet)
     std::string name, step, error;
 };
 inline StatusInfo Peek()
@@ -1350,6 +1540,8 @@ inline StatusInfo Peek()
     s.error = p.error;
     if (p.started.time_since_epoch().count())
         s.elapsed = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - p.started).count();
+    if (p.counted.time_since_epoch().count())
+        s.counting = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - p.counted).count();
     return s;
 }
 inline void Ack() { Prep& p = P(); std::lock_guard<std::mutex> l(p.m); p.told = true; }

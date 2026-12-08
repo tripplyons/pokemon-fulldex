@@ -54,7 +54,26 @@ original base dumps and are not checked yet.
 |---|---|---|
 | Pokémon X Legacy and Y Legacy | Windows and Linux | Their title ID is changed to X's or Y's on your PC so the 3DS program can play them |
 | Eternal X, Wilting Y, Photonic Sun, Prismatic Moon | Not checked | |
-| Rising Ruby, Sinking Sapphire | Reported to play, with some flicker | Not checked here |
+| Rising Ruby, Sinking Sapphire | Reported to play, with some flicker | Not checked here. As a folder for Luma3DS: see below |
+| Glowing Garnet | Not checked | As a `.3ds`: told from Omega Ruby by the title in its icon |
+
+**Older 3DS hacks** come as a folder for Luma3DS or Azahar rather than a ROM. Put the hack's folder in your
+ROMs folder as it is, with `luma/titles/<title ID>/` (or `mods/<title ID>/`) inside it, beside your own
+decrypted `.3ds` of its game:
+
+```
+ROMs/
+  Pokemon Omega Ruby.3ds
+  Rising Ruby/
+    luma/titles/000400000011C400/romfs/...
+    luma/titles/000400000011C400/code.bin
+```
+
+It is listed under the folder's name with a save of its own (Windows and Linux). Its `romfs` files,
+`code.bin`, `code.ips`, `code.bps` and `exheader.bin` are used as a 3DS with Luma3DS uses them, and the
+game's code is built once with them. Title IDs: Omega Ruby `000400000011C400`, Alpha Sapphire
+`000400000011C500`, X `0004000000055D00`, Y `0004000000055E00`, Ultra Sun `00040000001B5000`, Ultra Moon
+`00040000001B5100`.
 
 ## Not listed?
 

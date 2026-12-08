@@ -389,6 +389,8 @@ No Games Match "{}"	"{}"에 맞는 게임이 없습니다
 Add Games To This Tab From A Game's Menu (A On A Game)	게임 메뉴(게임에서 A)에서 이 탭에 게임을 추가하세요
 Add Games To Home From A Game's Menu (A On A Game)	게임 메뉴(게임에서 A)에서 홈에 게임을 추가하세요
 No Romhacks Yet	아직 롬핵이 없습니다
+No {} Games Yet	아직 {} 게임이 없습니다
+No Games Yet: Add Your ROMs On The ROMs Page	아직 게임이 없습니다: ROM 페이지에서 ROM을 추가하세요
 Sort: {}	정렬: {}
 Remove {}	{} 제거
 Remove From List hides it here and keeps the ROM in your folder. Your saves are never deleted.	목록에서 제거하면 여기서는 숨겨지고 ROM은 폴더에 남습니다. 세이브는 절대 삭제되지 않습니다.
@@ -419,6 +421,8 @@ Favourite	즐겨찾기
 Rename	이름 변경
 Manage Saves	세이브 관리
 Add To Home	홈에 추가
+Remove From Home	홈에서 제거
+Add To Phone Home Screen	휴대폰 홈 화면에 추가
 Remove Game	게임 제거
 Choose a theme	테마를 고르세요
 # The notes along the bottom.
@@ -700,6 +704,24 @@ Also added {#} shaders your Switch found while you played, so those spots no lon
 Next time you put the card in this PC, Put On My Switch picks up any new shaders.	다음에 이 PC에 카드를 넣으면 내 Switch에 넣기가 새 셰이더도 챙깁니다.
 Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	{} 폴더를 Switch SD 카드의 /switch/에 복사하세요(게임과 내 덤프가 들어 있습니다).
 Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	그다음 Switch에서 FullDex를 열고 3DS Beta 탭에서 {}을(를) 고르세요.
+# DS: Put On This PC, the native Windows programs (Platinum, HeartGold, SoulSilver, Black, White)
+Put On This PC	이 PC에 넣기
+Building {} For This PC	이 PC용 {} 만드는 중
+Making the PC program	PC 프로그램 만드는 중
+{} Is Ready On This PC	이 PC용 {} 준비 완료
+Play {} as usual: it now runs as a native PC game.	평소처럼 {}을(를) 플레이하세요. 이제 PC 네이티브 게임으로 실행됩니다.
+{} IS READY ON THIS PC	이 PC용 {} 준비 완료
+MAKING {} FOR THIS PC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	이 PC용 {} 만드는 중: 게임 옵션에서 진행 상황을 볼 수 있습니다
+# DS: Put On My Switch for the native Switch programs (English Black, HeartGold, SoulSilver)
+Take the SD card out of your Switch and put it in this PC: FullDex makes {} a native Switch game from your own ROM and puts it on the card. It takes about 10 minutes.	Switch에서 SD 카드를 빼서 이 PC에 넣으세요. FullDex가 내 ROM으로 {}을(를) Switch 네이티브 게임으로 만들어 카드에 넣습니다. 약 10분 걸립니다.
+The first time, FullDex also downloads the tools it needs (about 800 MB).	처음에는 필요한 도구(약 800 MB)도 내려받습니다.
+Building the game from your ROM	내 ROM으로 게임 만드는 중
+Making the Switch program	Switch 프로그램 만드는 중
+Now, on your Switch: put the SD card back in, open FullDex and play {} as usual: it now runs as a native Switch game.	이제 Switch에서: SD 카드를 다시 넣고 FullDex를 열어 평소처럼 {}을(를) 플레이하세요. 이제 Switch 네이티브 게임으로 실행됩니다.
+Copy the folder {} into /switch/ on your Switch's SD card.	{} 폴더를 Switch SD 카드의 /switch/에 복사하세요.
+Then open FullDex on your Switch and play {} as usual: it now runs as a native Switch game.	그다음 Switch에서 FullDex를 열고 평소처럼 {}을(를) 플레이하세요. 이제 Switch 네이티브 게임으로 실행됩니다.
+This ROM can't be used: it needs a clean dump of {} in English.	이 ROM은 쓸 수 없습니다. 영어판 {}의 깨끗한 덤프가 필요합니다.
+This ROM can't be used: it needs a clean, unmodified dump of {}.	이 ROM은 쓸 수 없습니다. 수정되지 않은 {}의 깨끗한 덤프가 필요합니다.
 Copy {}.so to your phone (USB cable, Google Drive, anything).	{}.so를 휴대폰에 복사하세요(USB 케이블, Google 드라이브 등 무엇이든).
 Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	그다음 휴대폰의 FullDex에서 {}의 게임 옵션을 열고 PC의 게임 코드 사용을 고르세요.
 Couldn't Finish	끝내지 못했습니다
@@ -819,3 +841,93 @@ Quick Save	빠른 저장
 Saves Location	세이브 위치
 A Word: Turbo, Rebind, Language...	한 단어: 터보, 키 재설정, 언어...
 Search Settings	설정 검색
+# Spotlight and Handheld layouts
+Spotlight	스포트라이트
+Handheld	핸드헬드
+Tiles	타일
+Last Played	마지막 플레이
+Today	오늘
+Yesterday	어제
+{#} Days Ago	{#}일 전
+Trainer {}	트레이너 {}
+{#} Caught	{#}마리 잡음
+1 Hour Played	1시간 플레이
+1 Minute Played	1분 플레이
+{#} Hours Played	{#}시간 플레이
+{#} Minutes Played	{#}분 플레이
+{#} Caught In All Games	모든 게임에서 {#}마리 잡음
+Library	라이브러리
+Add And Manage ROMs	ROM 추가 및 관리
+Controls, Screens And Sound	조작, 화면 및 사운드
+Layout And Themes	레이아웃 및 테마
+Help And Credits	도움말 및 크레딧
+Trade And Move Pokémon	포켓몬 교환 및 이동
+All Games	모든 게임
+How the home screen is set out. Sidebar has Continue Playing above the games. Grid Only hides that banner and uses the space for more rows. Tiles has a game carousel. Spotlight has your games in a row along the top, the chosen one filling the screen. Handheld has two rows of games and round buttons, with All Games for the rest. Choose it to switch, or use left and right.	홈 화면의 배치 방식입니다. 사이드바는 게임 위에 이어서 하기를 표시합니다. 격자만은 그 배너를 숨기고 그 공간에 더 많은 줄을 보여 줍니다. 타일은 게임 캐러셀입니다. 스포트라이트는 게임을 위쪽 한 줄로 보여 주고 고른 게임이 화면을 채웁니다. 핸드헬드는 게임 두 줄과 둥근 버튼으로, 나머지는 모든 게임에 있습니다. 골라서 바꾸거나 왼쪽과 오른쪽을 사용하세요.
+Last Played {}	마지막 플레이: {}
+Time Played	플레이 시간
+{#} Hours	{#}시간
+1 Hour	1시간
+{#} Minutes	{#}분
+Pokédex	포켓몬 도감
+Finding a cover on SteamGridDB	SteamGridDB에서 표지를 찾는 중
+Loading the Theme Gallery	테마 갤러리를 불러오는 중
+Today, {}	오늘 {}
+Yesterday, {}	어제 {}
+To add an HD texture pack, drag its folder or zip file onto this window.	HD 텍스처 팩을 추가하려면 그 폴더나 zip 파일을 이 창으로 끌어다 놓으세요.
+Remove The Texture Packs	텍스처 팩 제거
+HD texture pack {}: checking it	HD 텍스처 팩 {}: 확인 중
+HD texture pack {}: no pictures in it	HD 텍스처 팩 {}: 그림이 없음
+HD texture pack {}: {#} pictures	HD 텍스처 팩 {}: 그림 {}개
+Adding the HD texture packs	HD 텍스처 팩 추가 중
+Also added the HD texture packs: {#} pictures.	HD 텍스처 팩도 추가했습니다: 그림 {}개.
+Copy the folder {}-hd-textures beside it: the game finds its HD textures there.	{}-hd-textures 폴더도 옆에 복사하세요: 게임이 거기서 HD 텍스처를 찾습니다.
+Couldn't add the HD texture pack. Is there room for it?	HD 텍스처 팩을 추가하지 못했습니다. 공간이 충분한가요?
+Preparing {}	{} 준비 중
+Couldn't Prepare {}	{}을(를) 준비하지 못했습니다
+{} Is Ready	{} 준비 완료
+The one-time setup is done. The game is starting.	한 번만 하는 준비가 끝났습니다. 게임을 시작합니다.
+A one-time setup so the game runs at full speed. It starts by itself when it is done.	게임이 최고 속도로 실행되도록 한 번만 하는 준비입니다. 끝나면 저절로 시작됩니다.
+Copying the dump	덤프 복사 중
+Unpacking the compiler	컴파일러 압축 해제 중
+Getting ready	준비 중
+Translating the game's code	게임 코드 변환 중
+Building the game's code	게임 코드 빌드 중
+Finishing	마무리 중
+Working out the time left	남은 시간 계산 중
+About {#} hours left	약 {}시간 남음
+{#} of {#} files	파일 {}/{}개
+Elapsed {}	경과 시간: {}
+# 3DS: an HD texture pack for playing here (game options, HD Texture Pack), and Put On My Switch / Phone's drop line
+HD Texture Pack	HD 텍스처 팩
+HD Texture Pack For {}	{}용 HD 텍스처 팩
+An HD texture pack swaps the game's textures for sharper ones made by fans.	HD 텍스처 팩은 게임의 텍스처를 팬들이 만든 더 선명한 것으로 바꿔 줍니다.
+It is optional: {} plays as normal without one.	선택 사항입니다: {}은(는) 팩이 없어도 평소처럼 실행됩니다.
+To add one, drag the pack's folder or zip file onto this window.	추가하려면 팩의 폴더나 zip 파일을 이 창으로 끌어다 놓으세요.
+Turn it off at any time in the game's menu: 3DS, HD textures.	게임 메뉴의 3DS, HD 텍스처에서 언제든지 끌 수 있습니다.
+Looking for an installed pack	설치된 팩을 찾는 중
+No HD texture pack installed	설치된 HD 텍스처 팩이 없습니다
+Installed: {#} pictures	설치됨: 그림 {}개
+Add The Pack	팩 추가
+Remove The Installed Pack	설치된 팩 제거
+Clear The Dropped Packs	끌어다 놓은 팩 지우기
+Removing The HD Texture Pack	HD 텍스처 팩을 제거하는 중
+Adding The HD Texture Pack	HD 텍스처 팩을 추가하는 중
+A big pack takes a minute or two.	큰 팩은 1~2분 정도 걸립니다.
+{#} of {#} pictures	그림 {}/{}개
+HD Texture Pack Removed	HD 텍스처 팩을 제거했습니다
+{} plays with its own textures again.	{}은(는) 다시 원래 텍스처를 사용합니다.
+{} Has Its HD Textures	{}에 HD 텍스처가 들어갔습니다
+Added {#} pictures. You see them the next time you play {}.	그림 {}개를 추가했습니다. 다음에 {}을(를) 플레이할 때 보입니다.
+Couldn't remove the HD texture pack. Is the game still open?	HD 텍스처 팩을 제거하지 못했습니다. 게임이 아직 열려 있나요?
+Optional: drag an HD texture pack's folder or zip file onto this window to add it.	선택 사항: HD 텍스처 팩의 폴더나 zip 파일을 이 창으로 끌어다 놓으면 추가됩니다.
+# Android, a 3DS game: Launch With OpenGL (#323), and the notes its start gives
+Launch With OpenGL	OpenGL로 실행
+THIS VERSION OF THE 3DS GAMES CANNOT LAUNCH WITH OPENGL	이 버전의 3DS 게임은 OpenGL로 실행할 수 없습니다
+STARTING WITH OPENGL	OpenGL로 실행 중
+WAIT FOR THE GAME TO FINISH	게임이 끝날 때까지 기다리세요
+CHOOSE THE GAME ONCE FIRST: THAT ADDS IT TO FULLDEX	먼저 게임을 한 번 선택하세요: 그러면 FULLDEX에 추가됩니다
+Christmas Snow	크리스마스 눈
+Snow on the game list in December, with a snowflake button beside Search	12월에 게임 목록에 눈이 내리고, 검색 옆에 눈송이 버튼이 생깁니다
+In December, snow falls on the game list's background and slowly builds up behind the cards.	12월에는 게임 목록 배경에 눈이 내려 카드 뒤에 조금씩 쌓입니다.
+On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	켬: 검색 옆의 눈송이 버튼으로 눈을 멈추거나 다시 내리게 합니다. 끔: 일 년 내내 눈도 버튼도 없습니다. 고르면 바뀝니다.

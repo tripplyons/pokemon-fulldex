@@ -21,7 +21,7 @@ int main(int argc,char** argv){
         PhoneUi()=phone;GlassOn()=true;Focus()=GlassFocus{};Focus().page=SIDE_LAUNCHER;Focus().side=-1;
         Canvas c;c.Resize(size.first,size.second);Look().layout="sidebar";
         auto draw=[&](){c.Clear();DrawPage(c,Spots(c),false,GU(c));};
-        draw();auto choices=LayoutPreviews();assert(choices.size()==(PhoneLook()?2:3));
+        draw();auto choices=LayoutPreviews();assert(choices.size()==(PhoneLook()?4:5)); // (Sidebar, Grid Only, Tiles, Spotlight, Handheld; a phone all but Tiles)
         for(const auto& hit:choices)assert(hit.layout!="panel"); // (kept as a file value only)
         const auto original=c.px;
         for(const auto& hit:choices){

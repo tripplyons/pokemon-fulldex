@@ -153,12 +153,17 @@ std::string InstallHomeIcons(const std::vector<Launcher::Game>& games)
     std::vector<std::string> done;
     for (const Launcher::Game& g : games)
     {
-        if (!Playable(g) || g.hack || g.platform == Launcher::N3DS || std::find(done.begin(), done.end(), g.code) != done.end()) continue;
-        done.push_back(g.code);
+        // (Omega Ruby and the other 3DS games too, once built for the Switch: the icon starts this program,
+        // which hands over to the game's own program as the list does; a dump still to set up has none.)
+        // (A ROM hack too, Boundless Black 2 and the like: its icon names the hack's own file, "--rom",
+        // as "--game" would start the game it was made from.)
+        const std::string one = g.hack ? g.rom : g.code;
+        if (!Playable(g) || (g.platform == Launcher::N3DS && (g.needsSetup || g.hack)) || std::find(done.begin(), done.end(), one) != done.end()) continue;
+        done.push_back(one);
         SwitchForwarder::Entry e;
         const Launcher::KnownGame* k = Launcher::Known(g.code);
-        e.name = k ? k->name : Launcher::TitleCase(g.name);
-        e.args = "--game " + g.code;
+        e.name = k && !g.hack ? k->name : Launcher::TitleCase(g.name);
+        e.args = g.hack ? "--rom \"" + g.rom + "\"" : "--game " + g.code;
         // The icon: the player's own picture in icons/ if there is one, else the box art built
         // into the program, else the list's picture (a one-game program's icon can be a placeholder).
         Launcher::Game pic = g;
@@ -168,7 +173,7 @@ std::string InstallHomeIcons(const std::vector<Launcher::Game>& games)
 #ifdef SSR_PC_ART
         size_t size = 0;
         std::vector<uint32_t> art;
-        if (!own)
+        if (!own && !g.hack) // (a hack keeps its own picture, not its game's box art)
             if (const unsigned char* data = PcLauncher::BuiltInArt(g.code.c_str(), size))
                 if (Launcher::LoadArt(data, size, art)) pic.art = art;
 #else
@@ -997,9 +1002,10 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                     {
                         // (Sort on the tab bar: left back to the tabs, down to the games, A the next order.)
                         if (panel && dir == 3) { F.onSort = false; onTabs = false; F.side = Launcher::SIDE_HOME; }
-                    else if (dir == 1) { if (F.tool > 1) F.tool--; else F.onSort = false; }
-                        else if (dir == 2) F.tool = std::min(3, F.tool + 1);
+                    else if (dir == 1) { if (F.tool > 1) F.tool = Launcher::ToolStep(F.tool, -1); else F.onSort = false; }
+                        else if (dir == 2) F.tool = Launcher::ToolStep(F.tool, 1);
                         else if (dir == 4) { F.onSort = false; onTabs = false; if (banner && !alt) F.banner = 1; else intoGames(); }
+                        else if (aDown && F.tool == 4) Launcher::ToggleSnowFalling(); // (SNOW_TOGGLE: the snowflake)
                         else if (aDown && F.tool == 1 && !Launcher::TabHidden().empty()) Launcher::OpenPlusMenu(); // (+: new, or one hidden shown)
                         else if (aDown && F.tool != 3)
                         {
@@ -1047,7 +1053,14 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                     {
                         const Launcher::View v = view();
                         const int k = v.SpotOf(selected);
-                        if (tiles)
+                        if (tiles && Launcher::HandOn())
+                        {
+                            // (Handheld: the arrows over its grid; up from the top row to the tabs (All Games), down from the last to the round buttons.)
+                            const int was = selected, r = Launcher::HandStep(v, selected, dir);
+                            if (r == 1) onTabs = true; else if (r == 2) F.side = Launcher::SIDE_HOME;
+                            if (selected != was) note.clear();
+                        }
+                        else if (tiles)
                         {
                             if (dir == 3) onTabs = true;
                             else if (dir == 4) { if (banner) F.banner = 1; else F.side = Launcher::SIDE_HOME; }
@@ -1070,8 +1083,9 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                     }
                 }
                 if (down & HidNpadButton_Plus) quitList = true;
-                else if (bDown && F.side < 0 && !F.banner && !onTabs) Launcher::OpenQuitAsk(); // (B: asked first)
-                if (bDown && (F.side >= 0 || F.banner || onTabs)) { F.side = -1; F.banner = 0; onTabs = false; intoGames(); }
+                else if (bDown && F.side < 0 && !F.banner && !onTabs) { if (!Launcher::PageBack()) Launcher::OpenQuitAsk(); } // (B: Handheld's All Games back to the twelve; else asked first)
+                if (bDown && onTabs && Launcher::HandOn() && Launcher::HandAll()) { Launcher::PageBack(); onTabs = false; F.onSort = false; } // (Handheld: B on All Games' tabs, back to the twelve)
+                else if (bDown && (F.side >= 0 || F.banner || onTabs)) { F.side = -1; F.banner = 0; onTabs = false; intoGames(); }
                 }
             }
             {
@@ -1246,12 +1260,18 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                 if (!want.empty() && want != Launcher::BackdropRom() && (Launcher::BackdropRom().empty() || armTicksToNs(now - bgSince) > 400000000ULL))
                     Launcher::BackdropRom() = want;
             }
+            // (Handheld: All Games just opened shows the All tab; its twelve have no tabs to be on.)
+            if (Launcher::HandOn() && Launcher::Focus().page < 0)
+            {
+                if (Launcher::HandOpened()) { Launcher::HandOpened() = false; tab = Launcher::TAB_ALL; scroll = 0; onTabs = false; const Launcher::View hv = view(); if (hv.SpotOf(selected) < 0) selected = Launcher::FirstIn(hv); }
+                if (!Launcher::HandAll() && onTabs) { onTabs = false; Launcher::Focus().onSort = false; const Launcher::View hv = view(); if (hv.SpotOf(selected) < 0 && Launcher::FirstIn(hv) >= 0) selected = Launcher::FirstIn(hv); }
+            }
             auto keyNow = [&]() { const Launcher::GlassFocus& F = Launcher::Focus();
                                   return std::to_string(F.side) + "," + std::to_string(F.banner) + "," + std::to_string(F.popup) + "," + std::to_string(F.dialog) + ","
                                          + std::to_string(F.drow) + "," + std::to_string(F.page) + "," + std::to_string(F.prow) + "," + std::to_string(F.upState) + F.upText + "," + std::to_string(F.nScroll) + "," + std::to_string(F.onSort) + std::to_string(F.tool) + Launcher::SortKey() + Launcher::SearchText() + Launcher::TabsSig() + "," + std::to_string(F.pact) + "," + Launcher::HubSig() + "," + std::to_string(Launcher::RomList().size()) + ","
                                          + std::to_string(std::count_if(Launcher::RomList().begin(), Launcher::RomList().end(), [](const Launcher::Game& g) { return g.hidden; })) + "," + F.text + "," + std::to_string(kb.selected) + std::to_string(kbLayer) + "," + std::to_string(games.size()) + "/"
                                          + Launcher::BackdropRom() + "/" + std::to_string(tab) + "/" + std::to_string(selected) + "/" + std::to_string(scroll) + "/" + note + "/"
-                                         + std::to_string(onTabs) + std::to_string(onSettings); };
+                                         + std::to_string(onTabs) + std::to_string(onSettings) + "/h" + std::to_string(Launcher::HandAll()); };
             bool overlay = false;
 #ifdef SSR_UPDATER
             overlay = updateMenu.open;
@@ -1265,7 +1285,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                     Launcher::GlassBackdrop(canvas, selected >= 0 && selected < (int)games.size() ? &games[selected] : nullptr);
                     kb.Draw(canvas, Launcher::KbTitle(), "A: TYPE    X: DELETE    +: SAVE    B: CANCEL");
                 }
-                else Launcher::Draw(canvas, games, tab, !Launcher::TilesOn() && (onSettings || onTabs || Launcher::Focus().side >= 0 || Launcher::Focus().banner) ? -1 : selected,
+                else Launcher::Draw(canvas, games, tab, (!Launcher::TilesOn() || Launcher::HandOn()) && (onSettings || onTabs || Launcher::Focus().side >= 0 || Launcher::Focus().banner) ? -1 : selected,
                                     scroll, note, Launcher::Focus().popup >= 0 || Launcher::Focus().dialog || Launcher::Focus().page >= 0 ? "A: CHOOSE    B: BACK" : "A: PLAY    L / R: TABS    +: QUIT",
                                     theme, true, onTabs, onSettings);
                 glassKey = overlay ? std::string() : keyNow();
@@ -1588,37 +1608,47 @@ static uint64_t NativeDsFingerprint(const std::string& rom)
 // The native programs: where each is, and the code fingerprints it plays.
 static std::string NativeDsProgram(const Launcher::Game& g)
 {
-    struct Native { const char* code; const char* nro; uint64_t fp[3]; };
+    // (langs: the program is the US code reading the ROM's own files, so the French, German, Italian and Spanish
+    // ROMs of the game play on it too; their code fingerprints are the ones the builder wrote to roms.txt beside
+    // the program, from the player's ROM it checked)
+    struct Native { const char* code; const char* nro; uint64_t fp[3]; bool langs; };
     static const Native natives[] = {
         // Platinum (US code CPUE): the clean game (revision 0, and the later printing), and ROM hacks whose
         // code changes the native program reads from the ROM itself: Renegade Platinum 1.3.0.
-        { "CPUE", "sdmc:/switch/fulldex-native-platinum/fulldex-native-platinum.nro", { 0x6dc8045b90a8107bull, 0x43ded1ef0c4e2011ull, 0xc98477d767ebadb1ull } },
+        { "CPUE", "sdmc:/switch/fulldex-native-platinum/fulldex-native-platinum.nro", { 0x6dc8045b90a8107bull, 0x43ded1ef0c4e2011ull, 0xc98477d767ebadb1ull }, true },
         // HeartGold (US code IPKE): the decompiled game on libntr (nat-hg-*.sh)
-        { "IPKE", "sdmc:/switch/fulldex-native-heartgold/fulldex-native-heartgold.nro", { 0xa5f1e66c24f9bae2ull } },
+        { "IPKE", "sdmc:/switch/fulldex-native-heartgold/fulldex-native-heartgold.nro", { 0xa5f1e66c24f9bae2ull }, true },
         // SoulSilver (US code IPGE): the decompiled game on libntr (nat-hg-*.sh)
-        { "IPGE", "sdmc:/switch/fulldex-native-soulsilver/fulldex-native-soulsilver.nro", { 0x91f66e58cc459dfaull } },
-        // Black and White: eidos (Project-Holon, MIT) on aletheia's decompiled code, with FullDex's hand-off
-        // (nds-port/bw-plan). One program plays both; each game has its own folder (its extracted data).
-        { "IRBO", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0x4277fdeb1e4b5b4bull } },
-        { "IRBF", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0x509501cd16117b86ull } },
-        { "IRBD", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0xf8098b4760c7b976ull } },
-        { "IRBI", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0xc9a83c4d3e56a279ull } },
-        { "IRBS", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0x6f692f625560bd6eull } },
-        { "IRAO", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x9c42252467ff2ec7ull } },
-        { "IRAF", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x8f87c41425915015ull } },
-        { "IRAD", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x94f31eef1d995480ull } },
-        { "IRAI", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x181bd9dacf1da8b1ull } },
-        { "IRAS", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x63f4f5f7f9108bf5ull } },
+        { "IPGE", "sdmc:/switch/fulldex-native-soulsilver/fulldex-native-soulsilver.nro", { 0x91f66e58cc459dfaull }, true },
+        // Black: eidos (Project-Holon, MIT) on aletheia's decompiled code, with FullDex's hand-off.
+        // Black (English, IRBO): the native program is English Black's code (eidos on aletheia); eidos plays the
+        // French, German, Italian and Spanish cartridges laid out as English Black's.
+        { "IRBO", "sdmc:/switch/fulldex-native-black/fulldex-native-black.nro", { 0x4277fdeb1e4b5b4bull }, true },
+        // White (English, IRAO): the same program, built from the player's White in its own folder; eidos plays it
+        // as White by its game code (sdk/langmap.c), its other languages through aletheia's white maps.
+        { "IRAO", "sdmc:/switch/fulldex-native-white/fulldex-native-white.nro", { 0x9c42252467ff2ec7ull }, true },
     };
     for (const Native& n : natives)
     {
-        if (g.code != n.code) continue;
+        const bool lang = n.langs && g.code.size() == 4 && !g.code.compare(0, 3, n.code, 3) && strchr("FDIS", g.code[3]);
+        if (g.code != n.code && !lang) continue;
         struct stat st;
         if (stat(n.nro, &st) != 0) return "";
         const uint64_t fp = NativeDsFingerprint(g.rom);
         fprintf(stderr, "[native] %s: code fingerprint %016llx\n", g.rom.c_str(), (unsigned long long)fp);
+        if (!fp) return "";
         for (uint64_t ok : n.fp)
-            if (fp && fp == ok) return n.nro;
+            if (fp == ok) return n.nro;
+        std::string list(n.nro);
+        list = list.substr(0, list.rfind('/')) + "/roms.txt";
+        if (FILE* rf = fopen(list.c_str(), "r"))
+        {
+            char line[128], c[16];
+            unsigned long long v = 0;
+            while (fgets(line, sizeof line, rf))
+                if (sscanf(line, "%15s %llx", c, &v) == 2 && v == fp) { fclose(rf); return n.nro; }
+            fclose(rf);
+        }
         return "";
     }
     return "";
@@ -1721,13 +1751,16 @@ bool Start(int& argc, char**& argv)
 
     // "--game IREO" (the HOME Menu icons: switch_forwarder.cpp): that game at once, without the
     // list. Other arguments (e.g. sent with nxlink while testing) are used as they are.
-    std::string direct;
+    // ("--rom PATH": a ROM hack's icon, that file.)
+    std::string direct, directRom;
 #ifdef SSR_ALL_GAMES
     if (argc == 3 && !strcmp(argv[1], "--game"))
     {
         direct = argv[2];
         for (char& c : direct) c = (char)toupper((unsigned char)c);
     }
+    else if (argc == 3 && !strcmp(argv[1], "--rom"))
+        directRom = argv[2];
     else
 #endif
     if (argc >= 2) return true;
@@ -1764,6 +1797,10 @@ bool Start(int& argc, char**& argv)
         if (games[i].code == direct && Playable(games[i]) && (directGame < 0 || (games[directGame].hack && !games[i].hack)))
             directGame = (int)i;
     if (!direct.empty() && directGame < 0) fprintf(stderr, "[switch] --game %s: not in the list\n", direct.c_str());
+    for (size_t i = 0; i < games.size() && !directRom.empty() && directGame < 0; i++)
+        if (games[i].rom == directRom && Playable(games[i])) directGame = (int)i;
+    if (!directRom.empty() && directGame < 0) fprintf(stderr, "[switch] --rom %s: not in the list\n", directRom.c_str());
+    if (!directRom.empty()) direct = directRom; // (for the line below)
     if (directGame >= 0)
     {
         // (Noted as the game played last, so that the list starts on it after QUIT.)
@@ -1904,7 +1941,7 @@ bool Start(int& argc, char**& argv)
         CloudAuto::Start(cfgAt.substr(0, cfgAt.find_last_of('/')), Launcher::HubSavePath(game)); // (the save the game reads: its saves folder)
         const u64 gbaStart = armGetSystemTick();
         GbaRa::Play(game.rom, o, SettingsPath(dir));
-        PlayTime::Add(cfgAt.substr(0, cfgAt.find_last_of('/')), (long long)(armTicksToNs(armGetSystemTick() - gbaStart) / 1000000000ULL));
+        PlayTime::Add(cfgAt.substr(0, cfgAt.find_last_of('/')), (long long)(armTicksToNs(armGetSystemTick() - gbaStart) / 1000000000ULL), game.rom);
         CloudAuto::Saved();
         CloudAuto::Finish();
         if (!g_self.empty() && envHasNextLoad())

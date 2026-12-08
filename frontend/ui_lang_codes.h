@@ -5,13 +5,13 @@
 namespace UiLang
 {
 // The position of each language: UiLang::lang is one of these (an int, as it indexes tables).
-enum Id : int { En, Es, It, Fr, De, Pt, Ja, Ko, CodeCount };
-inline constexpr const char* Codes[CodeCount] = {"en", "es", "it", "fr", "de", "pt", "ja", "ko"}; // (the locale codes, as saved)
-inline constexpr const char* Names[CodeCount] = {"ENGLISH", "ESPAÑOL", "ITALIANO", "FRANÇAIS", "DEUTSCH", "PORTUGUÊS", "日本語", "한국어"}; // (as the menu shows them)
+enum Id : int { En, Es, It, Fr, De, Pt, Ja, Ko, Zh, CodeCount };
+inline constexpr const char* Codes[CodeCount] = {"en", "es", "it", "fr", "de", "pt", "ja", "ko", "zh"}; // (the locale codes, as saved)
+inline constexpr const char* Names[CodeCount] = {"ENGLISH", "ESPAÑOL", "ITALIANO", "FRANÇAIS", "DEUTSCH", "PORTUGUÊS", "日本語", "한국어", "简体中文"}; // (as the menu shows them)
 // English is the language the text is written in: it needs no table, so it is never translated.
 inline constexpr bool IsEnglish(int l) { return l == En; }
 // Written in tall letters: lines are taller (Japanese, Korean).
-inline constexpr bool IsTall(int l) { return l == Ja || l == Ko; }
+inline constexpr bool IsTall(int l) { return l == Ja || l == Ko || l == Zh; }
 // The Companion pages have their own text; the rest fall back to English.
 inline constexpr bool HasCompanionText(int l) { return l == Es || l == It || l == Fr || l == De; }
 // The omega-nx game has a menu in this language; the rest get English there.

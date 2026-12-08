@@ -8,6 +8,7 @@
     {"code": "de", "name": "DEUTSCH",   "tall": false, "companion": true,  "omega_nx": true},
     {"code": "pt", "name": "PORTUGUÊS", "tall": false, "companion": false, "omega_nx": false},
     {"code": "ja", "name": "日本語",     "tall": true,  "companion": false, "omega_nx": true},
-    {"code": "ko", "name": "한국어",     "tall": true,  "companion": false, "omega_nx": true}
+    {"code": "ko", "name": "한국어",     "tall": true,  "companion": false, "omega_nx": true},
+    {"code": "zh", "name": "简体中文",   "tall": true,  "companion": false, "omega_nx": false}
   ]
 }

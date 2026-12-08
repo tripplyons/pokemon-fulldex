@@ -57,7 +57,7 @@ inline Matchup Evaluate(int id,const Companion::Metadata& data,const Companion::
 // DAMAGE: the share of the target's HP a move takes, lowest and highest roll (the game's formula: level, power,
 // attack over defence with their stat changes, +2, then the random 85 to 100%, same-type bonus and the matchup;
 // a burn halves physical damage). Not counted: weather, held items, critical hits and most abilities.
-struct Damage {bool known=false;int lo=0,hi=0;};
+struct Damage {bool known=false;int lo=0,hi=0;int rawLo=0,rawHi=0;}; // (lo / hi: percent of the target's max HP; raw: HP)
 inline Damage DamageOf(int id,const Companion::Metadata& data,const Companion::Battler& a,const Companion::Battler& d)
 {
     const auto move=data.MoveData(id);
@@ -77,8 +77,56 @@ inline Damage DamageOf(int id,const Companion::Metadata& data,const Companion::B
     const bool stab=type==a.type1||type==a.type2;
     auto roll=[&](int r){int v=base*r/100;if(stab)v=a.ability==91?v*2:v*3/2;v=v*m.percent/100;return std::max(1,v);};
     Damage out;out.known=true;
-    out.lo=roll(85)*100/d.maxHp;out.hi=(roll(100)*100+d.maxHp-1)/d.maxHp;
+    out.rawLo=roll(85);out.rawHi=roll(100);
+    out.lo=out.rawLo*100/d.maxHp;out.hi=(out.rawHi*100+d.maxHp-1)/d.maxHp;
     return out;
+}
+// BATTLE NUMBERS (idea from PokeDaisy 1.7.1's Battle Numbers; worked out here from FullDex's own DamageOf):
+// how many hits a move needs to faint the target from its HP now, at the highest roll (fewest) and the lowest
+// (most). Not known: a status move, a move it is immune to, or stats not read.
+struct Hits {bool known=false;int fewest=0,most=0;};
+inline Hits HitsToFaint(const Damage& dmg,int targetHp)
+{
+    if(!dmg.known||dmg.rawLo<=0||dmg.rawHi<=0||targetHp<=0)return {};
+    return {true,(targetHp+dmg.rawHi-1)/dmg.rawHi,(targetHp+dmg.rawLo-1)/dmg.rawLo};
+}
+// A Pokemon's Speed as the battle uses it: its stat at its stage, a quarter while paralysed (Gen 4 and 5).
+// 0: not read. Moves with a priority of their own, items and abilities that change Speed are not counted.
+inline int BattleSpeed(const Companion::Battler& m)
+{
+    if(m.stat[4]<=0)return 0;
+    const int s=std::clamp(m.stage[4],-6,6);
+    int v=s>=0?m.stat[4]*(2+s)/2:m.stat[4]*2/(2-s);
+    if(m.statusKnown&&(m.status&0x40))v/=4;
+    return std::max(1,v);
+}
+// Who moves first with two moves of the same priority: 1 you, -1 the foe, 0 a tie (the game's coin flip),
+// -2 not known.
+inline int TurnOrder(const Companion::Battler& own,const Companion::Battler& foe)
+{
+    const int a=BattleSpeed(own),b=BattleSpeed(foe);
+    if(!a||!b)return -2;
+    return a>b?1:a<b?-1:0;
+}
+// Which of [own]'s moves is the best hit on [foe]: the fewest hits at the lowest roll, then at the highest,
+// then the surer move, then the bigger lowest roll. -1 unless at least two moves could be picked.
+inline int BestMove(const Companion::Metadata& data,const Companion::Battler& own,const Companion::Battler& foe)
+{
+    int best=-1,count=0;Hits bh;int bacc=0,blo=0;
+    for(int slot=0;slot<4;slot++)
+    {
+        if(!own.moves[slot]||own.pp[slot]<=0)continue;
+        const auto mv=data.MoveData(own.moves[slot]);
+        if(!mv.ready||mv.category==2)continue;
+        const auto dmg=DamageOf(own.moves[slot],data,own,foe);
+        const auto h=HitsToFaint(dmg,foe.hp);
+        if(!h.known)continue;
+        const int acc=mv.accuracy>0?mv.accuracy:101; // (0: never misses)
+        count++;
+        const bool better=best<0||h.most<bh.most||(h.most==bh.most&&(h.fewest<bh.fewest||(h.fewest==bh.fewest&&(acc>bacc||(acc==bacc&&dmg.rawLo>blo)))));
+        if(better){best=slot;bh=h;bacc=acc;blo=dmg.rawLo;}
+    }
+    return count>=2?best:-1;
 }
 inline std::string DamageText(const Damage& dmg)
 {

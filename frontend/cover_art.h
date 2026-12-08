@@ -3,6 +3,7 @@
 // player's own (free with an account there): set in Settings (COVER ART KEY) or kept in
 // steamgriddb-key.txt beside FullDex. Nothing is sent but the game's name and the key.
 #pragma once
+#include "bg_tasks.h"
 #include "net_http.h"
 #include <cctype>
 #include <cstdio>
@@ -151,6 +152,7 @@ inline void Start(const std::string& rom, const std::string& name, const std::st
     const int pick = j.next[rom]++;
     fprintf(stderr, "[cover] looking for %s (%d)\n", name.c_str(), pick);
     std::thread([rom, name, key, pick]() {
+        BgTasks::Scope task("Finding a cover on SteamGridDB");
         Answer a;
         a.rom = rom;
         a.ok = Find(name, key, pick, a.image, a.total, a.error);

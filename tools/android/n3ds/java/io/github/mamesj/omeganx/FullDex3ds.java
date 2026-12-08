@@ -5,6 +5,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
 
 /** FullDex's way into the Omega Ruby / Alpha Sapphire kit (Oras): compiled into the FullDex Android
  *  app only when the kit is (tools/android/build_all.sh, SSR_3DS_ANDROID_KIT). FullDex's GameActivity
@@ -83,11 +86,50 @@ public final class FullDex3ds {
 
     /** starts the game (its result comes back to the activity: Oras.RESTART, start it again). */
     public static void play(final Activity activity, final String id, final int request) {
+        play(activity, id, request, false);
+    }
+
+    /** #323: the kit can start one launch with OpenGL ES whatever the Graphics setting
+     *  (Oras.prepare(Context, String, boolean)). An older kit has only prepare(Context, String):
+     *  then FullDex shows no Launch With OpenGL. Public static: GameActivity finds it by name. */
+    public static boolean canForceOpenGl() { return canForceOpenGl(Oras.class); }
+
+    static boolean canForceOpenGl(Class<?> kit) {
+        try {
+            kit.getMethod("prepare", Context.class, String.class, boolean.class);
+            return true;
+        } catch (NoSuchMethodException olderKit) {
+            return false;
+        }
+    }
+
+    /** the kit's prepare(context, id, true), found by name (an older kit lacks it, and FullDex
+     *  still builds with that kit). What prepare throws comes out as itself, not wrapped by
+     *  reflection, so play's note says the same as it does for an ordinary Play. */
+    static Intent prepareOpenGl(Class<?> kit, Context context, String id) throws Exception {
+        Method m = kit.getMethod("prepare", Context.class, String.class, boolean.class);
+        try {
+            return (Intent) m.invoke(null, context, id, true);
+        } catch (InvocationTargetException wrapped) {
+            Throwable cause = wrapped.getCause();
+            if (cause instanceof IOException) throw (IOException) cause;
+            if (cause instanceof RuntimeException) throw (RuntimeException) cause;
+            if (cause instanceof Error) throw (Error) cause;
+            if (cause instanceof Exception) throw (Exception) cause;
+            throw wrapped;
+        }
+    }
+
+    /** play, and with openGl true: this launch only with OpenGL ES (Launch With OpenGL, #323).
+     *  Nothing is written: the game's Graphics setting and data/vulkan-failed.txt stay as they are,
+     *  so the next ordinary Play follows the setting again. */
+    public static void play(final Activity activity, final String id, final int request, final boolean openGl) {
         if (busy) return;
+        if (openGl && !canForceOpenGl()) { note = "THIS VERSION OF THE 3DS GAMES CANNOT LAUNCH WITH OPENGL"; return; }
         busy = true;
         new Thread(() -> {
             try {
-                final Intent intent = Oras.prepare(activity, id);
+                final Intent intent = openGl ? prepareOpenGl(Oras.class, activity, id) : Oras.prepare(activity, id);
                 activity.runOnUiThread(() -> activity.startActivityForResult(intent, request));
             } catch (Exception e) {
                 note = "COULD NOT START THE GAME: " + e.getMessage();

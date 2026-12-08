@@ -389,6 +389,8 @@ No Games Match "{}"	「{}」に一致するゲームはありません
 Add Games To This Tab From A Game's Menu (A On A Game)	ゲームのメニュー（ゲーム上でA）から、このタブにゲームを追加できます
 Add Games To Home From A Game's Menu (A On A Game)	ゲームのメニュー（ゲーム上でA）から、ホームにゲームを追加できます
 No Romhacks Yet	ROMハックはまだありません
+No {} Games Yet	{}のゲームはまだありません
+No Games Yet: Add Your ROMs On The ROMs Page	ゲームがまだありません: ROMページでROMを追加してください
 Sort: {}	並び順：{}
 Remove {}	{} を外す
 Remove From List hides it here and keeps the ROM in your folder. Your saves are never deleted.	リストから外すとここでは見えなくなりますが、ROMはフォルダに残ります。セーブは削除されません。
@@ -419,6 +421,8 @@ Favourite	お気に入り
 Rename	名前を変更
 Manage Saves	セーブを管理
 Add To Home	ホームに追加
+Remove From Home	ホームから削除
+Add To Phone Home Screen	スマホのホーム画面に追加
 Remove Game	ゲームを外す
 Choose a theme	テーマを選ぶ
 # The notes along the bottom.
@@ -700,6 +704,24 @@ Also added {#} shaders your Switch found while you played, so those spots no lon
 Next time you put the card in this PC, Put On My Switch picks up any new shaders.	次にこのPCにカードを入れた時、Switchに入れるで新しいシェーダーも取り込めます。
 Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	フォルダ{}をSwitchのSDカードの/switch/にコピーしてください（ゲームとダンプが入っています）。
 Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	それからSwitchでFullDexを開き、3DS Betaタブの{}を選んでください。
+# DS: Put On This PC, the native Windows programs (Platinum, HeartGold, SoulSilver, Black, White)
+Put On This PC	このPCに入れる
+Building {} For This PC	このPC用の{}を作成中
+Making the PC program	PC用プログラムを作成中
+{} Is Ready On This PC	このPC用の{}ができました
+Play {} as usual: it now runs as a native PC game.	いつも通り{}を遊んでください。PCのネイティブゲームとして動きます。
+{} IS READY ON THIS PC	このPC用の{}ができました
+MAKING {} FOR THIS PC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	このPC用の{}を作成中：ゲームのオプションで進み具合がわかります
+# DS: Put On My Switch for the native Switch programs (English Black, HeartGold, SoulSilver)
+Take the SD card out of your Switch and put it in this PC: FullDex makes {} a native Switch game from your own ROM and puts it on the card. It takes about 10 minutes.	SwitchからSDカードを抜いてこのPCに入れてください。FullDexがあなた自身のROMから{}をSwitchのネイティブゲームにして、カードに入れます。約10分かかります。
+The first time, FullDex also downloads the tools it needs (about 800 MB).	初回は必要なツール（約800 MB）もダウンロードします。
+Building the game from your ROM	ROMからゲームを作成中
+Making the Switch program	Switch用プログラムを作成中
+Now, on your Switch: put the SD card back in, open FullDex and play {} as usual: it now runs as a native Switch game.	次はSwitchで：SDカードを戻し、FullDexを開いていつも通り{}を遊んでください。Switchのネイティブゲームとして動きます。
+Copy the folder {} into /switch/ on your Switch's SD card.	フォルダ{}をSwitchのSDカードの/switch/にコピーしてください。
+Then open FullDex on your Switch and play {} as usual: it now runs as a native Switch game.	それからSwitchでFullDexを開き、いつも通り{}を遊んでください。Switchのネイティブゲームとして動きます。
+This ROM can't be used: it needs a clean dump of {} in English.	このROMは使えません。英語版{}のクリーンなダンプが必要です。
+This ROM can't be used: it needs a clean, unmodified dump of {}.	このROMは使えません。改造されていない{}のクリーンなダンプが必要です。
 Copy {}.so to your phone (USB cable, Google Drive, anything).	{}.soをスマホにコピーしてください（USBケーブル、Googleドライブなど何でも）。
 Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	それからスマホのFullDexで{}のゲームオプションを開き、PCのゲームコードを使うを選んでください。
 Couldn't Finish	完了できませんでした
@@ -819,3 +841,93 @@ Quick Save	クイックセーブ
 Saves Location	セーブの場所
 A Word: Turbo, Rebind, Language...	ひとこと: ターボ、キー割り当て、言語...
 Search Settings	設定を検索
+# Spotlight and Handheld layouts
+Spotlight	スポットライト
+Handheld	ハンドヘルド
+Tiles	タイル
+Last Played	最後のプレイ
+Today	今日
+Yesterday	昨日
+{#} Days Ago	{#}日前
+Trainer {}	トレーナー {}
+{#} Caught	{#}匹つかまえた
+1 Hour Played	1時間プレイ
+1 Minute Played	1分プレイ
+{#} Hours Played	{#}時間プレイ
+{#} Minutes Played	{#}分プレイ
+{#} Caught In All Games	全ゲームで{#}匹つかまえた
+Library	ライブラリ
+Add And Manage ROMs	ROMの追加と管理
+Controls, Screens And Sound	操作・画面・サウンド
+Layout And Themes	レイアウトとテーマ
+Help And Credits	ヘルプとクレジット
+Trade And Move Pokémon	ポケモンの交換と移動
+All Games	すべてのゲーム
+How the home screen is set out. Sidebar has Continue Playing above the games. Grid Only hides that banner and uses the space for more rows. Tiles has a game carousel. Spotlight has your games in a row along the top, the chosen one filling the screen. Handheld has two rows of games and round buttons, with All Games for the rest. Choose it to switch, or use left and right.	ホーム画面の並べ方です。サイドバーはゲームの上に「続きから遊ぶ」を表示します。グリッドのみはそのバナーを隠し、その分ゲームを多く並べます。タイルはゲームのカルーセルです。スポットライトはゲームを上部に一列に並べ、選んだゲームが画面いっぱいに表示されます。ハンドヘルドはゲーム2列と丸いボタンで、残りは「すべてのゲーム」にあります。選んで切り替えるか、左右で変更します。
+Last Played {}	最後のプレイ: {}
+Time Played	プレイ時間
+{#} Hours	{#}時間
+1 Hour	1時間
+{#} Minutes	{#}分
+Pokédex	ポケモン図鑑
+Finding a cover on SteamGridDB	SteamGridDBでカバーを検索中
+Loading the Theme Gallery	テーマギャラリーを読み込み中
+Today, {}	今日 {}
+Yesterday, {}	昨日 {}
+To add an HD texture pack, drag its folder or zip file onto this window.	HDテクスチャパックを追加するには、そのフォルダーかzipファイルをこのウィンドウにドラッグしてください。
+Remove The Texture Packs	テクスチャパックを外す
+HD texture pack {}: checking it	HDテクスチャパック {}：確認中
+HD texture pack {}: no pictures in it	HDテクスチャパック {}：画像がありません
+HD texture pack {}: {#} pictures	HDテクスチャパック {}：画像{}枚
+Adding the HD texture packs	HDテクスチャパックを追加中
+Also added the HD texture packs: {#} pictures.	HDテクスチャパックも追加しました：画像{}枚。
+Copy the folder {}-hd-textures beside it: the game finds its HD textures there.	フォルダー {}-hd-textures も横にコピーしてください：ゲームはそこでHDテクスチャを見つけます。
+Couldn't add the HD texture pack. Is there room for it?	HDテクスチャパックを追加できませんでした。空き容量は足りていますか？
+Preparing {}	{}を準備中
+Couldn't Prepare {}	{}を準備できませんでした
+{} Is Ready	{}の準備ができました
+The one-time setup is done. The game is starting.	一度だけの準備が終わりました。ゲームを起動しています。
+A one-time setup so the game runs at full speed. It starts by itself when it is done.	ゲームを最高速度で動かすための一度だけの準備です。終わると自動で始まります。
+Copying the dump	ダンプをコピー中
+Unpacking the compiler	コンパイラーを展開中
+Getting ready	準備中
+Translating the game's code	ゲームのコードを変換中
+Building the game's code	ゲームのコードをビルド中
+Finishing	仕上げ中
+Working out the time left	残り時間を計算中
+About {#} hours left	残り約{}時間
+{#} of {#} files	{}/{}ファイル
+Elapsed {}	経過時間：{}
+# 3DS: an HD texture pack for playing here (game options, HD Texture Pack), and Put On My Switch / Phone's drop line
+HD Texture Pack	HDテクスチャパック
+HD Texture Pack For {}	{} のHDテクスチャパック
+An HD texture pack swaps the game's textures for sharper ones made by fans.	HDテクスチャパックは、ゲームのテクスチャをファンが作ったより鮮明なものに置き換えます。
+It is optional: {} plays as normal without one.	使うかどうかは自由です：{} はパックがなくても普通に遊べます。
+To add one, drag the pack's folder or zip file onto this window.	追加するには、パックのフォルダーかzipファイルをこのウィンドウにドラッグしてください。
+Turn it off at any time in the game's menu: 3DS, HD textures.	ゲームのメニューの 3DS、HDテクスチャ からいつでもオフにできます。
+Looking for an installed pack	入っているパックを確認中
+No HD texture pack installed	HDテクスチャパックは入っていません
+Installed: {#} pictures	入っているパック：画像{}枚
+Add The Pack	パックを追加
+Remove The Installed Pack	入っているパックを外す
+Clear The Dropped Packs	ドロップしたパックを取り消す
+Removing The HD Texture Pack	HDテクスチャパックを外しています
+Adding The HD Texture Pack	HDテクスチャパックを追加しています
+A big pack takes a minute or two.	大きなパックだと1、2分かかります。
+{#} of {#} pictures	画像 {} / {} 枚
+HD Texture Pack Removed	HDテクスチャパックを外しました
+{} plays with its own textures again.	{} は元のテクスチャに戻りました。
+{} Has Its HD Textures	{} にHDテクスチャが入りました
+Added {#} pictures. You see them the next time you play {}.	画像を{}枚追加しました。次に {} を遊ぶときに表示されます。
+Couldn't remove the HD texture pack. Is the game still open?	HDテクスチャパックを外せませんでした。ゲームがまだ開いていませんか？
+Optional: drag an HD texture pack's folder or zip file onto this window to add it.	使うかどうかは自由です：HDテクスチャパックのフォルダーかzipファイルをこのウィンドウにドラッグすると追加できます。
+# Android, a 3DS game: Launch With OpenGL (#323), and the notes its start gives
+Launch With OpenGL	OpenGLで起動
+THIS VERSION OF THE 3DS GAMES CANNOT LAUNCH WITH OPENGL	このバージョンの3DSゲームはOpenGLで起動できません
+STARTING WITH OPENGL	OpenGLで起動中
+WAIT FOR THE GAME TO FINISH	ゲームが終わるまで待ってください
+CHOOSE THE GAME ONCE FIRST: THAT ADDS IT TO FULLDEX	まず一度ゲームを選んでください: それでFULLDEXに追加されます
+Christmas Snow	クリスマスの雪
+Snow on the game list in December, with a snowflake button beside Search	12月はゲームリストに雪が降り、検索の横に雪の結晶のボタンが出ます
+In December, snow falls on the game list's background and slowly builds up behind the cards.	12月はゲームリストの背景に雪が降り、カードの後ろに少しずつ積もります。
+On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	オン: 検索の横の雪の結晶のボタンで、雪を止めたりまた降らせたりできます。オフ: 一年中、雪もボタンもありません。選ぶと切り替わります。

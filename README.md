@@ -62,7 +62,7 @@ picture. Made from your own dump, in beta on Windows, Linux, Android and Switch.
 <td width="50%"><img src="docs/screenshots/feature-flight.gif" alt="Free Flight: flying over the map on a Pokémon" width="100%"><br><b>Free Flight.</b><br>Fly over the map yourself in every DS and GBA game, and land wherever you like.</td>
 </tr>
 <tr>
-<td width="50%"><img src="docs/screenshots/feature-themes.gif" alt="Launcher themes from the Theme Gallery" width="100%"><br><b>Fully customisable. Make it yours.</b><br>Themes from the Theme Gallery, your own colours and backgrounds, and four layouts.</td>
+<td width="50%"><img src="docs/screenshots/feature-themes.gif" alt="Launcher themes from the Theme Gallery" width="100%"><br><b>Fully customisable. Make it yours.</b><br>Themes from the Theme Gallery, your own colours and backgrounds, and five layouts, including Spotlight and a Switch-style Handheld home.</td>
 <td width="50%"><img src="docs/screenshots/feature-hub.gif" alt="The Hub: moving Pokémon between games" width="100%"><br><b>The Hub.</b><br>Cloud saves through your own Google Drive or WebDAV, moving Pokémon between your games, trades and one Pokédex.</td>
 </tr>
 <tr>
@@ -478,6 +478,14 @@ game's title ID (about 1.7 GB; your file is not changed), because the 3DS progra
 games' own title IDs, and then builds it as above. For now the 3DS program's Companion shows the
 wrong Party, Bag and Pokédex for them; Location and the Mini Map are right.
 
+**Older 3DS ROM hacks** (Rising Ruby, Sinking Sapphire and others made for Luma3DS or Azahar; Windows and
+Linux): put the hack's folder, with `luma/titles/<title ID>` or `mods/<title ID>` inside it, in your ROMs
+folder beside your own decrypted `.3ds` of its game, for example `ROMs/Rising Ruby/luma/titles/000400000011C400/`.
+It is listed in the **3DS Beta** and **Romhacks** tabs under the folder's name, with a save of its own, and plays
+over your dump (its `romfs` files, `code.bin`, `code.ips`, `code.bps` and `exheader.bin`); its code is built once
+as above. A hack made into a `.3ds` that kept its game's title ID is told apart by the title in its icon. A
+`luma` or `mods` folder put straight in the ROMs folder changes the game itself, not a hack of its own.
+
 It is a beta: back up your saves, and please [report](#reporting-a-bug) anything that goes wrong.
 
 **Custom 3DS textures:** the runtime accepts Citra-style PNG replacements in the
@@ -499,7 +507,8 @@ separately; compatibility of the individual packs requested in #266 still needs 
   DexNav and Nuzlocke level caps.
 - **The Hub:** cloud saves, moving Pokémon between your games, trading, and one Pokédex across all
   of them.
-- **Your own look and ROM hacks:** themes, colours and backgrounds for the game list, and the ROM hacks built on these games.
+- **Your own look and ROM hacks:** themes, colours and backgrounds for the game list, five layouts
+  (Sidebar, Grid, Tiles, Spotlight and Handheld) with each game's trainer, Pokédex and hours, and the ROM hacks built on these games.
 - What changed in each update: [Releases](../../releases).
 
 ### Settings

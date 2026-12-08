@@ -94,6 +94,7 @@
 #include "companion_gen4_bosses.h" // (HeartGold/SoulSilver and Platinum's)
 #include "companion_panel.h"
 #include "companion_battle.h"
+#include "companion_catch.h"
 #include "optional_features.h"
 #include "gba_slot.h"
 #include "nuzlocke_tracker.h"
@@ -103,6 +104,7 @@
 #include "ds_zoom.h"
 #include <bitset>
 #include "state_slots.h"
+#include "state_when.h"
 #include "auto_state.h"
 #include "CRC32.h"
 #include "rewind_history.h"
@@ -124,6 +126,14 @@
 #include "emuthread.h"
 #include "pc_launcher.h"
 
+// BATTLE INFO's hits to faint ("KO", "2 hits", "2-3 hits"), in the menus' language.
+static std::string HitsText(const CompanionBattle::Hits& h)
+{
+    if (!h.known) return "";
+    if (h.most == 1) return UiLang::Tr("KO");
+    if (h.fewest == h.most) return UiLang::F("{0} hits", { std::to_string(h.most) });
+    return UiLang::F("{0}-{1} hits", { std::to_string(h.fewest), std::to_string(h.most) });
+}
 // WORLD ON GPU, the widescreen world drawn by the graphics chip (melonDS/src/GPU3D_WideGpu.h):
 // deko3D on the Switch, OpenGL on a PC (EGL on Linux, WGL on Windows).
 #if defined(SSR_DEKO3D) || (defined(SSR_GPU3D) && !defined(__SWITCH__))
@@ -1909,8 +1919,10 @@ struct Settings : OptionalFeatures
     bool fastLock = false; // pause-menu FAST FORWARD, retained for the next launch
     bool autoState = true, autoResume = true; // (on for a new player: Continue opens where they left; the in-game save is kept)
     int screenFilter=0;
+    int hudLayout=0; // HUD LAYOUT (from PokeDaisy 1.7.1's HUD presets): 0 COLUMN (the cards and the minimap down the left), 1 CORNERS (the minimap top right), 2 PARTY ONLY, 3 MAP ONLY
     bool companionOverlay=false,partyHud=true; // (the HUD on for a new player: the companion is seen from the start)
     float companionX=-1,companionY=-1; // (where the Companion Window was dragged; -1: its own place)
+    float hudX=-1,hudY=-1,mapX=-1,mapY=-1; // (where the HUD's cards and its minimap were dragged, as parts of the screen; -1: their own places)
     // STATUS BAR: a slim strip at the top while you play: the area, Poke Balls, the time, the battery.
     bool statusBar=false;
     bool webCompanion=false; // (WEB COMPANION: the companion served to a browser on the network)
@@ -2067,12 +2079,15 @@ struct Settings : OptionalFeatures
             else if (k == "rewind_mb") rewindMb = v=="128"?128:v=="64"?64:0;
             else if (k == "companion_overlay") companionOverlay=v=="1";
             else if (k == "companion_pos") { if (sscanf(v.c_str(), "%f,%f", &companionX, &companionY) != 2 || companionX > 1 || companionY > 1) companionX = companionY = -1; }
+            else if (k == "hud_pos") { if (sscanf(v.c_str(), "%f,%f", &hudX, &hudY) != 2 || hudX > 1 || hudY > 1) hudX = hudY = -1; }
+            else if (k == "hud_map_pos") { if (sscanf(v.c_str(), "%f,%f", &mapX, &mapY) != 2 || mapX > 1 || mapY > 1) mapX = mapY = -1; }
             else if (k == "party_hud") partyHud=v=="1";
             else if (k == "status_bar") statusBar=v=="1";
             else if (k == "web_companion") webCompanion=v=="1";
             else if (k == "live_glass") liveGlass=v=="1";
             else if (k == "ui_size") uiSize=v;
             else if (k == "screen_filter") screenFilter=std::clamp(atoi(v.c_str()),0,2);
+            else if (k == "hud_layout") hudLayout=std::clamp(atoi(v.c_str()),0,3);
             else if (k == "smart_fast") smartFast = v=="1";
             else if (k == "busy_fast") busyFast = v=="1";
             else if (k == "music_through_jingles") musicThroughJingles = v=="1";
@@ -2121,12 +2136,33 @@ struct Settings : OptionalFeatures
     // RetroAchievements account is never per game: it still goes to the global file.
     std::string gamePath, globalPath;
 
+    // The launcher's own lines in settings.cfg, which this does not read (FOLDERS' layout, the version
+    // last seen, FIRST START done, Steam, the cover art key...): kept as they were when it is written
+    // again. Without this the first game played after a fresh install took them out, and FOLDERS went
+    // back to the classic layout.
+    static std::string LauncherLines(const std::string& path)
+    {
+        static const char* const keys[] = { "folders_layout", "folders_moved", "launcher_tab2", "more_roms", "seen_version",
+                                            "setup_done", "sgdb_key", "steam_account", "steam_shortcuts" };
+        std::ifstream in(path);
+        std::string out;
+        for (std::string l; std::getline(in, l);)
+        {
+            const size_t eq = l.find('=');
+            if (eq == std::string::npos) continue;
+            for (const char* k : keys)
+                if (l.compare(0, eq, k) == 0 && eq == std::string(k).size()) { out += l + "\n"; break; }
+        }
+        return out;
+    }
     void Save(const std::string& path) const
     {
         if (readOnly) return;
         if (!gamePath.empty() && path == globalPath) { SaveGame(); return; }
+        const std::string kept = LauncherLines(path);
         std::ofstream f(path);
         Write(f);
+        f << kept;
     }
     void SaveGame() const
     {
@@ -2135,8 +2171,10 @@ struct Settings : OptionalFeatures
         if (base.ra.on != ra.on || base.ra.user != ra.user || base.ra.token != ra.token)
         {
             base.ra = ra;
+            const std::string kept = LauncherLines(globalPath);
             std::ofstream g(globalPath);
             base.Write(g);
+            g << kept;
         }
         std::ostringstream mine, all;
         Write(mine);
@@ -2192,12 +2230,15 @@ struct Settings : OptionalFeatures
         f << "rewind_mb=" << rewindMb << "\n";
         f << "companion_overlay=" << companionOverlay << "\n";
         if (companionX >= 0 && companionY >= 0) f << "companion_pos=" << companionX << "," << companionY << "\n";
+        if (hudX >= 0 && hudY >= 0) f << "hud_pos=" << hudX << "," << hudY << "\n";
+        if (mapX >= 0 && mapY >= 0) f << "hud_map_pos=" << mapX << "," << mapY << "\n";
         f << "party_hud=" << partyHud << "\n";
         f << "status_bar=" << statusBar << "\n";
         f << "web_companion=" << webCompanion << "\n";
         f << "live_glass=" << liveGlass << "\n";
         f << "ui_size=" << uiSize << "\n";
         f << "screen_filter=" << screenFilter << "\n";
+        f << "hud_layout=" << hudLayout << "\n";
         if (!gbaLcd.empty()) f << "gba_lcd=" << gbaLcd << "\n";
         SaveExtras(f);
         f << "smart_fast=" << smartFast << "\n";
@@ -2815,6 +2856,17 @@ int main(int argc, char** argv)
     // RETRY LAST BATTLE (the load page): a state made as each battle starts, to go back to its
     // start after a loss or a bad turn. Loaded as LOAD STATE does: the in-game save kept as it is.
     const std::string battleRetryState = quickState + ".battle";
+    // UNDO TURN (the load page, in a battle; idea from PokeDaisy 1.7.1): a state taken in memory each time the battle
+    // asks for a command (FIGHT / BAG / POKEMON / RUN) after a turn has played, this turn's and the last one's. Kept in
+    // memory only (nothing written each turn); written to <state>.turn and loaded as LOAD STATE when chosen.
+    struct TurnStates
+    {
+        std::shared_ptr<std::vector<uint8_t>> now, last; // (this turn's start and the one before, as SAVE STATE's file holds them)
+        bool menuWas = false, turnPlayed = false;
+        uint32_t menuAt = 0;
+        void Clear() { now.reset(); last.reset(); menuWas = false; turnPlayed = false; menuAt = 0; }
+    } turnStates;
+    const std::string turnUndoState = quickState + ".turn";
     const std::string autoStatePath = AutoState::Path(quickState, autoRomCrc, autoRomBytes);
     // (RESUME ON START never resumes over a save that changed since the auto state was made: a save
     // imported, restored from a backup, synced from the cloud or played on another device. The game
@@ -7019,10 +7071,26 @@ int main(int argc, char** argv)
     // screen the two are drawn on, in the same units as the touches.)
     int fpsRect[4] = {}, overlayW = 0, overlayH = 0;
     bool dragFps = false;
+    // (The HUD's cards [0] and its minimap [1], where they are drawn; dragHud: 1 or 2 while one is held.)
+    int hudRect[2][4] = {}, dragHud = 0;
+    // (The HUD drawn again in full while a part of it is dragged and once it is let go: a part sent
+    // again only where it was and is left bits of the minimap along a quick drag on a phone.)
+    bool hudRedraw = false;
+    auto hudTouch = [&](float x, float y) {
+        for (int i = 1; i >= 0; i--) // (the minimap first: it can be dragged over the cards)
+        {
+            const int* r = hudRect[i];
+            if (r[2] <= 0 || x < r[0] || y < r[1] || x >= r[0] + r[2] || y >= r[1] + r[3]) continue;
+            liveGrabX = x; liveGrabY = y; livePanelX0 = (float)r[0]; livePanelY0 = (float)r[1];
+            liveDragged = false; liveGrabTab = -1; dragFps = false; dragHud = i + 1;
+            return true;
+        }
+        return false;
+    };
     auto fpsTouch = [&](float x, float y) {
         if (fpsRect[2] <= 0 || x < fpsRect[0] || y < fpsRect[1] || x >= fpsRect[0] + fpsRect[2] || y >= fpsRect[1] + fpsRect[3]) return false;
         liveGrabX = x; liveGrabY = y; livePanelX0 = (float)fpsRect[0]; livePanelY0 = (float)fpsRect[1];
-        liveDragged = false; liveGrabTab = -1; dragFps = true;
+        liveDragged = false; liveGrabTab = -1; dragFps = true; dragHud = 0;
         return true;
     };
     auto liveTouch = [&](float x, float y) {
@@ -7032,7 +7100,7 @@ int main(int argc, char** argv)
             if (x >= liveTabRects[i][0] && x < liveTabRects[i][0] + liveTabRects[i][2] && y >= liveTabRects[i][1] && y < liveTabRects[i][1] + liveTabRects[i][3])
                 liveGrabTab = i;
         liveGrabX = x; liveGrabY = y; livePanelX0 = (float)livePanel[0]; livePanelY0 = (float)livePanel[1];
-        liveDragged = false; dragFps = false;
+        liveDragged = false; dragFps = false; dragHud = 0;
         return true;
     };
     auto liveDragMove = [&](float x, float y) {
@@ -7040,16 +7108,19 @@ int main(int argc, char** argv)
         if (w <= 0 || h <= 0) return;
         if (!liveDragged && std::hypot(x - liveGrabX, y - liveGrabY) < std::min(w, h) * 0.02f) return;
         liveDragged = true;
-        const int* r = dragFps ? fpsRect : livePanel;
+        const int* r = dragFps ? fpsRect : dragHud ? hudRect[dragHud - 1] : livePanel;
         const float nx = std::clamp(livePanelX0 + x - liveGrabX, 0.0f, (float)std::max(0, w - r[2]));
         const float ny = std::clamp(livePanelY0 + y - liveGrabY, 0.0f, (float)std::max(0, h - r[3]));
         if (dragFps) { cfg.fpsX = nx / w; cfg.fpsY = ny / h; }
+        else if (dragHud == 1) { cfg.hudX = nx / w; cfg.hudY = ny / h; }
+        else if (dragHud == 2) { cfg.mapX = nx / w; cfg.mapY = ny / h; }
         else { cfg.companionX = nx / w; cfg.companionY = ny / h; }
     };
     auto liveDragEnd = [&]() {
         if (liveDragged) cfg.Save(opt.config);
-        else if (liveGrabTab >= 0 && !dragFps) { liveTab = liveGrabTab; liveTabBeforeBattle = -1; }
-        liveDragged = false; liveGrabTab = -1; dragFps = false;
+        if (dragHud) hudRedraw = true;
+        else if (liveGrabTab >= 0 && !dragFps && !dragHud) { liveTab = liveGrabTab; liveTabBeforeBattle = -1; }
+        liveDragged = false; liveGrabTab = -1; dragFps = false; dragHud = 0;
     };
     unsigned companionVersion = 0; // (counts the reads: the live companion redraws its picture when it changes)
     auto readCompanion = [&](bool requested=false) {
@@ -7141,6 +7212,7 @@ int main(int argc, char** argv)
                 m.type2 = companionMetadata.Type(mon.species, 1);
                 if (m.type2 == m.type1) m.type2 = -1;
                 if (mon.nature >= 0 && mon.nature < 25) m.nature = natures[mon.nature];
+                m.pokerus = (mon.pokerus & 0x0F) ? 1 : (mon.pokerus & 0xF0) ? 2 : 0;
                 if (mon.ability > 0 && mon.ability < (int)companionMetadata.abilities.size()) m.ability = title(companionMetadata.abilities[mon.ability]);
                 for (int i = 0; i < 6; i++) { m.stats[i] = mon.stats[i]; m.iv[i] = mon.iv[i]; m.ev[i] = mon.ev[i]; }
                 for (int i = 0; i < 4; i++)
@@ -7442,7 +7514,7 @@ int main(int argc, char** argv)
     enum
     {
         M_RESUME, M_GBASLOT, M_LAYOUT, M_BATTLELAYOUT, M_SMALLSIDE, M_SMALLPLACE, M_SMALLSIZE, M_LARGE, M_FPS60, M_FULLSCREEN, M_SMOOTH, M_WIDE, M_WIDEMAP, M_BATTLEBUTTONS, M_NAVSTYLE, M_ENCSHOWN, M_REPELPROMPT, M_LEVELCAPWARN,
-        M_WIDELINES, M_AUTODETAIL, M_WIDEGPU, M_GPU3D, M_SHOWFPS, M_FPS_SIZE, M_FPS_STYLE, M_FPS_COLOUR, M_FPS_RESET, M_COMPANION_RESET, M_BUTTONS, M_PADTOUCH, M_SELECTCOMBOS, M_EMULATION,
+        M_WIDELINES, M_AUTODETAIL, M_WIDEGPU, M_GPU3D, M_SHOWFPS, M_FPS_SIZE, M_FPS_STYLE, M_FPS_COLOUR, M_FPS_RESET, M_COMPANION_RESET, M_HUD_RESET, M_BUTTONS, M_PADTOUCH, M_SELECTCOMBOS, M_EMULATION,
         M_CONTROLS, M_TOUCHLAYOUT, M_TOUCHFADE, M_TOUCHBUZZ, M_TOUCHLOOK, M_PCENTER, M_STARTBTN, M_FAST, M_FFLOWRES, M_SAVESTATE, M_LOADSTATE, M_RESET, M_QUIT, M_DIAGNOSTICS,
         M_DISPLAY, M_LANGUAGE, M_SOUND, M_GRAPHICS, M_CONTROLMENU, M_BACK, M_CHEATS, M_NOTHING, M_PER_GAME,
         M_VOLUME, M_MUSIC, M_EFFECTS, M_MUSICQUIET, M_SONGNAMES, M_FFMUTE, M_FFMUSIC, M_ASPECT, M_RA, M_RA_ON, M_RA_ACCOUNT, M_RA_GAME, M_RA_LOGIN, M_RA_TYPED, M_RA_CANCEL, M_RA_BANNER, M_BOTHVER, M_HMANYWHERE,
@@ -7454,7 +7526,7 @@ int main(int argc, char** argv)
         M_QUIT_YES, M_RESET_YES, // (QUIT GAME / RESET GAME asked first: PAGE_QUIT_CONFIRM)
         M_SHORTCUTS, // (CONTROLS: Fulldex's own four shortcuts, opening KEYS AND BUTTONS at them)
         M_EXTRAS, M_EXTRA0=92000, M_EXTRA_END=92007, M_PLAYBACK=93000, M_FAST_SPEED, M_SMART_FAST, M_SLOW_MOTION, M_CLOCK_SHIFT, M_REWIND_MB, M_REWIND, M_TURBO_A, M_SCREEN_FILTER, M_COMPANION_OVERLAY, M_PARTY_HUD, M_STATUS_BAR, M_WEB_COMPANION, M_LIVE_GLASS, M_FAST_BUTTON, M_ZOOM, M_ZOOM_TEXT,
-        M_STATES, M_SLOT_SAVE, M_SLOT_LOAD, M_SLOT_PREVIOUS, M_UNDO_LOAD, M_RETRY_BATTLE, M_AUTO_STATE, M_AUTO_RESUME, M_BUSY_FAST, M_MUSIC_JINGLES,
+        M_STATES, M_SLOT_SAVE, M_SLOT_LOAD, M_SLOT_PREVIOUS, M_UNDO_LOAD, M_RETRY_BATTLE, M_AUTO_STATE, M_AUTO_RESUME, M_BUSY_FAST, M_MUSIC_JINGLES, M_UNDO_TURN, M_CBOXES, M_HUD_LAYOUT,
         M_KEY0=94000, M_KEY_LAYER=94900, M_KEY_SPACE, M_KEY_DEL, M_KEY_DONE, M_KEY_SYMBOLS, // (the keyboard's keys, Menu::keyGrid: SEARCH, the log in)
         M_FLY0=96000, M_FREEFLIGHT=95990, M_CFORM0=97000, M_RELEARN0=99500, M_FORGET0=99600, M_EDIT0=99700, M_ITEMCOUNT=99780, M_MONEY=99781, M_CPARTY0=80000, M_CDEX0=81000, M_CITEM0=83000, M_RRESULT0=86000, M_SLOT0=90000, M_GUIDE0=91000, M_CGUIDE_GYM0=91100,
         M_BACKUP0 = 70000,
@@ -7463,7 +7535,7 @@ int main(int argc, char** argv)
         M_CHEAT_ON = 49000, // ON NOW: every cheat that is on, from any folder
         M_CFOLDER0 = 50000  // (M_CFOLDER0 + i: folder i of the cheat database)
     };
-    enum { PAGE_MAIN, PAGE_KEYS, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_CHEATS, PAGE_RA, PAGE_SOUND, PAGE_RA_LIST, PAGE_RA_DETAIL, PAGE_CSEARCH, PAGE_CDETAIL, PAGE_CINFO, PAGE_BACKUPS, PAGE_RESTORE_CONFIRM, PAGE_LOAD_CONFIRM, PAGE_MATCHUPS, PAGE_COMPANION, PAGE_CPARTY, PAGE_CMON, PAGE_CBAG, PAGE_CDEX, PAGE_CDEXDETAIL, PAGE_CLOCATION, PAGE_PLAYBACK, PAGE_STATES, PAGE_SLOT, PAGE_CBATTLE, PAGE_CGUIDE, PAGE_CGUIDEENTRY, PAGE_NUZLOCKE, PAGE_SHINY, PAGE_RUN_CONFIRM, PAGE_QUICK_ACTIONS, PAGE_EXTRAS, PAGE_CITEM, PAGE_REFERENCE, PAGE_RSEARCH, PAGE_RDETAIL, PAGE_CMAP, PAGE_CENCOUNTERS, PAGE_HUB_SAVE, PAGE_HUB_LOAD, PAGE_HUB_CHEATS, PAGE_HUB_SETTINGS, PAGE_HUB_QUIT, PAGE_QUIT_CONFIRM, PAGE_SLOT_REPLACE, PAGE_FLY, PAGE_DIAGNOSTICS, PAGE_CEDIT, PAGE_COUNT };
+    enum { PAGE_MAIN, PAGE_KEYS, PAGE_DISPLAY, PAGE_GRAPHICS, PAGE_CONTROLS, PAGE_CHEATS, PAGE_RA, PAGE_SOUND, PAGE_RA_LIST, PAGE_RA_DETAIL, PAGE_CSEARCH, PAGE_CDETAIL, PAGE_CINFO, PAGE_BACKUPS, PAGE_RESTORE_CONFIRM, PAGE_LOAD_CONFIRM, PAGE_MATCHUPS, PAGE_COMPANION, PAGE_CPARTY, PAGE_CMON, PAGE_CBAG, PAGE_CDEX, PAGE_CDEXDETAIL, PAGE_CLOCATION, PAGE_PLAYBACK, PAGE_STATES, PAGE_SLOT, PAGE_CBATTLE, PAGE_CGUIDE, PAGE_CGUIDEENTRY, PAGE_NUZLOCKE, PAGE_SHINY, PAGE_RUN_CONFIRM, PAGE_QUICK_ACTIONS, PAGE_EXTRAS, PAGE_CITEM, PAGE_REFERENCE, PAGE_RSEARCH, PAGE_RDETAIL, PAGE_CMAP, PAGE_CENCOUNTERS, PAGE_HUB_SAVE, PAGE_HUB_LOAD, PAGE_HUB_CHEATS, PAGE_HUB_SETTINGS, PAGE_HUB_QUIT, PAGE_QUIT_CONFIRM, PAGE_SLOT_REPLACE, PAGE_FLY, PAGE_DIAGNOSTICS, PAGE_CEDIT, PAGE_CBOXES, PAGE_COUNT };
     // UI SIZE's values (Settings::uiSize, ui.h UiScaleFor), in the picker's order; and the height
     // of the display the window is on, which "auto" goes by (not the window's own: a small window on
     // a large screen keeps the menus as they were).
@@ -7825,8 +7897,14 @@ int main(int argc, char** argv)
             if (!saving && StateSlots::Exists(battleRetryState))
             {
                 pill(M_RETRY_BATTLE, "RETRY LAST BATTLE", Glass::I_REWIND);
-                menu.items.back().value = StateSlots::Friendly(battleRetryState);
+                menu.items.back().value = StateSlots::Local(StateSlots::Friendly(battleRetryState));
                 menu.items.back().desc = "Back to the start of the last battle, to try it again. Your in-game save stays as it is.";
+            }
+            // (UNDO TURN: while the battle asks for a command, back to the turn before; during a turn, back to its start.)
+            if (!saving && battleSceneNow && (turnStates.menuWas ? turnStates.last : turnStates.now))
+            {
+                pill(M_UNDO_TURN, "UNDO TURN", Glass::I_REWIND);
+                menu.items.back().desc = "Back to the start of the last turn in this battle, to choose again. Your in-game save stays as it is.";
             }
             if (!opt.noSave) pill(M_BACKUPS, "SAVE BACKUPS", Glass::I_LOAD);
             add(M_EXTRA0 + 2, "THUMBNAILS", "");
@@ -7836,7 +7914,7 @@ int main(int argc, char** argv)
             // (Each card: its label, when it was made and its picture.)
             auto card = [&](int id, const std::string& label, const std::string& path)
             {
-                add(id, label.c_str(), StateSlots::Friendly(path), true);
+                add(id, label.c_str(), StateSlots::Local(StateSlots::Friendly(path)), true);
                 MenuItem& it = menu.items.back();
                 it.kind = Menu::K_SLOT;
                 // (Its picture: the top screen of the two saved beside the state, if it is the
@@ -8407,12 +8485,12 @@ int main(int argc, char** argv)
             if(StateSlots::Exists(path+".previous"))add(M_SLOT_PREVIOUS,"LOAD PREVIOUS","");
             add(M_BACK,"BACK","");
         }
-        else if ((menuPage >= PAGE_COMPANION && menuPage <= PAGE_CLOCATION) || menuPage==PAGE_CEDIT || menuPage==PAGE_CBATTLE || menuPage==PAGE_CGUIDE || menuPage==PAGE_CGUIDEENTRY || menuPage==PAGE_CITEM || menuPage==PAGE_REFERENCE || menuPage==PAGE_RDETAIL || menuPage==PAGE_CMAP || menuPage==PAGE_CENCOUNTERS || menuPage==PAGE_FLY)
+        else if ((menuPage >= PAGE_COMPANION && menuPage <= PAGE_CLOCATION) || menuPage==PAGE_CEDIT || menuPage==PAGE_CBOXES || menuPage==PAGE_CBATTLE || menuPage==PAGE_CGUIDE || menuPage==PAGE_CGUIDEENTRY || menuPage==PAGE_CITEM || menuPage==PAGE_REFERENCE || menuPage==PAGE_RDETAIL || menuPage==PAGE_CMAP || menuPage==PAGE_CENCOUNTERS || menuPage==PAGE_FLY)
         {
             auto info = [&](const std::string& text, const char* shortLabel = nullptr) {
                 // (On a settings page one row (shortLabel, else the words), the words in the preview;
                 // on an old list, lines.)
-                if (menu.style == 1) { add(M_NOTHING,shortLabel?shortLabel:text.c_str(),"",true); menu.items.back().kind = Menu::K_PLAIN; menu.items.back().desc = text; return; }
+                if (menu.style == 1) { add(M_NOTHING,shortLabel?shortLabel:text.c_str(),"",true); menu.items.back().kind = Menu::K_PLAIN; menu.items.back().desc = UiLang::Tr(text); return; } // (the preview's words in the menu's language too)
                 for (const auto& line : Cheats::Lines(text,38)) add(M_NOTHING,line.c_str(),"",true);
             };
             auto species = [&](int id) { return companionMetadata.Species(id); };
@@ -8608,6 +8686,16 @@ int main(int argc, char** argv)
                 section("WHILE YOU PLAY", Glass::I_WINDOW);
                 toggle(M_PARTY_HUD, "HUD", Glass::I_PEOPLE, Menu::P_NONE, cfg.partyHud,
                        "Your party's levels and HP, and a small map with you on it, in a corner while you play.", "Hidden while the Companion Window is on.");
+                if (cfg.partyHud)
+                {
+                    picker(M_HUD_LAYOUT, "HUD LAYOUT", Glass::I_GRID, Menu::P_NONE, { "COLUMN", "CORNERS", "PARTY ONLY", "MAP ONLY" }, std::clamp(cfg.hudLayout, 0, 3),
+                           "Where the HUD goes: the party and the minimap down the left, the minimap in the top right corner, or only one of them.",
+                           "As PokeDaisy's HUD layouts.");
+                    add(M_HUD_RESET, "RESET POSITION", "");
+                    menu.items.back().icon = Glass::I_PEOPLE;
+                    menu.items.back().kind = Menu::K_ACTION;
+                    menu.items.back().desc = "Drag the HUD's party cards or its minimap with a finger or the mouse to move them. This puts them back in their places.";
+                }
                 toggle(M_STATUS_BAR, "STATUS BAR", Glass::I_GLOBE, Menu::P_NONE, cfg.statusBar,
                        "A slim strip at the top of the game: where you are, your Poke Balls, the time and the battery.", "As PokeDaisy's.");
                 {
@@ -8640,6 +8728,11 @@ int main(int argc, char** argv)
                          "Every pocket of your bag. Open an item for what the game says about it.", "View only: use items through the game.");
                     link(M_CLOCATION, "LOCATION", Glass::I_GLOBE, Menu::P_CPLACE, Cheats::Fit(companionMetadata.PlaceName(snap.map), 16),
                          "Where you are on the region's map, and what can be caught here.");
+                    // (BOXES, from PokeDaisy 1.7.1: the PC's boxes as the save in memory has them; Diamond, Pearl, Platinum,
+                    // HeartGold, SoulSilver, Black, White, Black 2 and White 2, not the HG-Engine hacks.)
+                    if (snap.saveBase && companionProfile.maxSpecies <= (companionProfile.gen5 ? 649 : 493))
+                        link(M_CBOXES, "BOXES", Glass::I_GRID, Menu::P_NONE, "",
+                             "Every Pok\xC3\xA9" "mon in your PC's boxes, as your game has them now.", "View only: move them through the game's PC.");
                     link(M_CBATTLE, "BATTLE INFO", Glass::I_SPARKLE, cv.battle.empty() ? Menu::P_NONE : Menu::P_CBATTLE, cv.battle.empty() ? "" : "IN BATTLE",
                          "During a battle: the Pok\xC3\xA9" "mon on the field and how types match up.", "Type matchups only: abilities and items are not counted.");
                 }
@@ -8770,6 +8863,49 @@ int main(int argc, char** argv)
                         if(record.place!=companionReferenceId||record.encounter<0||!shownSets.insert(record.encounter).second)continue;
                         section(UiLang::F("WILD POKEMON  (MAP {0})",{std::to_string(map)}).c_str(),Glass::I_POKEBALL);
                         for(const auto& entry:companionMetadata.EncounterLines(map))row(entry,"");
+                    }
+                }
+            }
+            else if (menuPage == PAGE_CBOXES)
+            {
+                // BOXES: each box with Pokemon in it, the one the PC is on first, its Pokemon as rows (their icons from the
+                // ROM, the level worked out from their experience). Read when the page opens: about 100 KB of the save.
+                settingsPage(Glass::I_GRID);
+                const auto boxes = Companion::ReadBoxes(companionProfile, companionSnapshot.saveBase, [&](uint32_t at, void* out, size_t count) {
+                    if (!Companion::MainRange(at, count) || !nds->MainRAM) return false;
+                    const size_t offset = at - 0x02000000;
+                    if (offset + count > (size_t)nds->MainRAMMask + 1) return false;
+                    memcpy(out, nds->MainRAM + offset, count);
+                    return true;
+                });
+                if (!boxes.ok) info("YOUR BOXES SHOW HERE ONCE YOUR GAME HAS LOADED ITS SAVE.", "NOT READ YET");
+                else
+                {
+                    int total = 0;
+                    for (const auto& b : boxes.boxes) total += (int)b.mons.size();
+                    menu.headerNote = UiLang::F("{0} POKEMON", { std::to_string(total) });
+                    for (int k = 0; k < (int)boxes.boxes.size(); k++)
+                    {
+                        const int bi = (boxes.current + k) % (int)boxes.boxes.size();
+                        const auto& box = boxes.boxes[bi];
+                        if (box.mons.empty() && bi != boxes.current) continue;
+                        const std::string bname = box.name.empty() ? UiLang::F("BOX {0}", { std::to_string(bi + 1) }) : box.name;
+                        section((bname + "  (" + std::to_string(box.mons.size()) + ")").c_str(), Glass::I_GRID);
+                        if (box.mons.empty()) info("THIS BOX IS EMPTY.", "EMPTY");
+                        for (const auto& m : box.mons)
+                        {
+                            const auto st = companionMetadata.Stats(m.species);
+                            const int level = Companion::LevelForExp(st.ok ? st.growth : 0, m.exp);
+                            std::string name = m.egg ? std::string("Egg") : CleanFont::Title(m.nickname.empty() ? species(m.species) : m.nickname);
+                            if (!m.egg && !m.nickname.empty() && CompanionBattle::Upper(m.nickname) != CompanionBattle::Upper(species(m.species)))
+                                name += "  (" + CleanFont::Title(species(m.species)) + ")";
+                            add(M_NOTHING, name.c_str(), m.egg ? "" : "Lv " + std::to_string(level), true);
+                            MenuItem& it = menu.items.back();
+                            it.kind = Menu::K_PLAIN;
+                            it.icon = Glass::I_POKEBALL;
+                            if (m.item) it.sub = UiLang::F("Holding {0}", { CleanFont::Title(companionMetadata.ItemName(m.item)) });
+                            it.desc = "In your PC. Withdraw it at a Pok\xC3\xA9" "mon Center's PC to use it.";
+                        }
                     }
                 }
             }
@@ -9247,6 +9383,9 @@ int main(int argc, char** argv)
                 const auto& snap = companionSnapshot;
                 auto title = [](const std::string& t) { return CleanFont::Title(t); };
                 const char* staticTip = "Damage: a share of the target's HP, from both Pok\xC3\xA9" "mon's stats and stat changes. Not counted: weather, items, critical hits, most abilities.";
+                // (Between a row's numbers. The tall letters of Japanese, Korean and Chinese are wider: one space
+                // each side, so a move's name keeps its room on a phone.)
+                const char* sep = UiLang::IsTall(UiLang::lang) ? " \xC2\xB7 " : "  \xC2\xB7  ";
                 if (!cv.battleMapped)
                 {
                     section("NOT IN THIS GAME YET", Glass::I_GAUGE);
@@ -9277,11 +9416,23 @@ int main(int argc, char** argv)
                         it.desc = snap.trainerBattle ? "The trainer's Pok\xC3\xA9" "mon you are fighting." : "The wild Pok\xC3\xA9" "mon you are fighting.";
                         it.tip = staticTip;
                     }
+                    // (BATTLE NUMBERS: who moves first, by Speed at its stage, a quarter while paralysed.)
+                    if (own.species)
+                    {
+                        const int order = CompanionBattle::TurnOrder(own, foe);
+                        if (order != -2)
+                        {
+                            const std::string who = order == 1 ? UiLang::Tr("You") : order == -1 ? f.name : UiLang::Tr("Speed tie");
+                            add(M_NOTHING, "MOVES FIRST", who, true);
+                            menu.items.back().desc = "Who moves first when both moves have the same priority (a quick move goes before). From each one's Speed and its stat changes; paralysis quarters it. Items and abilities that change Speed are not counted.";
+                        }
+                    }
                     // (Your Pokemon in battle, and its moves.)
                     if (own.species)
                     {
                         cv.mine = title(species(own.species));
                         section(UiLang::F("{0}'S MOVES", { CompanionBattle::Upper(species(own.species)) }).c_str(), Glass::I_GAUGE);
+                        const int bestSlot = CompanionBattle::BestMove(companionMetadata, own, foe);
                         for (int slot = 0; slot < 4; slot++)
                         {
                             if (!own.moves[slot]) continue;
@@ -9295,8 +9446,12 @@ int main(int argc, char** argv)
                             if (!m.note.empty()) mv.note = CleanFont::Title(m.note) + ".";
                             cv.moves.push_back(mv);
                             std::string value = mv.category == 2 ? std::string("Status") : mv.pp == 0 ? std::string("No PP") : MatchText(mv.percent);
-                            const std::string dmg = mv.category == 2 ? "" : CompanionBattle::DamageText(CompanionBattle::DamageOf(own.moves[slot], companionMetadata, own, foe));
-                            if (!dmg.empty() && mv.pp != 0) value += "  \xC2\xB7  " + dmg;
+                            const auto damage = CompanionBattle::DamageOf(own.moves[slot], companionMetadata, own, foe);
+                            const std::string dmg = mv.category == 2 ? "" : CompanionBattle::DamageText(damage);
+                            if (!dmg.empty() && mv.pp != 0) value += sep + dmg;
+                            const std::string hits = mv.category == 2 || mv.pp == 0 ? "" : HitsText(CompanionBattle::HitsToFaint(damage, foe.hp));
+                            if (!hits.empty()) value += sep + hits;
+                            if (slot == bestSlot) value = UiLang::Tr("BEST") + sep + value;
                             add(M_NOTHING, mv.name.c_str(), value, true);
                             MenuItem& it = menu.items.back();
                             it.kind = Menu::K_LINK;
@@ -9319,11 +9474,45 @@ int main(int argc, char** argv)
                             {
                                 const auto m = CompanionBattle::Evaluate(foe.moves[slot], companionMetadata, foe, own);
                                 value = MatchText(m.known ? m.percent : -1);
-                                const std::string dmg = CompanionBattle::DamageText(CompanionBattle::DamageOf(foe.moves[slot], companionMetadata, foe, own));
-                                if (!dmg.empty()) value += "  \xC2\xB7  " + dmg;
+                                const auto damage = CompanionBattle::DamageOf(foe.moves[slot], companionMetadata, foe, own);
+                                const std::string dmg = CompanionBattle::DamageText(damage);
+                                if (!dmg.empty()) value += sep + dmg;
+                                const std::string hits = HitsText(CompanionBattle::HitsToFaint(damage, own.hp));
+                                if (!hits.empty()) value += sep + hits;
                             }
                             add(M_NOTHING, title(companionMetadata.Move(foe.moves[slot])).c_str(), value, true);
                             menu.items.back().tip = staticTip;
+                        }
+                    }
+                    // (CATCH CHANCE: a wild foe, each ball in the bag and its chance to catch it now.)
+                    {
+                        // (Test runs: SSR_TEST_CATCH=1 logs what the list is made from; =balls also lists a set of
+                        // balls as if they were in the bag, for pictures of the rows.)
+                        const char* testCatch = getenv("SSR_TEST_CATCH");
+                        Companion::Snapshot withBalls;
+                        if (testCatch && std::string(testCatch) == "balls")
+                        {
+                            withBalls = snap;
+                            for (int id : { 4, 3, 2, 6, 8, 9, 10, 1, 492, 493 }) withBalls.items.push_back({ id, 5, 6 });
+                        }
+                        const auto balls = CompanionCatch::Balls(companionMetadata, withBalls.battlers.empty() ? snap : withBalls);
+                        if (testCatch)
+                        {
+                            const auto st = companionMetadata.Stats(foe.species);
+                            fprintf(stderr, "[test] catch: %zu items, trainer %d, species %d, stats %d rate %d, %zu balls\n", snap.items.size(), (int)snap.trainerBattle, foe.species, (int)st.ok, st.catchRate, balls.size());
+                            for (size_t i = 0; i < snap.items.size() && i < 12; i++) fprintf(stderr, "[test]   item %d x%d pocket %d\n", snap.items[i].id, snap.items[i].quantity, snap.items[i].pocket);
+                        }
+                        if (!balls.empty())
+                        {
+                            section("CATCH CHANCE", Glass::I_GAUGE);
+                            for (const auto& b : balls)
+                            {
+                                const int pct = (int)std::lround(b.chance * 100.0);
+                                std::string value = b.chance >= 1.0 ? std::string("100%") : pct == 0 && b.chance > 0 ? std::string("<1%") : std::to_string(std::min(pct, 99)) + "%";
+                                const std::string label = title(companionMetadata.ItemName(b.item)) + "  x" + std::to_string(b.count);
+                                add(M_NOTHING, label.c_str(), value, true);
+                                menu.items.back().desc = "The chance this ball catches the foe now, from its HP, its condition and its catch rate, by the game's own formula. Balls whose bonus depends on the turn, the time or the place are not listed.";
+                            }
                         }
                     }
                     // (Your party: the best of each one's moves against the foe, the worst of the foe's
@@ -10401,6 +10590,7 @@ int main(int argc, char** argv)
         }
         if (!keep.empty()) nds->SetNDSSave(keep.data(), (u32)keep.size());
         rewindHistory.Clear();
+        turnStates.Clear(); // (UNDO TURN: the turns kept before the load are another timeline)
         pendingState=quickState;
         say("STATE LOADED");
         Achievements::Reset();
@@ -12439,7 +12629,7 @@ int main(int argc, char** argv)
                     }
                     // (The phone's own buttons first, even under the window or the counter.)
                     if(!menu.open&&ev.type==SDL_FINGERDOWN&&!(touchPad.visible&&touchPad.HitButton(fx,fy)!=TouchPad::NONE)&&
-                       ((cfg.showFps&&fpsTouch(fx,fy))||(cfg.companionOverlay&&liveTouch(fx,fy))))
+                       ((cfg.showFps&&fpsTouch(fx,fy))||(cfg.companionOverlay&&liveTouch(fx,fy))||(cfg.partyHud&&!cfg.companionOverlay&&hudTouch(fx,fy))))
                     {overlayFinger=true;overlayFingerId=ev.tfinger.fingerId;continue;}
                     // The pause menu takes taps on itself: a row is chosen and used at once (a
                     // setting changes: the left part of the box back, the rest forward); a tap
@@ -12583,7 +12773,8 @@ int main(int argc, char** argv)
                 {
                     int x=0,y=0,ow=0,oh=0,ww=0,wh=0;SDL_GetRendererOutputSize(renderer,&ow,&oh);SDL_GetWindowSize(window,&ww,&wh);
                     if(!menu.open&&ww>0&&wh>0&&((cfg.showFps&&fpsTouch((float)ev.button.x*ow/ww,(float)ev.button.y*oh/wh))||
-                       (cfg.companionOverlay&&liveTouch((float)ev.button.x*ow/ww,(float)ev.button.y*oh/wh))))
+                       (cfg.companionOverlay&&liveTouch((float)ev.button.x*ow/ww,(float)ev.button.y*oh/wh))||
+                       (cfg.partyHud&&!cfg.companionOverlay&&hudTouch((float)ev.button.x*ow/ww,(float)ev.button.y*oh/wh))))
                     {overlayMouse=true;(void)x;(void)y;}
                     // A quick click can go down and up between two frames, and the game, which reads the
                     // touch screen once a frame, never saw it (the Pokeathlon's START did nothing): a
@@ -13644,6 +13835,7 @@ int main(int argc, char** argv)
                 fprintf(stderr, "[settings] settings for: %s\n", cfg.gamePath.empty() ? "all games" : "this game");
                 break;
             case M_SCREEN_FILTER:cfg.screenFilter=(cfg.screenFilter+(dir<0?2:1))%3;cfg.Save(opt.config);break;
+            case M_HUD_LAYOUT:cfg.hudLayout=(cfg.hudLayout+(dir<0?3:1))%4;cfg.hudX=cfg.hudY=cfg.mapX=cfg.mapY=-1;cfg.Save(opt.config);break;
             case M_PLAYBACK:goPage(PAGE_PLAYBACK,M_FAST_SPEED);hit=-1;break;
             case M_FAST_BUTTON:
                 cfg.fastButtonToggle = !cfg.fastButtonToggle; cfg.Save(opt.config); fastButton.Block(); break;
@@ -13672,7 +13864,7 @@ int main(int argc, char** argv)
                 rewindHistory.Limit((size_t)cfg.rewindMb*1024*1024);cfg.Save(opt.config);break;
             case M_REWIND:
             {
-                auto bytes=rewindHistory.Pop();
+                auto bytes=rewindHistory.Pop();turnStates.Clear();
                 g_snapshotLoads++;
                 if(!bytes.empty())
                 {
@@ -13741,9 +13933,22 @@ int main(int argc, char** argv)
             case M_SLOT_PREVIOUS:pendingState=StateSlots::Path(quickState,stateSlot)+".previous";goPage(PAGE_LOAD_CONFIRM,M_BACK);hit=-1;break;
             case M_UNDO_LOAD:pendingState=undoLoadState;loadFromSlot=-1;goPage(PAGE_LOAD_CONFIRM,M_BACK);hit=-1;break;
             case M_RETRY_BATTLE:pendingState=battleRetryState;loadFromSlot=-1;goPage(PAGE_LOAD_CONFIRM,M_BACK);hit=-1;break;
+            case M_UNDO_TURN:
+            {
+                const auto blob = turnStates.menuWas ? turnStates.last : turnStates.now;
+                const bool kept = blob && StateSlots::Save(turnUndoState, [&](const std::string& temporary) {
+                    FILE* f = fopen(temporary.c_str(), "wb");
+                    if (!f) return false;
+                    bool ok = fwrite(blob->data(), 1, blob->size(), f) == blob->size();
+                    return fclose(f) == 0 && ok;
+                });
+                if (kept) { pendingState = turnUndoState; loadFromSlot = -1; goPage(PAGE_LOAD_CONFIRM, M_BACK); }
+                hit = -1; break;
+            }
             case M_COMPANION:
                 readCompanion(true);goPage(PAGE_COMPANION,M_CPARTY);hit=-1;break;
             case M_CPARTY:goPage(PAGE_CPARTY,-1);hit=-1;break;
+            case M_CBOXES:goPage(PAGE_CBOXES,-1);hit=-1;break;
             case M_PCENTER:
             {
                 bool battle=false;
@@ -13871,6 +14076,7 @@ int main(int argc, char** argv)
                 if(menuPage==PAGE_CGUIDEENTRY){goPage(PAGE_CGUIDE,M_GUIDE0+companionGuideChoice);hit=-1;break;}
                 if(menuPage==PAGE_CGUIDE){goPage(PAGE_COMPANION,M_CGUIDE);hit=-1;break;}
                 if(menuPage==PAGE_CBATTLE){goPage(PAGE_COMPANION,M_CBATTLE);hit=-1;break;}
+                if(menuPage==PAGE_CBOXES){goPage(PAGE_COMPANION,M_CBOXES);hit=-1;break;}
                 if(menuPage==PAGE_PLAYBACK){goPage(PAGE_MAIN,M_PLAYBACK);hit=-1;break;}
                 if(menuPage==PAGE_SLOT){goPage(PAGE_STATES,M_SLOT0+stateSlot);hit=-1;break;}
                 if(menuPage==PAGE_STATES){goPage(PAGE_MAIN,M_STATES);hit=-1;break;}
@@ -14060,6 +14266,7 @@ int main(int argc, char** argv)
             case M_FPS_COLOUR: cfg.fpsColour = (cfg.fpsColour + (dir < 0 ? 7 : 1)) % 8; cfg.Save(opt.config); break;
             case M_FPS_RESET: cfg.fpsX = cfg.fpsY = -1; cfg.Save(opt.config); break;
             case M_COMPANION_RESET: cfg.companionX = cfg.companionY = -1; cfg.Save(opt.config); break;
+            case M_HUD_RESET: cfg.hudX = cfg.hudY = cfg.mapX = cfg.mapY = -1; cfg.Save(opt.config); break;
 #ifndef __SWITCH__
             case M_BUTTONS:
                 cfg.byLabel = !cfg.byLabel;
@@ -14960,8 +15167,14 @@ int main(int argc, char** argv)
                     return;
                 }
             }
-            else if (strcmp(scene.name, "battle-submenu") != 0 && strcmp(scene.name, "summary") != 0 &&
-                     strcmp(scene.name, "naming") != 0)
+            // (Not while a battle goes on under the Bag, party, summary, or naming screens, nor in
+            // Platinum on the blank frames of the fades to and from them ("one-screen"): coming
+            // back, the foe stood in the middle of the screen for 300 frames and then glided out to
+            // its place again, as if the battle had just opened. The overworld after a battle resets it.)
+            else if ((!scene.name || (strcmp(scene.name, "battle-submenu") != 0 && strcmp(scene.name, "summary") != 0 &&
+                                      strcmp(scene.name, "naming") != 0)) &&
+                     !(pt.on && scene.name && (!strcmp(scene.name, "one-screen") ||
+                                               (funcWatchOn && funcWatch.Ran(pt.battle, 2)))))
                 battleWide.Reset();
             // (Not while the screen shows no 3D at all: its display off, or the 3D layer not
             // shown. Black 2 has that for a frame between CONTINUE and the season's screen, with
@@ -16742,6 +16955,34 @@ int main(int argc, char** argv)
                 }
             }
         }
+        // (UNDO TURN: a battle's command menu coming up after a turn has played (90 frames with no command or move menu):
+        // that turn's start kept, the one before kept as the last. A new battle starts afresh.)
+        if (inBattle && !fdNavBattleWas) turnStates.Clear();
+        if (!inBattle && fdNavBattleWas) turnStates.Clear();
+        if (inBattle && !opt.lockstep)
+        {
+            const bool command = std::strcmp(scene.name, "battle-cmd") == 0 || (bw2.battleCommand >= 0 && funcWatch.Ran(bw2.battleCommand, 1));
+            const bool moves = std::strcmp(scene.name, "battle-moves") == 0 || (bw2.battleMove >= 0 && funcWatch.Ran(bw2.battleMove, 1));
+            if (command || moves) turnStates.menuAt = frame;
+            else if (frame - turnStates.menuAt > 90) turnStates.turnPlayed = true;
+            if (command && !turnStates.menuWas && (turnStates.turnPlayed || !turnStates.now))
+            {
+                if (pipelined) emuThread.Wait();
+                Savestate st;
+                if (nds->DoSavestate(&st) && !st.Error)
+                {
+                    st.Finish();
+                    auto blob = std::make_shared<std::vector<uint8_t>>(4 + (size_t)st.Length());
+                    memcpy(blob->data(), &frame, 4);
+                    memcpy(blob->data() + 4, st.Buffer(), st.Length());
+                    turnStates.last = turnStates.now;
+                    turnStates.now = blob;
+                    turnStates.turnPlayed = false;
+                    fprintf(stderr, "[undo-turn] kept frame=%u (%s)\n", frame, turnStates.last ? "and the last turn's" : "first turn");
+                }
+            }
+            turnStates.menuWas = command;
+        }
         fdNavBattleWas = inBattle;
         if (fdNavBattleAt && frame >= fdNavBattleAt)
         {
@@ -17697,6 +17938,7 @@ int main(int argc, char** argv)
             char key[256];
             snprintf(key, sizeof(key), "%d%d%d %dx%d %d %lld", (int)cfg.companionOverlay, (int)cfg.partyHud, (int)cfg.statusBar, outW, outH, (int)lg.Ready(canvas), avoidSum);
             bool panelsNew = false;
+            if (hudRedraw || (dragHud && liveDragged)) { hudRedraw = false; liveKey.clear(); }
             if (liveKey != key || liveCanvas.w != outW || liveCanvas.h != outH)
             {
                 liveKey = key;
@@ -17823,14 +18065,52 @@ int main(int argc, char** argv)
                     k += m.name + ' ' + std::to_string(m.level) + ' ' + std::to_string(m.hp) + '/' + std::to_string(m.maxHp) + (m.egg ? "e" : "") +
                         std::to_string(m.iconW) + ' ' + std::to_string(m.icon.empty() ? 0u : m.icon[m.icon.size() / 2]) + ';';
                 k += std::to_string(hudTop) + ' ' + std::to_string(hk) + ' ' + std::to_string(hudLeft);
-                drawPart(0, k, [&] { PartyHud(liveCanvas, liveView, hudTop, hk, hudLeft); });
+                // (HUD LAYOUT: PARTY ONLY leaves the minimap out, MAP ONLY the cards; CORNERS puts the minimap in the top right.)
+                const int layout = std::clamp(cfg.hudLayout, 0, 3);
+                // (Cards dragged somewhere: drawn there, kept on the screen. The minimap follows them in
+                // COLUMN until it is dragged itself.)
+                const int cardW = (int)std::lround(132 * hk), cardsH = std::max(0, (int)liveView.party.size() * ((int)std::lround(46 * hk) + (int)std::lround(6 * hk)) - (int)std::lround(6 * hk));
+                overlayW = outW; overlayH = outH;
+                if (cfg.hudX >= 0 && cfg.hudY >= 0)
+                {
+                    hudLeft = std::clamp((int)std::lround(cfg.hudX * outW), 0, std::max(0, outW - cardW));
+                    hudTop = std::clamp((int)std::lround(cfg.hudY * outH), 0, std::max(0, outH - cardsH));
+                }
+                k += ' ' + std::to_string(hudTop) + ' ' + std::to_string(hudLeft);
+                {
+                    const int cl = hudLeft >= 0 ? hudLeft : (int)std::lround(16 * hk);
+                    if (layout != 3 && cardsH > 0) { hudRect[0][0] = cl; hudRect[0][1] = hudTop; hudRect[0][2] = cardW; hudRect[0][3] = cardsH; }
+                    else hudRect[0][2] = 0;
+                }
+                if (layout != 3) drawPart(0, k, [&] { PartyHud(liveCanvas, liveView, hudTop, hk, hudLeft); });
+                else drawPart(0, "none", [&] {});
                 hudMark(1);
+                if (layout == 2) hudMap = false;
                 // (The minimap: which map, and where on it you are, to a quarter of its pixels.)
-                const int top = hudTop + (int)liveView.party.size() * ((int)std::lround(46 * hk) + (int)std::lround(6 * hk)) + (int)std::lround(4 * hk);
+                int top = layout == 3 ? hudTop : hudTop + (int)liveView.party.size() * ((int)std::lround(46 * hk) + (int)std::lround(6 * hk)) + (int)std::lround(4 * hk);
+                int mapLeft = hudLeft >= 0 ? hudLeft : (int)std::lround(16 * hk);
+                if (layout == 1)
+                {
+                    const int mw = (int)std::lround(132 * hk), margin = (int)std::lround(16 * hk);
+                    int right = outW - margin;
+                    for (const auto& r : LiveAvoid()) if (r[0] > outW * 2 / 3 && r[1] < outH / 3) right = std::min(right, r[0] - margin); // (a phone's R button)
+                    mapLeft = right - mw;
+                    top = margin + (int)std::lround(34 * hk) + (cfg.statusBar ? (int)std::lround(40 * hk) : 0); // (below the encounter counter's pill)
+                }
+                {
+                    const int mw = (int)std::lround(132 * hk);
+                    if (cfg.mapX >= 0 && cfg.mapY >= 0)
+                    {
+                        mapLeft = std::clamp((int)std::lround(cfg.mapX * outW), 0, std::max(0, outW - mw));
+                        top = std::clamp((int)std::lround(cfg.mapY * outH), 0, std::max(0, outH - mw));
+                    }
+                    if (hudMap && !liveView.map.empty()) { hudRect[1][0] = mapLeft; hudRect[1][1] = top; hudRect[1][2] = mw; hudRect[1][3] = mw; }
+                    else hudRect[1][2] = 0;
+                }
                 char mk[112];
                 snprintf(mk, sizeof(mk), "%d %d %d %.3f %dx%d %u %d %d", top, hudLeft, (int)hudMap, hk, liveView.mapW, liveView.mapH, liveView.map.empty() ? 0u : liveView.map[liveView.map.size() / 3],
                     (int)std::floor(liveView.markerX * liveView.mapW * 4), (int)std::floor(liveView.markerY * liveView.mapH * 4));
-                drawPart(1, mk, [&] { if (hudMap) MiniMap(liveCanvas, liveView, hudLeft >= 0 ? hudLeft : (int)std::lround(16 * hk), top, (int)std::lround(132 * hk), hk); });
+                drawPart(1, std::string(mk) + ' ' + std::to_string(mapLeft) + ' ' + std::to_string(layout), [&] { if (hudMap) MiniMap(liveCanvas, liveView, mapLeft, top, (int)std::lround(132 * hk), hk); });
                 hudMark(2);
             }
             else hudMark(1);
@@ -17841,6 +18121,7 @@ int main(int argc, char** argv)
                 hudMark(3);
             }
             if (!cfg.companionOverlay) livePanel[2] = 0;
+            if (cfg.companionOverlay || !cfg.partyHud) hudRect[0][2] = hudRect[1][2] = 0;
             // (The glass to read back, and to frost: every part's.)
             lg.want.clear();
             lg.panels.clear();
@@ -17877,7 +18158,7 @@ int main(int argc, char** argv)
                 hudN = hudFrames = hudFrost = 0;
             }
         }
-        else { livePanel[2] = 0; liveKey.clear(); std::lock_guard<std::mutex> holdGlass(Glass::Live().lock); Glass::Live().wanted.clear(); }
+        else { livePanel[2] = 0; hudRect[0][2] = hudRect[1][2] = 0; liveKey.clear(); std::lock_guard<std::mutex> holdGlass(Glass::Live().lock); Glass::Live().wanted.clear(); }
         // The DS's two screens as the menu opens (the game is paused): the settings pages' previews.
         if (menu.open && canvas.dsTop.empty() && nds)
         {
@@ -17904,7 +18185,7 @@ int main(int argc, char** argv)
             std::string hint = touchPadUsed && touchPad.visible ? "TAP: CHOOSE   OUTSIDE: BACK"
                                : btn(Controls::A) + ": SELECT   " + btn(Controls::B) + ": BACK";
             const int selId = menu.selected >= 0 && menu.selected < (int)menuIds.size() ? menuIds[menu.selected] : -1;
-            static const char* pageTitle[] = { "", "KEYS AND BUTTONS", "DISPLAY", "GRAPHICS", "CONTROLS", "CHEATS", "RETROACHIEVEMENTS", "SOUND", "ACHIEVEMENTS", "ACHIEVEMENT", "SEARCH CHEATS", "CHEAT DETAILS", "DATABASE INFO", "SAVE BACKUPS", "RESTORE SAVE", "LOAD STATE", "TYPE MATCHUPS", "COMPANION", "PARTY", "POKEMON", "BAG", "POKEDEX", "POKEDEX ENTRY", "LOCATION", "PLAYBACK", "STATE SLOTS", "STATE SLOT", "BATTLE INFO", "GUIDE", "GUIDE HINT", "NUZLOCKE TRACKER", "SHINY HUNT", "RESET TRACKER", "QUICK ACTIONS", "OPTIONAL FEATURES", "ITEM DETAILS", "SEARCH REFERENCE", "SEARCH REFERENCE", "REFERENCE ENTRY", "REFERENCE MAP", "ENCOUNTERS HERE" , "SAVE", "LOAD", "CHEATS", "SETTINGS", "QUIT GAME", "QUIT GAME", "REPLACE SLOT", "FLY", "REPORT A BUG", "EDIT POKEMON" };
+            static const char* pageTitle[] = { "", "KEYS AND BUTTONS", "DISPLAY", "GRAPHICS", "CONTROLS", "CHEATS", "RETROACHIEVEMENTS", "SOUND", "ACHIEVEMENTS", "ACHIEVEMENT", "SEARCH CHEATS", "CHEAT DETAILS", "DATABASE INFO", "SAVE BACKUPS", "RESTORE SAVE", "LOAD STATE", "TYPE MATCHUPS", "COMPANION", "PARTY", "POKEMON", "BAG", "POKEDEX", "POKEDEX ENTRY", "LOCATION", "PLAYBACK", "STATE SLOTS", "STATE SLOT", "BATTLE INFO", "GUIDE", "GUIDE HINT", "NUZLOCKE TRACKER", "SHINY HUNT", "RESET TRACKER", "QUICK ACTIONS", "OPTIONAL FEATURES", "ITEM DETAILS", "SEARCH REFERENCE", "SEARCH REFERENCE", "REFERENCE ENTRY", "REFERENCE MAP", "ENCOUNTERS HERE" , "SAVE", "LOAD", "CHEATS", "SETTINGS", "QUIT GAME", "QUIT GAME", "REPLACE SLOT", "FLY", "REPORT A BUG", "EDIT POKEMON", "BOXES" };
             static_assert(sizeof(pageTitle)/sizeof(pageTitle[0])==PAGE_COUNT,"Every menu page needs a title");
             if (menuPage == PAGE_KEYS)
             {
@@ -18052,7 +18333,7 @@ int main(int argc, char** argv)
             if(menuPage == PAGE_SLOT_REPLACE)
             {
                 title = UiLang::F("REPLACE SLOT {0}?", { std::to_string(stateSlot + 1) });
-                note = UiLang::F("The state in it now is saved over ({0}).", { StateSlots::Friendly(StateSlots::Path(quickState, stateSlot)) });
+                note = UiLang::F("The state in it now is saved over ({0}).", { StateSlots::Local(StateSlots::Friendly(StateSlots::Path(quickState, stateSlot))) });
             }
             if(menuPage == PAGE_MATCHUPS)
                 note.clear();
@@ -18101,7 +18382,7 @@ int main(int argc, char** argv)
                     : (scrollable ? "LEFT / RIGHT: SCROLL   " + btn(Controls::A) + ": SHOW/HIDE   " + btn(Controls::B) + ": BACK"
                                   : btn(Controls::A) + ": SHOW/HIDE   " + btn(Controls::B) + ": BACK");
             }
-            const bool wideMenu=menuPage==PAGE_CENCOUNTERS || menuPage==PAGE_FLY || menuPage==PAGE_REFERENCE || menuPage==PAGE_RSEARCH || menuPage==PAGE_RDETAIL || menuPage==PAGE_CITEM || menuPage==PAGE_EXTRAS || menuPage==PAGE_QUICK_ACTIONS || menuPage==PAGE_NUZLOCKE || menuPage==PAGE_RUN_CONFIRM || menuPage==PAGE_CGUIDE || menuPage==PAGE_CGUIDEENTRY || menuPage==PAGE_CBATTLE || menuPage==PAGE_STATES || menuPage==PAGE_SLOT || (menuPage>=PAGE_COMPANION&&menuPage<=PAGE_CLOCATION) || menuPage==PAGE_CEDIT || menuPage==PAGE_MATCHUPS || menuPage==PAGE_CHEATS || menuPage==PAGE_CDETAIL || menuPage==PAGE_CINFO || menuPage==PAGE_CSEARCH || menuPage==PAGE_BACKUPS || menuPage==PAGE_RESTORE_CONFIRM || menuPage==PAGE_LOAD_CONFIRM || menuPage==PAGE_QUIT_CONFIRM;
+            const bool wideMenu=menuPage==PAGE_CENCOUNTERS || menuPage==PAGE_FLY || menuPage==PAGE_REFERENCE || menuPage==PAGE_RSEARCH || menuPage==PAGE_RDETAIL || menuPage==PAGE_CITEM || menuPage==PAGE_EXTRAS || menuPage==PAGE_QUICK_ACTIONS || menuPage==PAGE_NUZLOCKE || menuPage==PAGE_RUN_CONFIRM || menuPage==PAGE_CGUIDE || menuPage==PAGE_CGUIDEENTRY || menuPage==PAGE_CBATTLE || menuPage==PAGE_STATES || menuPage==PAGE_SLOT || (menuPage>=PAGE_COMPANION&&menuPage<=PAGE_CLOCATION) || menuPage==PAGE_CEDIT || menuPage==PAGE_CBOXES || menuPage==PAGE_MATCHUPS || menuPage==PAGE_CHEATS || menuPage==PAGE_CDETAIL || menuPage==PAGE_CINFO || menuPage==PAGE_CSEARCH || menuPage==PAGE_BACKUPS || menuPage==PAGE_RESTORE_CONFIRM || menuPage==PAGE_LOAD_CONFIRM || menuPage==PAGE_QUIT_CONFIRM;
             if (menuPage == PAGE_CONTROLS) // (BUTTONS' preview: the controller connected)
             {
                 menu.padStyle = Controls::KindOf(pads.Current());
@@ -18571,7 +18852,7 @@ int main(int argc, char** argv)
         // (Cloud saves: the save just written goes up a little later; what happened at the start is said.)
         if (cloudDirty && !Host::SaveIsDirty) CloudAuto::Saved();
         CloudAuto::Tick();
-        if (countPlay && frame && frame % 18000 == 0) PlayTime::Add(playDir, 300); // (every five minutes)
+        if (countPlay && frame && frame % 18000 == 0) PlayTime::Add(playDir, 300, opt.rom); // (every five minutes)
         if (frame == 240 && !cloudNote.empty()) { say(cloudNote); cloudNote.clear(); }
         if (!opt.noSave && frame && frame % (60 * 60 * 30) == 0) BackupSave(opt.save); // (about every half hour)
         if (opt.frames && scriptClock >= opt.frames) running = false;
@@ -18602,7 +18883,8 @@ int main(int argc, char** argv)
             "Your latest progress could not be written reliably. Check disk space and save-folder permissions. Keep the save and .tmp files for recovery.", window);
     exitStep("cloud");
     CloudAuto::Finish();
-    if (countPlay) PlayTime::Add(playDir, (long long)((frame % 18000) / 60));
+    WebCompanion::Stop(); // (its server's thread ended before the program is: left running, the end aborted)
+    if (countPlay) PlayTime::Add(playDir, (long long)((frame % 18000) / 60), opt.rom);
 #ifdef __SWITCH__
     // Closing the sound has now and then never returned on the Switch (the game hung at
     // "[exit] audio", in a test run with nothing else going on), QUIT after a save has frozen

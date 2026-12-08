@@ -13,7 +13,9 @@
 #pragma once
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <vector>
+#ifndef FULLDEX_NO_MELONDS // (the native build has no melonDS: BelowScreenSource, below)
 #include "NDS.h"
 #include "GPU2D_Soft.h"
 
@@ -153,4 +155,126 @@ inline bool RenderScreenRows(melonDS::NDS& nds, int unitNum, int firstRow, int r
 inline bool RenderBelowScreen(melonDS::NDS& nds, int unitNum, int rows, uint32_t* out, uint8_t* flagsOut = nullptr)
 {
     return RenderScreenRows(nds, unitNum, 192, rows, out, flagsOut);
+}
+#endif // FULLDEX_NO_MELONDS
+
+// The same for a program with no melonDS (eidos's native Black and White): what the screen's 2D engine draws from,
+// handed over as it was at the end of the frame (one scroll for the whole screen there).
+struct BelowScreenSource
+{
+    uint32_t dispcnt = 0;
+    uint16_t bgcnt[4] = {};
+    bool engineA = true;                              // engine A (its character and map bases from DISPCNT)
+    std::function<uint16_t(uint32_t)> vram16;         // the engine's background video memory, from its start
+    std::function<uint8_t(uint32_t)> vram8;
+    const unsigned char* vramRaw = nullptr;
+    uint32_t vramSize = 0;
+    const unsigned char* pal = nullptr;               // the engine's background palette (512 bytes)
+    std::function<int(int line, int bg, int axis)> scroll; // a background's scroll (axis 0 across, 1 down)
+    uint16_t blend[3] = {};                           // BLDCNT, its EVY, the master brightness
+};
+
+inline bool RenderScreenRows(const BelowScreenSource& src, int firstRow, int rows, uint32_t* out,
+    uint8_t* flagsOut = nullptr, int skipLayers = 0, int unscrollY = 0)
+{
+    if (!src.vram16 || !src.vram8 || !src.pal || !src.scroll) return false;
+    const uint32_t dispcnt = src.dispcnt;
+    if (((dispcnt >> 16) & 3) != 1) return false;           // not the usual display
+    if (dispcnt & (1u << 30)) return false;                 // extended palettes: not handled
+    const int mode = dispcnt & 7;
+    struct Layer { int num, prio; bool c256; int mapW, mapH; uint32_t charBase, mapBase; };
+    Layer layers[4];
+    int n = 0;
+    for (int prio = 0; prio < 4; prio++)
+        for (int b = 0; b < 4; b++)
+        {
+            const uint16_t cnt = src.bgcnt[b];
+            if (!(dispcnt & (0x100 << b)) || (cnt & 3) != prio || (skipLayers & (1 << b))) continue;
+            if (b == 0 && (dispcnt & 8)) continue;          // the 3D layer
+            if ((b == 2 && mode > 1) || (b == 3 && mode > 0)) continue;
+            Layer& l = layers[n++];
+            l.num = b;
+            l.prio = prio;
+            l.c256 = cnt & 0x80;
+            l.mapW = (cnt & 0x4000) ? 512 : 256;
+            l.mapH = (cnt & 0x8000) ? 512 : 256;
+            l.charBase = ((cnt >> 2) & 0xF) * 0x4000;
+            l.mapBase = ((cnt >> 8) & 0x1F) * 0x800;
+            if (src.engineA)
+            {
+                l.charBase += ((dispcnt >> 24) & 7) * 0x10000;
+                l.mapBase += ((dispcnt >> 27) & 7) * 0x10000;
+            }
+        }
+    auto palette = [&](uint32_t off) -> uint16_t { uint16_t v; memcpy(&v, src.pal + (off & 0x1FE), 2); return v; };
+    const uint16_t* blend = src.blend;
+    auto colour = [&](uint16_t c, int target) -> uint32_t {
+        const int effect = (blend[0] & (1 << target)) ? (blend[0] >> 6) & 3 : 0;
+        const int evy = blend[1] < 16 ? blend[1] : 16;
+        const int mbMode = (blend[2] >> 14) & 3, mb = (blend[2] & 0x1F) < 16 ? (blend[2] & 0x1F) : 16;
+        int ch[3] = { (c & 0x1F) << 1, ((c >> 5) & 0x1F) << 1, ((c >> 10) & 0x1F) << 1 };
+        for (int& v : ch)
+        {
+            if (effect == 2) v += ((63 - v) * evy + 8) >> 4;
+            else if (effect == 3) v -= (v * evy + 7) >> 4;
+            if (mbMode == 1) v += ((63 - v) * mb) >> 4;
+            else if (mbMode == 2) v -= (v * mb + 15) >> 4;
+        }
+        auto to8 = [](int v) { return (uint32_t)((v << 2) | (v >> 4)); };
+        return 0xFF000000 | (to8(ch[0]) << 16) | (to8(ch[1]) << 8) | to8(ch[2]);
+    };
+    const uint32_t backdrop = colour(palette(0), 5);
+    auto sample = [&](const Layer& l, int x, int y) -> int {
+        const int line = y < 191 ? (y < 0 ? 0 : y) : 191;
+        const int sx = (src.scroll(line, l.num, 0) + x) & (l.mapW - 1);
+        const int sy = (src.scroll(line, l.num, 1) - unscrollY + y) & (l.mapH - 1);
+        const int tx = sx >> 3, ty = sy >> 3;
+        const uint32_t block = (tx >> 5) + (ty >> 5) * (l.mapW >> 8);
+        const uint16_t e = src.vram16(l.mapBase + block * 0x800 + (((ty & 31) << 5) + (tx & 31)) * 2);
+        int px = sx & 7, py = sy & 7;
+        if (e & 0x400) px = 7 - px;
+        if (e & 0x800) py = 7 - py;
+        if (l.c256) return src.vram8(l.charBase + (e & 0x3FF) * 64 + py * 8 + px);
+        const uint8_t two = src.vram8(l.charBase + (e & 0x3FF) * 32 + py * 4 + (px >> 1));
+        const int idx = (px & 1) ? two >> 4 : two & 0xF;
+        return idx ? idx + (e >> 12) * 16 : 0;
+    };
+    bool fills[4] = {};
+    for (int i = 0; i < n; i++)
+    {
+        int covered = 0;
+        for (int x = 0; x < 256; x++)
+            if (sample(layers[i], x, 191)) covered++;
+        fills[i] = covered >= 240;
+    }
+    for (int r = 0; r < rows; r++)
+    {
+        const int y = firstRow + r;
+        uint32_t* row = out + (size_t)r * 256;
+        uint8_t* flagRow = flagsOut ? flagsOut + (size_t)r * 256 : nullptr;
+        for (int x = 0; x < 256; x++)
+        {
+            uint32_t c = backdrop;
+            uint8_t flag = 0;
+            bool found = false;
+            for (int i = 0; i < n && !found; i++)
+                if (const int idx = sample(layers[i], x, y))
+                {
+                    c = colour(palette(idx * 2), layers[i].num);
+                    flag = (uint8_t)(1 << layers[i].num);
+                    found = true;
+                }
+            for (int i = 0; i < n && !found && y >= 192; i++)
+                if (fills[i])
+                    if (const int idx = sample(layers[i], x, 190 - ((y - 192) % 191)))
+                    {
+                        c = colour(palette(idx * 2), layers[i].num);
+                        flag = (uint8_t)(1 << layers[i].num);
+                        found = true;
+                    }
+            row[x] = c;
+            if (flagRow) flagRow[x] = flag;
+        }
+    }
+    return true;
 }

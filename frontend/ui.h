@@ -294,6 +294,7 @@ struct Menu
             // stats with IVs and EVs (HP, Attack, Defence, Speed, Sp. Atk, Sp. Def), moves.)
             int type1 = -1, type2 = -1;
             std::string nature, ability;
+            int pokerus = 0; // (0 never; 1 has it now; 2 had it: cured, and still doubles its EVs)
             int stats[6] = {}, iv[6] = {}, ev[6] = {};
             struct Move { std::string name; int type = -1, pp = 0, maxPp = 0; };
             std::vector<Move> moves;

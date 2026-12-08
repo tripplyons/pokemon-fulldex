@@ -160,6 +160,7 @@ struct Mon
     uint32_t personality=0, status=0, experience=0;
     uint32_t otId=0; // (its trainer's ID and secret ID: block A's word at 4)
     bool egg=false;
+    int pokerus=0; // (its Pokerus byte, PK4 / PK5 0x82: the strain in the top four bits, the days left in the bottom four)
     std::string nickname;
     std::array<int,4> moves{},pp{};
     // HP, attack, defence, speed, special attack, special defence.
@@ -197,6 +198,7 @@ inline bool DecodeMon(const uint8_t* raw, size_t length, bool gen5, Mon& result,
     const uint8_t* a=blocks.data()+(strchr(order,'A')-order)*32;
     const uint8_t* b=blocks.data()+(strchr(order,'B')-order)*32;
     const uint8_t* c=blocks.data()+(strchr(order,'C')-order)*32;
+    const uint8_t* d=blocks.data()+(strchr(order,'D')-order)*32;
     const int species=U16(a);
     if(species<1 || species>(maxSpecies>0?maxSpecies:gen5?649:493))return false;
     auto sane=[](const Bytes& p) { return p[4]>=1 && p[4]<=100 && U16(p.data()+8)>0 && U16(p.data()+8)<=999 && U16(p.data()+6)<=U16(p.data()+8); };
@@ -219,6 +221,7 @@ inline bool DecodeMon(const uint8_t* raw, size_t length, bool gen5, Mon& result,
     result.hp=U16(party.data()+6);result.maxHp=U16(party.data()+8);result.status=U32(party.data());
     result.item=U16(a+2);result.otId=U32(a+4);result.ability=a[13];result.experience=U32(a+8);result.nature=gen5?b[25]:pid%25;
     result.form=b[24]>>3;
+    result.pokerus=d[0x1A];
     if(hge){result.ability|=(result.experience>>31)<<8;result.experience&=0x1FFFFF;}
     uint32_t iv=U32(b+16);result.egg=(iv>>30)&1;
     result.stats[0]=result.maxHp;
@@ -343,6 +346,7 @@ inline Profile ProfileFor(const std::string& code, int revision)
 // they are not, instead of waiting for a battle it will never see.
 inline bool BattleMapped(const Profile& p) { return (!p.gen5 && (p.pointer==0x021C0794 || p.hgssBattle)) || (p.gen5 && p.system && p.gen5Battle); }
 struct Item {int id=0,quantity=0,pocket=0;};
+
 inline const char* PocketName(const Profile& profile,int pocket)
 {
     static const char* gen4[]={"ITEMS","KEY ITEMS","TMS / HMS","MAIL","MEDICINE","BERRIES","BALLS","BATTLE ITEMS"};
@@ -392,6 +396,82 @@ struct Snapshot
     uint32_t saveBase=0; // (where the save's body is in memory: its flags, for FLY's towns)
 };
 using Reader=std::function<bool(uint32_t,void*,size_t)>;
+// BOXES (from PokeDaisy 1.7.1's DS Boxes tab, GPL 3: its DsBoxes.kt and the save editor's Gen4Layout / Gen5Layout): the
+// PC's boxes read from the save the game keeps in memory. A Gen 4 game's PC block sits in the save's body where the save
+// file's half has it (Diamond / Pearl 0xC100, Platinum 0xCF2C, right after the general block; HeartGold / SoulSilver
+// 0xF700); Black and White and their sequels' live save image is the file's own layout (the box names from +4, the
+// boxes 0x1000 apart from +0x400). A box record keeps no level: the level comes from its experience and growth rate.
+struct BoxMon {int species=0,item=0,growthLevel=0;uint32_t exp=0,pid=0,otId=0;bool egg=false;std::string nickname;};
+struct Box {std::string name;std::vector<BoxMon> mons;};
+struct Boxes {bool ok=false;int current=0;std::vector<Box> boxes;};
+// One 136-byte box record (PK4 / PK5 without the party part): false for an empty slot or one that does not decode.
+inline bool DecodeBoxMon(const uint8_t* raw, bool gen5, BoxMon& out, int maxSpecies=0)
+{
+    const uint32_t pid=U32(raw), flags=U16(raw+4), checksum=U16(raw+6);
+    if(!pid&&!checksum)return false;
+    auto valid=[&](const Bytes& b){uint16_t sum=0;for(size_t i=0;i<128;i+=2)sum+=U16(b.data()+i);return sum==checksum;};
+    Bytes blocks(raw+8,raw+136);
+    if(!(flags&2)){auto d=Crypt(raw+8,128,checksum);if(valid(d))blocks=std::move(d);}
+    if(!valid(blocks))return false;
+    static const char* orders[]={"ABCD","ABDC","ACBD","ACDB","ADBC","ADCB","BACD","BADC","BCAD","BCDA","BDAC","BDCA",
+        "CABD","CADB","CBAD","CBDA","CDAB","CDBA","DABC","DACB","DBAC","DBCA","DCAB","DCBA"};
+    const char* order=orders[((pid>>13)&31)%24];
+    const uint8_t* a=blocks.data()+(strchr(order,'A')-order)*32;
+    const uint8_t* b=blocks.data()+(strchr(order,'B')-order)*32;
+    const uint8_t* c=blocks.data()+(strchr(order,'C')-order)*32;
+    out={};out.species=U16(a);
+    if(out.species<1||out.species>(maxSpecies>0?maxSpecies:gen5?649:493))return false;
+    out.pid=pid;out.item=U16(a+2);out.otId=U32(a+4);out.exp=U32(a+8);out.egg=(U32(b+16)>>30)&1;
+    for(int i=0;i<11;i++){uint16_t ch=U16(c+i*2);if(ch==0xFFFF)break;out.nickname+=AsciiChar(ch,gen5);}
+    while(!out.nickname.empty()&&out.nickname.back()==' ')out.nickname.pop_back();
+    return true;
+}
+// (The level an amount of experience reaches, by the growth rate: companion_edit.h's ExpForLevel.)
+inline int64_t ExpForLevel(int growth,int n);
+inline int LevelForExp(int rate,uint32_t exp){int n=1;while(n<100&&ExpForLevel(rate,n+1)<=(int64_t)exp)n++;return n;}
+// The boxes of the game's save in memory ([base]: Snapshot::saveBase), or ok false (no save there, a hack's own layout).
+inline Boxes ReadBoxes(const Profile& p,uint32_t base,const Reader& read)
+{
+    Boxes out;
+    if(!p.supported||!base)return out;
+    const bool gen5=p.gen5;
+    const int count=gen5?24:18;
+    uint32_t pc=0,first=0,stride=0,names=0,cur=0;int nameChars=0,nameStride=0;
+    if(gen5){pc=base;first=0x400;stride=0x1000;names=4;nameStride=0x28;nameChars=10;cur=0;}
+    else
+    {
+        if(p.maxSpecies>493)return out; // (an HG-Engine hack: its own PC block)
+        const bool pt=p.party==0x98, hgss=p.hgss;
+        pc=base+(hgss?0xF700u:pt?0xCF2Cu:0xC100u);
+        if(hgss){first=0;stride=0x1000;cur=0x12000;names=0x12008;}
+        else{first=4;stride=30*0x88;cur=0;names=4+18*30*0x88;}
+        nameStride=40;nameChars=20;
+    }
+    std::vector<uint8_t> boxData(stride*count);
+    if(!read(pc+first,boxData.data(),boxData.size()))return out;
+    std::vector<uint8_t> nameData(nameStride*count);
+    if(!read(pc+names,nameData.data(),nameData.size()))return out;
+    uint8_t cb[4]={};
+    if(read(pc+cur,cb,4))out.current=std::clamp((int)(gen5?cb[0]:U32(cb)),0,count-1);
+    int bad=0,blankNames=0;
+    for(int b=0;b<count;b++)
+    {
+        Box box;
+        for(int i=0;i<nameChars;i++){uint16_t ch=U16(nameData.data()+b*nameStride+i*2);if(ch==0xFFFF||ch==0)break;box.name+=AsciiChar(ch,gen5);}
+        if(box.name.empty())blankNames++;
+        for(int s=0;s<30;s++)
+        {
+            const uint8_t* r=boxData.data()+b*stride+s*136;
+            if(!U32(r)&&!U16(r+6))continue;
+            BoxMon m;
+            if(DecodeBoxMon(r,gen5,m,p.maxSpecies))box.mons.push_back(m);else bad++;
+        }
+        out.boxes.push_back(std::move(box));
+    }
+    // (Before a save is loaded the block is blank; a block that is not a PC at all has records whose checksums fail.)
+    out.ok=blankNames<count&&bad<=6;
+    return out;
+}
 // (Main memory: 4MB, or 8MB where Fulldex gives Black 2 and White 2 more for the wider map.)
 inline bool MainRange(uint32_t at,size_t size) { return at>=0x02000000 && at<0x02800000 && size<=0x02800000-at; }
 // Where the save is in memory, for a cart whose addresses are not known: the party's header (its

@@ -83,7 +83,9 @@ inline void Changed(const uint8_t* data, uint32_t len)
 {
     State& s = Now();
     if (s.path.empty()) return;
-    if (len == s.written.size() && std::equal(data, data + len, s.written.begin())) return;
+    // (As the file already has it: nothing to write, and a change still waiting is not written either, since the
+    // game took it back; it cancels the change still waiting.)
+    if (len == s.written.size() && std::equal(data, data + len, s.written.begin())) { s.pending = s.written; s.dirty = false; return; }
     s.pending.assign(data, data + len);
     s.dirty = true;
     s.quiet = 0;

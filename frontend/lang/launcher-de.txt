@@ -389,6 +389,8 @@ No Games Match "{}"	Keine Spiele passen zu „{}“
 Add Games To This Tab From A Game's Menu (A On A Game)	Füge Spiele über das Spielmenü zu diesem Tab hinzu (A auf einem Spiel)
 Add Games To Home From A Game's Menu (A On A Game)	Füge Spiele über das Spielmenü zu Start hinzu (A auf einem Spiel)
 No Romhacks Yet	Noch keine Romhacks
+No {} Games Yet	Noch keine {}-Spiele
+No Games Yet: Add Your ROMs On The ROMs Page	Noch keine Spiele: Füge deine ROMs auf der ROM-Seite hinzu
 Sort: {}	Sortierung: {}
 Remove {}	{} entfernen
 Remove From List hides it here and keeps the ROM in your folder. Your saves are never deleted.	Aus Liste entfernen blendet es hier aus und lässt die ROM in deinem Ordner. Deine Spielstände werden nie gelöscht.
@@ -419,6 +421,8 @@ Favourite	Favorit
 Rename	Umbenennen
 Manage Saves	Spielstände verwalten
 Add To Home	Zu Start hinzufügen
+Remove From Home	Von Start entfernen
+Add To Phone Home Screen	Zum Startbildschirm des Handys hinzufügen
 Remove Game	Spiel entfernen
 Choose a theme	Design wählen
 # The notes along the bottom.
@@ -700,6 +704,24 @@ Also added {#} shaders your Switch found while you played, so those spots no lon
 Next time you put the card in this PC, Put On My Switch picks up any new shaders.	Wenn du die Karte das nächste Mal in diesen PC steckst, holt Auf meine Switch neue Shader dazu.
 Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	Kopiere den Ordner {} nach /switch/ auf der SD-Karte deiner Switch (darin sind das Spiel und dein Dump).
 Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Öffne dann FullDex auf deiner Switch und wähle {} im Tab 3DS Beta.
+# DS: Put On This PC, the native Windows programs (Platinum, HeartGold, SoulSilver, Black, White)
+Put On This PC	Auf diesen PC
+Building {} For This PC	{} wird für diesen PC erstellt
+Making the PC program	Das PC-Programm wird erstellt
+{} Is Ready On This PC	{} ist bereit auf diesem PC
+Play {} as usual: it now runs as a native PC game.	Spiel {} wie gewohnt: es läuft jetzt als natives PC-Spiel.
+{} IS READY ON THIS PC	{} IST BEREIT AUF DIESEM PC
+MAKING {} FOR THIS PC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	{} WIRD FÜR DIESEN PC ERSTELLT: DIE SPIELOPTIONEN ZEIGEN, WIE WEIT ES IST
+# DS: Put On My Switch for the native Switch programs (English Black, HeartGold, SoulSilver)
+Take the SD card out of your Switch and put it in this PC: FullDex makes {} a native Switch game from your own ROM and puts it on the card. It takes about 10 minutes.	Nimm die SD-Karte aus deiner Switch und steck sie in diesen PC: FullDex macht {} aus deinem eigenen ROM zu einem nativen Switch-Spiel und legt es auf die Karte. Das dauert etwa 10 Minuten.
+The first time, FullDex also downloads the tools it needs (about 800 MB).	Beim ersten Mal lädt FullDex auch die nötigen Werkzeuge herunter (etwa 800 MB).
+Building the game from your ROM	Das Spiel wird aus deinem ROM erstellt
+Making the Switch program	Das Switch-Programm wird erstellt
+Now, on your Switch: put the SD card back in, open FullDex and play {} as usual: it now runs as a native Switch game.	Jetzt auf deiner Switch: steck die SD-Karte wieder rein, öffne FullDex und spiel {} wie gewohnt: es läuft jetzt als natives Switch-Spiel.
+Copy the folder {} into /switch/ on your Switch's SD card.	Kopiere den Ordner {} nach /switch/ auf der SD-Karte deiner Switch.
+Then open FullDex on your Switch and play {} as usual: it now runs as a native Switch game.	Öffne dann FullDex auf deiner Switch und spiel {} wie gewohnt: es läuft jetzt als natives Switch-Spiel.
+This ROM can't be used: it needs a clean dump of {} in English.	Dieses ROM kann nicht verwendet werden: es braucht einen sauberen Dump von {} (englische Version).
+This ROM can't be used: it needs a clean, unmodified dump of {}.	Dieses ROM kann nicht verwendet werden: es braucht einen sauberen, unveränderten Dump von {}.
 Copy {}.so to your phone (USB cable, Google Drive, anything).	Kopiere {}.so auf dein Handy (USB-Kabel, Google Drive, egal wie).
 Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	Öffne dann in FullDex auf deinem Handy die Spieloptionen von {} und wähle Spielcode vom PC verwenden.
 Couldn't Finish	Konnte nicht fertig werden
@@ -819,3 +841,93 @@ Quick Save	Schnellspeicher
 Saves Location	Speicherort
 A Word: Turbo, Rebind, Language...	Ein Wort: Turbo, Belegung, Sprache ...
 Search Settings	Einstellungen durchsuchen
+# Spotlight and Handheld layouts
+Spotlight	Rampenlicht
+Handheld	Handheld
+Tiles	Kacheln
+Last Played	Zuletzt gespielt
+Today	Heute
+Yesterday	Gestern
+{#} Days Ago	Vor {#} Tagen
+Trainer {}	Trainer {}
+{#} Caught	{#} gefangen
+1 Hour Played	1 Stunde gespielt
+1 Minute Played	1 Minute gespielt
+{#} Hours Played	{#} Stunden gespielt
+{#} Minutes Played	{#} Minuten gespielt
+{#} Caught In All Games	{#} gefangen in allen Spielen
+Library	Bibliothek
+Add And Manage ROMs	ROMs hinzufügen und verwalten
+Controls, Screens And Sound	Steuerung, Bildschirme und Ton
+Layout And Themes	Layout und Designs
+Help And Credits	Hilfe und Mitwirkende
+Trade And Move Pokémon	Pokémon tauschen und verschieben
+All Games	Alle Spiele
+How the home screen is set out. Sidebar has Continue Playing above the games. Grid Only hides that banner and uses the space for more rows. Tiles has a game carousel. Spotlight has your games in a row along the top, the chosen one filling the screen. Handheld has two rows of games and round buttons, with All Games for the rest. Choose it to switch, or use left and right.	Wie der Startbildschirm aufgebaut ist. Seitenleiste zeigt Weiterspielen über den Spielen. Nur Raster blendet dieses Banner aus und nutzt den Platz für mehr Reihen. Kacheln hat ein Spielekarussell. Rampenlicht zeigt deine Spiele in einer Reihe oben, das gewählte füllt den Bildschirm. Handheld hat zwei Reihen Spiele und runde Tasten, mit Alle Spiele für den Rest. Wähle es zum Wechseln oder nutze links und rechts.
+Last Played {}	Zuletzt gespielt: {}
+Time Played	Spielzeit
+{#} Hours	{#} Stunden
+1 Hour	1 Stunde
+{#} Minutes	{#} Minuten
+Pokédex	Pokédex
+Finding a cover on SteamGridDB	Suche ein Cover auf SteamGridDB
+Loading the Theme Gallery	Lade die Theme-Galerie
+Today, {}	Heute, {}
+Yesterday, {}	Gestern, {}
+To add an HD texture pack, drag its folder or zip file onto this window.	Um ein HD-Texturpaket hinzuzufügen, zieh seinen Ordner oder seine ZIP-Datei auf dieses Fenster.
+Remove The Texture Packs	Texturpakete entfernen
+HD texture pack {}: checking it	HD-Texturpaket {}: wird geprüft
+HD texture pack {}: no pictures in it	HD-Texturpaket {}: keine Bilder darin
+HD texture pack {}: {#} pictures	HD-Texturpaket {}: {} Bilder
+Adding the HD texture packs	HD-Texturpakete werden hinzugefügt
+Also added the HD texture packs: {#} pictures.	Außerdem wurden die HD-Texturpakete hinzugefügt: {} Bilder.
+Copy the folder {}-hd-textures beside it: the game finds its HD textures there.	Kopiere den Ordner {}-hd-textures daneben: dort findet das Spiel seine HD-Texturen.
+Couldn't add the HD texture pack. Is there room for it?	Das HD-Texturpaket konnte nicht hinzugefügt werden. Ist genug Platz dafür?
+Preparing {}	{} wird vorbereitet
+Couldn't Prepare {}	{} konnte nicht vorbereitet werden
+{} Is Ready	{} ist bereit
+The one-time setup is done. The game is starting.	Die einmalige Einrichtung ist fertig. Das Spiel startet.
+A one-time setup so the game runs at full speed. It starts by itself when it is done.	Eine einmalige Einrichtung, damit das Spiel mit voller Geschwindigkeit läuft. Es startet von selbst, wenn sie fertig ist.
+Copying the dump	Dump wird kopiert
+Unpacking the compiler	Compiler wird entpackt
+Getting ready	Wird vorbereitet
+Translating the game's code	Der Code des Spiels wird übersetzt
+Building the game's code	Der Code des Spiels wird erstellt
+Finishing	Abschluss
+Working out the time left	Restzeit wird berechnet
+About {#} hours left	Noch etwa {} Stunden
+{#} of {#} files	{} von {} Dateien
+Elapsed {}	Vergangen: {}
+# 3DS: an HD texture pack for playing here (game options, HD Texture Pack), and Put On My Switch / Phone's drop line
+HD Texture Pack	HD-Texturpaket
+HD Texture Pack For {}	HD-Texturpaket für {}
+An HD texture pack swaps the game's textures for sharper ones made by fans.	Ein HD-Texturpaket ersetzt die Texturen des Spiels durch schärfere, die Fans gemacht haben.
+It is optional: {} plays as normal without one.	Es ist freiwillig: {} läuft auch ohne eins ganz normal.
+To add one, drag the pack's folder or zip file onto this window.	Um eins hinzuzufügen, zieh den Ordner oder die ZIP-Datei des Pakets auf dieses Fenster.
+Turn it off at any time in the game's menu: 3DS, HD textures.	Ausschalten kannst du es jederzeit im Menü des Spiels: 3DS, HD-Texturen.
+Looking for an installed pack	Suche nach einem installierten Paket
+No HD texture pack installed	Kein HD-Texturpaket installiert
+Installed: {#} pictures	Installiert: {} Bilder
+Add The Pack	Paket hinzufügen
+Remove The Installed Pack	Installiertes Paket entfernen
+Clear The Dropped Packs	Abgelegte Pakete verwerfen
+Removing The HD Texture Pack	HD-Texturpaket wird entfernt
+Adding The HD Texture Pack	HD-Texturpaket wird hinzugefügt
+A big pack takes a minute or two.	Ein großes Paket dauert ein, zwei Minuten.
+{#} of {#} pictures	{} von {} Bildern
+HD Texture Pack Removed	HD-Texturpaket entfernt
+{} plays with its own textures again.	{} läuft wieder mit seinen eigenen Texturen.
+{} Has Its HD Textures	{} hat seine HD-Texturen
+Added {#} pictures. You see them the next time you play {}.	{} Bilder hinzugefügt. Du siehst sie, wenn du das nächste Mal {} spielst.
+Couldn't remove the HD texture pack. Is the game still open?	Das HD-Texturpaket konnte nicht entfernt werden. Ist das Spiel noch offen?
+Optional: drag an HD texture pack's folder or zip file onto this window to add it.	Optional: Zieh den Ordner oder die ZIP-Datei eines HD-Texturpakets auf dieses Fenster, um es hinzuzufügen.
+# Android, a 3DS game: Launch With OpenGL (#323), and the notes its start gives
+Launch With OpenGL	Mit OpenGL starten
+THIS VERSION OF THE 3DS GAMES CANNOT LAUNCH WITH OPENGL	DIESE VERSION DER 3DS-SPIELE KANN NICHT MIT OPENGL STARTEN
+STARTING WITH OPENGL	STARTET MIT OPENGL
+WAIT FOR THE GAME TO FINISH	WARTE, BIS DAS SPIEL FERTIG IST
+CHOOSE THE GAME ONCE FIRST: THAT ADDS IT TO FULLDEX	WÄHLE DAS SPIEL ZUERST EINMAL AUS: DAMIT KOMMT ES IN FULLDEX
+Christmas Snow	Weihnachtsschnee
+Snow on the game list in December, with a snowflake button beside Search	Schnee auf der Spieleliste im Dezember, mit einer Schneeflocken-Taste neben der Suche
+In December, snow falls on the game list's background and slowly builds up behind the cards.	Im Dezember fällt Schnee auf den Hintergrund der Spieleliste und sammelt sich langsam hinter den Karten.
+On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	An: Eine Schneeflocken-Taste neben der Suche hält den Schnee an und lässt ihn wieder fallen. Aus: kein Schnee und keine Taste, das ganze Jahr. Wähle es zum Umschalten.

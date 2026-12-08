@@ -18,3 +18,8 @@ the RAM addresses of Radical Red, Unbound, Ultra Violet, Emerald Legacy, Emerald
 and Monomyth from gamedata/gen3/hacks (as generated into 3ds/core/pd_configs_gen.h) and their SHA-1s from
 3ds/core/pd_games_gen.c, and its readers of R.O.W.E.'s and Elite Redux's party Pokemon and Monomyth's key follow
 3ds/core/pd_snapshot.c's decode_rowe_mon, decode_er_mon and monomyth_key.
+
+pk_wide_games.h updated from PokeDaisy 1.7.1-beta.1 (commit ff69313349af0872751cd36931b91b7fc760ada3): its new rows for
+the families pk_wide.c here draws (FireRed, Emerald, expansion), and R.O.W.E. drawn with its corrected address. The
+Epsilon Emerald (PK_WIDE_FAMILY_EX32) and Generation 3 Evolved (PK_WIDE_FAMILY_EX80) rows are left out: their
+families need pk_wide.c's newer code.

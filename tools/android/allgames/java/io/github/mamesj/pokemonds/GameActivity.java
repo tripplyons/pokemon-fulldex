@@ -37,6 +37,9 @@ public class GameActivity extends SDLActivity {
     private static final int ASK_FILES = 4202;
     private static final int PICK_3DS_CODE = 4203, PLAY_3DS = 4204;
     private static volatile String codeFor = "", playing3ds = "";
+    // (Launch With OpenGL, #323: the game playing was started with OpenGL, so a Restart game keeps
+    // it. Memory only, never saved: the next ordinary Play follows the game's Graphics setting.)
+    private static volatile boolean playing3dsOpenGl;
     private static volatile GameActivity self;
     private boolean resumed;
     private final Handler fullscreenHandler = new Handler(Looper.getMainLooper());
@@ -69,6 +72,7 @@ public class GameActivity extends SDLActivity {
     private SecondScreen secondScreen;
     // True from chooseFolder() until the picker (and the access question before it) is done.
     private static volatile boolean picking;
+    private static volatile boolean importing; // (a chosen folder's ROMs being copied in)
     // FOLDERS (Settings): the kind a folder is being chosen for ("saves", "states", "cheats",
     // "settings"), null when the picker is for the ROM folder.
     private static volatile String pickPurpose;
@@ -345,7 +349,13 @@ public class GameActivity extends SDLActivity {
     // FOLDERS: the folder picker for one kind; takePicked gives its path back ("!" one that cannot be
     // used, "-" none chosen) once picking() is false.
     public static void chooseFolderFor(String purpose) {
-        if (self == null || picking) return;
+        if (self == null) return;
+        // (Still "picking" while the app itself is in front: that choice never came back (the All files
+        // access page did not open, was left by Home, or the app was started again meanwhile). Nothing
+        // is in front of the app to answer it, so this choice starts again; only a folder still being
+        // imported waits.)
+        if (picking && (!self.resumed || importing)) return;
+        self.waitingForAccess = false;
         pickPurpose = purpose;
         picking = true;
         self.runOnUiThread(() -> self.nextStep());
@@ -358,7 +368,13 @@ public class GameActivity extends SDLActivity {
     }
 
     public static void chooseFolder() {
-        if (self == null || picking) return;
+        if (self == null) return;
+        // (Still "picking" while the app itself is in front: that choice never came back (the All files
+        // access page did not open, was left by Home, or the app was started again meanwhile). Nothing
+        // is in front of the app to answer it, so this choice starts again; only a folder still being
+        // imported waits.)
+        if (picking && (!self.resumed || importing)) return;
+        self.waitingForAccess = false;
         picking = true;
         self.runOnUiThread(() -> self.nextStep());
     }
@@ -374,6 +390,10 @@ public class GameActivity extends SDLActivity {
                     } catch (Exception unavailable) {
                         startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
                     }
+                    // (The page may not come up at all on some phones, leaving the app where it was: then the
+                    // picker comes instead, as when the access is declined.)
+                    final GameActivity me = this;
+                    fullscreenHandler.postDelayed(() -> { if (self == me && picking && waitingForAccess && resumed) nextStep(); }, 1500);
                 } else {
                     requestPermissions(new String[] { Manifest.permission.READ_EXTERNAL_STORAGE,
                             Manifest.permission.WRITE_EXTERNAL_STORAGE }, ASK_FILES);
@@ -480,7 +500,10 @@ public class GameActivity extends SDLActivity {
         if (request == PLAY_3DS) {
             // (Restart game: the game asks to be started again.)
             Object restart = call3ds("restartCode", new Class<?>[0]);
-            if (restart != null && result == (Integer) restart) threeDsPlay(playing3ds);
+            if (restart != null && result == (Integer) restart) {
+                if (playing3dsOpenGl) threeDsPlayOpenGl(playing3ds);
+                else threeDsPlay(playing3ds);
+            } else playing3dsOpenGl = false;
             return;
         }
         if (request == PICK_FOLDER && pickPurpose != null) {
@@ -508,6 +531,7 @@ public class GameActivity extends SDLActivity {
     }
 
     private void importTree(final Uri tree) {
+        importing = true;
         romMessage("Importing ROM copies into FullDex. Existing saves stay in place.");
         new Thread(() -> {
             try {
@@ -539,7 +563,7 @@ public class GameActivity extends SDLActivity {
                     romMessage("Imported " + result.count + " ROMs. Source files and saves were not changed.");
                 }
             } catch (Exception error) { romMessage("ROM folder import failed: " + error.getMessage()); }
-            finally { picking = false; }
+            finally { importing = false; picking = false; }
         }, "FullDex-import-folder").start();
     }
 
@@ -642,7 +666,19 @@ public class GameActivity extends SDLActivity {
     public static void threeDsPlay(String id) {
         if (self == null) return;
         playing3ds = id;
+        playing3dsOpenGl = false;
         call3ds("play", new Class<?>[] { android.app.Activity.class, String.class, int.class }, self, id, PLAY_3DS);
+    }
+    // Launch With OpenGL (#323): the kit can start one launch with OpenGL ES (an older kit, or an
+    // older FullDex3ds, has no such method: call3ds gives null, so the menu has no such row).
+    public static boolean threeDsCanForceOpenGl() {
+        return Boolean.TRUE.equals(call3ds("canForceOpenGl", new Class<?>[0]));
+    }
+    public static void threeDsPlayOpenGl(String id) {
+        if (self == null || !threeDsCanForceOpenGl()) return;
+        playing3ds = id;
+        playing3dsOpenGl = true;
+        call3ds("play", new Class<?>[] { android.app.Activity.class, String.class, int.class, boolean.class }, self, id, PLAY_3DS, true);
     }
 
     public static void restart() {

@@ -1,0 +1,933 @@
+# Fulldex launcher: 简体中文. One line each: the English, a tab, the 简体中文. {} stands for a name or number.
+Game Options	游戏选项
+A theme of your own.	你自己的主题。
+Apply	应用
+Delete	删除
+Close	关闭
+Show In Folder	在文件夹中显示
+Favourites First	收藏优先
+A To Z	A 到 Z
+Recently Played	最近游玩
+Original	原始
+Your Theme's Name	你的主题名称
+The Other Player's Code	对方玩家的代码
+Tab Name	标签页名称
+Part Of A Game's Name	游戏名称的一部分
+The Game's Own Name	游戏本身的名称
+Join	加入
+Make Tab	创建标签页
+Search	搜索
+Save	保存
+Add To Tab	添加到标签页
+You have no tabs of your own yet. Make one and this game goes in it.	你还没有自己的标签页。创建一个，这个游戏就会放进去。
+Choose a tab to put this game in, or to take it out.	选择一个标签页来放入这个游戏，或把它移出。
+New Tab	新建标签页
+A tab of your own. Deleting it keeps its games.	你自己的标签页。删除它会保留其中的游戏。
+Rename Tab	重命名标签页
+Move Left	左移
+Move Right	右移
+Hide Tab	隐藏标签页
+Delete Tab	删除标签页
+A built-in tab: it can be moved or hidden, never deleted. + shows a hidden one again.	内置标签页: 可以移动或隐藏，但不能删除。+ 可以重新显示隐藏的标签页。
+Tabs	标签页
+Make a new tab, or show one you hid.	新建标签页，或显示你隐藏的标签页。
+Show A Hidden Tab	显示隐藏的标签页
+Cancel	取消
+It goes back where it was.	它会回到原来的位置。
+Off	关
+On	开
+Party	队伍
+Box {}	盒子 {}
+First Free Place	第一个空位
+Next Box	下一个盒子
+Previous Box	上一个盒子
+Cancel Swap	取消交换
+Swap	交换
+Swap And Evolve	交换并进化
+Move To {}	移到 {}
+Move And Evolve	移动并进化
+Swap With One In {}	与 {} 中的一只交换
+Swap With	交换对象
+Now choose the Pokémon in {}	现在选择 {} 中的宝可梦
+Could not swap them. {}	无法交换。{}
+Could not move it. {}	无法移动。{}
+It could not be written: {}	无法写入: {}
+Traded! {}	交换成功！{}
+Sent. The save was backed up first.	已发送。存档已先备份。
+Done: {}	完成: {}
+Done.	完成。
+A Trainer	一位训练家
+Open A Room	开设房间
+Join A Room	加入房间
+Make An Online Code	创建在线代码
+Enter An Online Code	输入在线代码
+Stop	停止
+Close The Room	关闭房间
+Join {}	加入 {}
+Stop Looking	停止寻找
+Accept The Gift	接受礼物
+Accept The Trade	接受交换
+Not Yet	还没有
+Take Back My Offer	撤回我的提议
+Leave	离开
+Offer For A Trade	提议交换
+Send As A Gift	作为礼物发送
+Online trades are not set up in this build of Fulldex.	此版本的 Fulldex 未设置在线交换。
+It cannot be sent. {}	无法发送。{}
+Game Art	游戏图片
+Your Picture	你的图片
+Custom	自定义
+Theme	主题
+Delete {}	删除 {}
+Sign In With Google	使用 Google 登录
+Sync All Now	立即全部同步
+Sign Out	退出登录
+Keep This Device's	保留此设备的
+Keep The Cloud's	保留云端的
+Sync Now	立即同步
+Cloud saves are not set up.	未设置云存档。
+Could not reach {}	无法连接 {}
+Synced.	已同步。
+This build of Fulldex has no Google sign-in built in.	此版本的 Fulldex 没有内置 Google 登录。
+Could not reach Google. Check the internet connection and try again.	无法连接 Google。请检查网络连接后重试。
+Signed in. Syncing your saves...	已登录。正在同步你的存档...
+Sign-in was turned down on the phone.	登录在手机上被拒绝。
+The code ran out. Choose Sign In again for a new one.	代码已过期。再选一次登录以获取新代码。
+Sign-in did not work. Try again.	登录失败。请重试。
+Sign-in cancelled.	已取消登录。
+Asking Google for a code...	正在向 Google 请求代码...
+Signed out. Your saves stay here, and in your Drive.	已退出登录。你的存档保留在这里和你的云端硬盘中。
+Could not save the cloud settings.	无法保存云端设置。
+Syncing...	正在同步...
+Not Synced Yet	尚未同步
+Only Here	仅在本地
+Up To Date	已是最新
+Sent Up	已上传
+Brought Down	已下载
+No Save Yet	还没有存档
+Changed On Both	两边都已更改
+Could Not Reach	无法连接
+Enjoying Fulldex?	喜欢 Fulldex 吗？
+You've played for over 20 hours. Fulldex is free, made by one dude in his spare time: if it's given you some good hours, consider buying me a beer. Scan the code with your phone. Cheers, James	你已经玩了 20 多个小时。Fulldex 是免费的，由一个人利用业余时间制作: 如果它给你带来了美好的时光，不妨请我喝杯啤酒。用手机扫描二维码。干杯，James
+Done	完成
+Buy Me A Beer	请我喝杯啤酒
+Maybe Later	以后再说
+Quit Fulldex?	退出 Fulldex?
+Are you sure you want to quit?	确定要退出吗？
+Quit	退出
+Support Fulldex	支持 Fulldex
+Thank you! Which would you like to open in your browser?	谢谢！你想在浏览器中打开哪一个？
+What's new in this update	本次更新的新内容
+Updates	更新
+Move Pokémon	移动宝可梦
+Cloud Saves	云存档
+Trade	交换
+Settings	设置
+Theme Editor	主题编辑器
+My Themes	我的主题
+Theme Library	主题库
+Launcher	启动器
+About	关于
+Hidden	已隐藏
+Not Playable	无法游玩
+Ready	就绪
+No ROMs found yet. Put your ROMs in the roms folder beside Fulldex.	还没有找到 ROM。请把你的 ROM 放到 Fulldex 旁边的 ROMS 文件夹中。
+Size	大小
+Found	已找到
+None Yet	暂无
+Game Code	游戏代码
+Save File	存档文件
+File	文件
+Folder	文件夹
+Show In List Again	重新在列表中显示
+Hide From List	从列表中隐藏
+Open Folder	打开文件夹
+Not Linked	未连接
+Same Wi-Fi	同一 Wi-Fi
+Room {}	房间 {}
+Waiting	等待中
+Looking For Rooms	正在寻找房间
+Linked With {}	已与 {} 连接
+Code {}	代码 {}
+Waiting Online	在线等待中
+Game	游戏
+Link	连接
+Egg	蛋
+Lv {}	LV {}
+Sending	正在发送
+Offered	已提议
+Nothing yet	暂无
+Trade with a friend, or send Pokémon to another of your own devices, on the same Wi-Fi.	在同一 Wi-Fi 下与朋友交换，或把宝可梦发送到你自己的另一台设备。
+Same Wi-Fi: one device chooses Open A Room, the other Join A Room. Online: one makes a code, the other enters it. Then each offers a Pokémon, or sends one as a gift.	同一 Wi-Fi: 一台设备选择开设房间，另一台选择加入房间。在线: 一方创建代码，另一方输入。然后双方各提议一只宝可梦，或作为礼物发送。
+Your code:	你的代码:
+The other player chooses Hub, Trade, Enter An Online Code, and types it. Share it on Discord or in a message. It works for a few minutes.	对方玩家选择 Hub、交换、输入在线代码，然后输入它。可以在 Discord 或消息中分享。几分钟内有效。
+This device: {}	此设备: {}
+Looking for rooms on this network. Open one on the other device.	正在这个网络上寻找房间。请在另一台设备上开设房间。
+Rooms on this network are listed below: choose one to join.	这个网络上的房间列在下面: 选择一个加入。
+Waiting for {}	等待 {}
+Their game can't take it: {}	对方的游戏无法接收: {}
+Your game can't take it: {}	你的游戏无法接收: {}
+You Send	你发送
+You Offer	你提议
+You said yes. {}	你已同意。{}
+Leave the link to change the game.	断开连接才能更换游戏。
+The game to trade from and into.	用于交换的游戏。
+Next Box and Previous Box go through its boxes; Party shows the Pokémon with you.	下一个盒子和上一个盒子浏览它的盒子；队伍显示你身边的宝可梦。
+Link with the other device first: the Link row above.	请先与另一台设备连接: 上面的连接一行。
+Offer it for a trade (one each way, both say yes), or send it as a gift.	提议交换(双方各一只，双方都同意)，或作为礼物发送。
+No Picture	没有图片
+Page {} Of {}	第 {} 页，共 {} 页
+No Themes Yet	还没有主题
+Save This Look on My Themes makes one.	在我的主题中"保存此外观"即可创建一个。
+Press A to apply it or delete it.	按 A 应用或删除它。
+Choose it to apply it, show its file, or delete it.	选择它来应用、显示文件或删除。
+Colours, pictures, blur and the rest of the launcher's look	颜色、图片、模糊以及启动器外观的其他部分
+Save this look, switch between your looks, share them as files	保存此外观，在你的外观之间切换，以文件分享它们
+Theme Gallery	主题画廊
+Themes other players have shared, ready to try	其他玩家分享的主题，可直接试用
+Soon	即将推出
+Change the launcher's look: the accent, the panels, the sidebar and the top bar, the buttons, the background, its blur and dim, and the glass's grain. Each can be a colour or a picture.	更改启动器的外观: 强调色、面板、侧边栏和顶栏、按钮、背景及其模糊和变暗，以及玻璃的颗粒感。每一项都可以是颜色或图片。
+Keep the look you have now as a theme, with its pictures, and switch between your themes. Each is one .zip file you can send to a friend.	把你现在的外观连同图片保存为主题，并在你的主题之间切换。每个主题是一个可以发给朋友的 .zip 文件。
+Save This Look	保存此外观
+Keep the look you have now as a theme	把你现在的外观保存为主题
+Import A Theme	导入主题
+From the themes folder on the SD card	从 SD 卡上的 themes 文件夹
+A .zip theme someone sent you	别人发给你的 .zip 主题
+All your saved themes, as pictures	你保存的所有主题，以图片显示
+Keeps your accent, panels, bars, buttons, background, blur, dim and grain, with their pictures (up to 4K), as one .zip in the themes folder, with a picture of your Home screen wearing it.	把你的强调色、面板、栏、按钮、背景、模糊、变暗和颗粒感连同图片(最高 4K)保存为 themes 文件夹中的一个 .zip，并附带一张使用该主题的主页截图。
+You name it next. A theme can be up to 20 MB.	接下来为它命名。一个主题最大 20 MB。
+Put .zip themes in /switch/pokemon-ds-wide/themes/ on the SD card and they show in this list.	把 .zip 主题放到 SD 卡上的 /switch/pokemon-ds-wide/themes/，它们就会显示在此列表中。
+Choose a .zip theme someone sent you. It is copied into your themes folder and shows in this list.	选择别人发给你的 .zip 主题。它会复制到你的 themes 文件夹并显示在此列表中。
+All your saved themes as pictures of Home wearing them, a page at a time. Choose one to apply it.	你保存的所有主题，以使用该主题的主页图片显示，一次一页。选择一个即可应用。
+No themes yet: Save This Look makes one.	还没有主题: "保存此外观"即可创建一个。
+Accent	强调色
+Panels	面板
+Sidebar	侧边栏
+Top Bar	顶栏
+Buttons	按钮
+Background	背景
+Grain	颗粒
+Cloud Badges	云端标记
+The frame round what is chosen, and its glow	所选项目周围的边框及其光晕
+The glass panels: a colour or a picture, see-through to solid	玻璃面板: 颜色或图片，从透明到实心
+The bar down the left: a colour or a picture	左侧的栏: 颜色或图片
+The bar along the top: a colour or a picture	顶部的栏: 颜色或图片
+Play, Continue, the chosen tab and the button marks at the bottom	开始、继续、所选标签页以及底部的按钮标记
+Game art, your own picture or a colour; its blur and dim	游戏图片、你自己的图片或一种颜色；以及它的模糊和变暗
+The fine speckle in the glass panels	玻璃面板中细小的斑点
+A cloud on the cards of games whose saves sync	存档会同步的游戏卡片上显示一朵云
+Picture	图片
+The fine speckle in the frosted glass panels: 0% makes them smooth, 25% is as they were, 100% is four times as strong.	磨砂玻璃面板中细小的斑点: 0% 让它们变得光滑，25% 是原来的样子，100% 是四倍强度。
+Show	显示
+Preset	预设
+Hue	色相
+Saturation	饱和度
+Brightness	亮度
+Opacity {}	不透明度 {}
+Blur {}	模糊 {}
+Dim {}	变暗 {}
+Grain {}	颗粒 {}
+None	无
+Up and down choose a row, left and right change it.	上下选择一行，左右更改。
+Arrows choose and change, or click.	方向键选择和更改，或点击。
+The colour of the frame round what is chosen, and its glow, on every page of the launcher.	启动器每一页上所选项目周围边框及其光晕的颜色。
+A colour or a picture over every glass panel. Opacity sets how much: low lets the background through, 100% makes them solid.	覆盖在每个玻璃面板上的颜色或图片。不透明度决定程度: 低时透出背景，100% 时完全实心。
+A colour or a picture for the sidebar, see-through to solid.	侧边栏的颜色或图片，从透明到实心。
+A colour or a picture for the bar along the top, see-through to solid.	顶栏的颜色或图片，从透明到实心。
+Used for Play and Continue, the chosen tab, and the button marks along the bottom (Choose, Back and the rest). Their words and marks turn dark or light to stay readable.	用于开始和继续、所选标签页以及底部的按钮标记(选择、返回等)。它们的文字和标记会变暗或变亮以保持清晰。
+Game Art: the chosen game's picture. Your Picture: one of your own. Colour: one colour. Plain: a calm blue. Its page also sets how blurred and how dim it is.	游戏图片: 所选游戏的图片。你的图片: 你自己的一张图片。颜色: 一种颜色。简洁: 柔和的蓝色。它的页面还可以设置模糊和变暗的程度。
+The fine speckle in the frosted glass panels: 0% makes them smooth, 25% is as they were.	磨砂玻璃面板中细小的斑点: 0% 让它们变得光滑，25% 是原来的样子。
+With Cloud Saves on, a cloud shows in the corner of each game whose save syncs. Amber: it changed on two devices and needs a choice.	开启云存档时，存档会同步的每个游戏角落会显示一朵云。琥珀色: 在两台设备上都已更改，需要你选择。
+Press A to change it.	按 A 更改。
+Press A to open its page.	按 A 打开它的页面。
+Choose it to change it.	选择它进行更改。
+Choose it to open its page.	选择它打开它的页面。
+Keep your saves the same on every device	让你的存档在每台设备上保持一致
+Signing In	正在登录
+Syncing	正在同步
+With a friend online or on the same Wi-Fi, or to another of your devices	与在线或同一 Wi-Fi 下的朋友，或你的另一台设备
+Linked	已连接
+Room Open	房间已开设
+Looking	正在寻找
+Fulldex Discord	Fulldex Discord
+Find people to trade with, get help and hear what's coming	寻找交换伙伴、获得帮助、了解即将推出的内容
+Between your own games, as a trade would	在你自己的游戏之间，就像交换一样
+Saved To	保存到
+This Device	此设备
+Saves sync when a game starts and when it closes, and the DS games after each save too. Open it to sync now, see each game, or choose which save to keep.	游戏启动和关闭时会同步存档，DS 游戏在每次存档后也会同步。打开它可以立即同步、查看每个游戏，或选择要保留哪个存档。
+Keep your saves the same on every device: play on your PC, then carry on on the Switch.	让你的存档在每台设备上保持一致: 在电脑上玩，然后在 Switch 上继续。
+Open it to sign in with Google. Your saves go to your own Drive, in a folder called Fulldex Cloud Saves.	打开它用 Google 登录。你的存档会放在你自己的云端硬盘中名为 Fulldex Cloud Saves 的文件夹里。
+Trade with a friend, online or on the same Wi-Fi, or send Pokémon to another of your own devices: a PC and a Switch, say.	与朋友在线或在同一 Wi-Fi 下交换，或把宝可梦发送到你自己的另一台设备: 例如电脑和 Switch。
+Trades follow the real games' rules: one each way, both say yes, and those that evolve by trading evolve, Karrablast and Shelmet too. Each save is backed up before it is written.	交换遵循正作游戏的规则: 双方各一只，双方都同意，通过交换进化的宝可梦会进化，包括盖盖虫和小嘴蜗。每个存档写入前都会先备份。
+Join the Fulldex Discord: find someone to trade with, get help with a game, report a bug and see what's coming next.	加入 Fulldex Discord: 寻找交换伙伴、获得游戏帮助、报告问题以及了解接下来的内容。
+Scan the code with your phone's camera.	用手机相机扫描二维码。
+Choose it to open Discord in your browser, or scan the code with your phone.	选择它在浏览器中打开 Discord，或用手机扫描二维码。
+Move a Pokémon from one of your games to another, as a trade between them would.	把宝可梦从你的一个游戏移到另一个，就像在它们之间交换一样。
+They can go to a newer game, never an older one. Fulldex says first what one would lose on the way, and backs up both saves before it writes them.	它们可以去较新的游戏，但不能去较旧的。Fulldex 会先告诉你途中会失去什么，并在写入前备份两个存档。
+Games With A Save	有存档的游戏
+That game's save could not be read.	无法读取该游戏的存档。
+Choose two different games.	请选择两个不同的游戏。
+From	从
+To	到
+Swap In	换入
+Put In	放入
+Swapping {}	正在交换 {}
+Can Swap, Evolves	可交换，会进化
+Can Swap	可交换
+Can Move, Evolves	可移动，会进化
+Can Move	可移动
+Can't Swap	无法交换
+Can't Move	无法移动
+Take From	取出自
+Send To	发送到
+This save could not be read. {}	无法读取此存档。{}
+Trainer	训练家
+Generation	世代
+Pokémon can be looked at in this game but not moved in or out yet.	这个游戏中的宝可梦可以查看，但暂时不能移入或移出。
+Choose the game to take Pokémon from.	选择要取出宝可梦的游戏。
+Choose the game to send them to. They can go to a newer game, never an older one, as in the real games.	选择要发送到的游戏。它们可以去较新的游戏，但不能去较旧的，和正作游戏一样。
+Choose the box in {}	选择 {} 中的盒子
+Where it goes in {}	在 {} 中的位置
+Level	等级
+Swap For {}	换成 {}
+To {}	到 {}
+They can swap, and keep everything.	它们可以交换，并保留一切。
+It can move, and keeps everything.	它可以移动，并保留一切。
+They can swap, but on the way:	它们可以交换，但途中:
+It can move, but on the way:	它可以移动，但途中:
+It can't go to that game.	它不能去那个游戏。
+Moving Pokémon is not in this build of Fulldex.	此版本的 Fulldex 不支持移动宝可梦。
+Chosen	已选择
+Account	账号
+On your phone or computer, go to	在你的手机或电脑上前往
+Fulldex is waiting for you to say yes. It only sees the saves it puts in your Drive.	Fulldex 正在等你同意。它只能看到它放进你云端硬盘的存档。
+Saves go to your own Google Drive, in a folder called Fulldex Cloud Saves. Fulldex sees only the files it made there.	存档会放在你自己的 Google 云端硬盘中名为 Fulldex Cloud Saves 的文件夹里。Fulldex 只能看到它在那里创建的文件。
+If a save changed on two devices, Fulldex asks which one to keep, and puts the other in the backups.	如果存档在两台设备上都已更改，Fulldex 会询问保留哪一个，并把另一个放进备份。
+Synced Folder	同步文件夹
+Choose a game in the list to sync it on its own, or to choose which save to keep.	在列表中选择一个游戏单独同步，或选择要保留哪个存档。
+Cloud saves are off. Sign in on the Cloud Saves row first.	云存档已关闭。请先在云存档一行登录。
+Not synced yet. Choose Sync Now to send it up, or bring down a newer one.	尚未同步。选择立即同步来上传，或下载较新的存档。
+This save is the same here and in the cloud.	此存档在这里和云端相同。
+This save was sent up to the cloud.	此存档已上传到云端。
+There is no save for this game yet, here or in the cloud.	这个游戏在这里和云端都还没有存档。
+Could not reach the cloud. The save here is kept, and syncs next time.	无法连接云端。这里的存档会保留，下次再同步。
+Unknown	未知
+Not Checked Yet	尚未检查
+This Version: {}	此版本: {}
+Checking...	正在检查...
+Fulldex Is Up To Date	Fulldex 已是最新
+Version {}	版本 {}
+A New Version Is Ready	新版本已就绪
+You Have {}	你的版本 {}
+Downloading...	正在下载...
+New: {}	新版本: {}
+Installed	已安装
+The new version starts when you close the list	关闭列表后启动新版本
+Could Not Check	无法检查
+Check For Updates	检查更新
+Fulldex looks for a new version on GitHub	Fulldex 会在 GitHub 上查找新版本
+What's New	新内容
+The changes in each version are listed on its release page on GitHub.	每个版本的更改都列在 GitHub 上它的发布页面中。
+Your ROMs, saves and settings stay when Fulldex updates.	Fulldex 更新时，你的 ROM、存档和设置都会保留。
+The version before is kept, in case you need to go back.	旧版本也会保留，以防你需要回退。
+On this device, Open Download takes you to the release page to get it.	在此设备上，"打开下载"会带你到发布页面获取它。
+The rest, and the downloads, are on the release page.	其余内容和下载都在发布页面上。
+Working...	处理中...
+Install Now	立即安装
+Open Download	打开下载
+Check Now	立即检查
+Release Page	发布页面
+Fulldex checks once each time it starts. Your ROMs, saves and settings stay when it updates, and the version before is kept.	Fulldex 每次启动时检查一次。更新时你的 ROM、存档和设置都会保留，旧版本也会保留。
+Fulldex checks once each time it starts.	Fulldex 每次启动时检查一次。
+Support	支持
+Credits	制作人员
+Report A Bug	报告问题
+Found something wrong? Copy the details, then paste them into Discord or a GitHub issue. Say which game, which device, and what happened just before.	发现问题了？复制详细信息，然后粘贴到 Discord 或 GitHub issue 中。说明是哪个游戏、哪台设备，以及问题发生前做了什么。
+A screenshot helps too. Nothing is sent until you paste it.	截图也有帮助。在你粘贴之前什么都不会发送。
+Version, device, settings and the last 200 lines of game.log	版本、设备、设置和 game.log 的最后 200 行
+Open the GitHub issues page	打开 GitHub issues 页面
+DIAGNOSTICS COPIED	诊断信息已复制
+SAVED TO diagnostics.txt	已保存到 diagnostics.txt
+COULD NOT SAVE DIAGNOSTICS	无法保存诊断信息
+Paste it into your report.	把它粘贴到你的报告中。
+Attach diagnostics.txt to your report.	把 diagnostics.txt 附加到你的报告中。
+Licences	许可证
+Website	网站
+Fulldex doesn't include any games. Play with ROMs from games you own.	Fulldex 不包含任何游戏。请用你拥有的游戏的 ROM 游玩。
+Open it on your phone or PC	在你的手机或电脑上打开
+Choose it to open it in your browser	选择它在浏览器中打开
+Hi, I'm James, AKA Mamesj, the mind behind Fulldex. I'm just a dude who wanted to play some Pokémon and got a bit carried away.	你好，我是 James，也叫 Mamesj,Fulldex 的作者。我只是一个想玩宝可梦的普通人，结果有点停不下来了。
+Fulldex is free and always will be. If it's given you some good hours, a coffee or a beer is always appreciated, never expected.	Fulldex 是免费的，并且永远免费。如果它给你带来了美好的时光，请我喝杯咖啡或啤酒我会很感激，但绝不强求。
+Scan a code with your phone's camera.	用手机相机扫描二维码。
+Choose Support to open Buy Me A Coffee, or scan a code with your phone.	选择支持打开 Buy Me A Coffee，或用手机扫描二维码。
+Credits And Acknowledgements	制作人员与致谢
+The single-screen and widescreen view Fulldex grew from	Fulldex 由此发展而来的单屏和宽屏画面
+The DS emulation	DS 模拟
+Companion readers and text decoders	同行读取器和文字解码器
+Function names from their decompilations	来自它们反编译项目的函数名
+The built-in DS cheats, via libretro-database	内置 DS 作弊，来自 libretro-database
+How the HOME Menu icons are made	HOME 菜单图标的制作方法
+Cheats menu ideas (PR #16)	作弊菜单的想法(PR #16)
+Everyone who reported bugs and helped test	所有报告问题和帮助测试的人
+Thank you	谢谢你们
+Copy Diagnostics	复制诊断信息
+Not affiliated with or endorsed by Nintendo, Game Freak, The Pokémon Company or the melonDS project. Pokémon is a trademark of its owners. The full licence texts are on the GitHub page.	与任天堂、Game Freak、The Pokémon Company 或 melonDS 项目无关，也未获其认可。Pokémon 是其所有者的商标。完整的许可证文本在 GitHub 页面上。
+Downloads, the latest changes and the full instructions are on the GitHub page.	下载、最新更改和完整说明都在 GitHub 页面上。
+Tips are welcome but never expected: see Support, at the top of this page.	欢迎打赏，但绝不强求: 请看本页顶部的支持。
+Coming Soon	即将推出
+Continue	继续
+Play	开始
+Continue Playing	继续游玩
+Ready To Play	可以游玩
+Cloud Save: Changed On Both	云存档: 两边都已更改
+Cloud Save	云存档
+Save Found	找到存档
+New Game	新游戏
+Your Games	你的游戏
+Results For "{}"	"{}" 的结果
+No Games Match "{}"	没有游戏匹配 "{}"
+Add Games To This Tab From A Game's Menu (A On A Game)	在游戏的菜单中把游戏添加到此标签页(在游戏上按 A)
+Add Games To Home From A Game's Menu (A On A Game)	在游戏的菜单中把游戏添加到主页(在游戏上按 A)
+No Romhacks Yet	还没有 ROM Hack
+No {} Games Yet	还没有 {} 游戏
+No Games Yet: Add Your ROMs On The ROMs Page	还没有游戏: 请在 ROM 页面添加你的 ROM
+Sort: {}	排序: {}
+Remove {}	移除 {}
+Remove From List hides it here and keeps the ROM in your folder. Your saves are never deleted.	"从列表中移除"会在这里隐藏它，ROM 仍保留在你的文件夹中。你的存档永远不会被删除。
+Remove From List	从列表中移除
+Delete ROM File	删除 ROM 文件
+Delete The ROM File?	删除 ROM 文件？
+This deletes {}	这会删除 {}
+Change Picture	更换图片
+Pictures stay on this device. Only use pictures you have permission to use.	图片保留在此设备上。请只使用你有权使用的图片。
+Import A Picture	导入图片
+Find Artwork Online	在线查找图片
+Plain Card	简洁卡片
+Restore Original	恢复原图
+Rename {}	重命名 {}
+Type a new name. Leave it empty to go back to the game's own name.	输入新名称。留空则恢复为游戏本身的名称。
+Home	主页
+All	全部
+Romhacks	ROM Hack
+Plain	简洁
+Colour	颜色
+Choose	选择
+Back	返回
+Quit	退出
+Tabs	标签页
+Play	开始
+Sort	排序
+Favourite	收藏
+Rename	重命名
+Manage Saves	管理存档
+Add To Home	添加到主页
+Remove From Home	从主页移除
+Add To Phone Home Screen	添加到手机主屏幕
+Remove Game	移除游戏
+Choose a theme	选择主题
+# The notes along the bottom.
+COULD NOT SAVE THE TABS	无法保存标签页
+TAKEN OUT OF {}	已从 {} 中移出
+ADDED TO {}	已添加到 {}
+TAB SHOWN AGAIN	标签页已重新显示
+AS FAR LEFT AS IT GOES	已经在最左边
+AS FAR RIGHT AS IT GOES	已经在最右边
+ONE TAB MUST STAY SHOWN	至少要显示一个标签页
+TAB HIDDEN. + SHOWS IT AGAIN	标签页已隐藏。+ 可以重新显示
+TAB DELETED. ITS GAMES ARE KEPT	标签页已删除。其中的游戏会保留
+TAB MADE	标签页已创建
+SEARCH CLEARED	搜索已清除
+TAB RENAMED	标签页已重命名
+THE THEME GALLERY IS COMING SOON	主题画廊即将推出
+TYPE A NAME FOR THE THEME (LETTERS AND NUMBERS)	为主题输入名称(字母和数字)
+SAVING...	正在保存...
+OVER 20 MB: USE SMALLER PICTURES	超过 20 MB: 请使用更小的图片
+COULD NOT SAVE THE THEME	无法保存主题
+SAVED: {}	已保存: {}
+COULD NOT READ THAT THEME	无法读取该主题
+THAT IS NOT A FULLDEX THEME	这不是 FULLDEX 主题
+THEME ON: {}	已应用主题: {}
+COULD NOT COPY THE THEME	无法复制主题
+IMPORTED: {}	已导入: {}
+COULD NOT DELETE IT	无法删除
+DELETED: {}	已删除: {}
+ADDED TO HOME	已添加到主页
+REMOVED FROM HOME	已从主页移除
+COULD NOT SAVE HOME	无法保存主页
+COULD NOT SAVE THE LIST	无法保存列表
+BACK IN THE LIST	已回到列表中
+HIDDEN FROM THE LIST	已从列表中隐藏
+COULD NOT USE THAT PICTURE	无法使用该图片
+{}: COMING SOON	{}: 即将推出
+THIS GAME'S SAVES CANNOT BE MANAGED HERE YET	这个游戏的存档暂时无法在这里管理
+THIS DOWNLOAD DOES NOT HAVE THIS GAME	此下载中没有这个游戏
+THIS GAME IS NOT ONE THAT THIS PLAYS	本程序不支持此游戏
+REMOVED FROM THE LIST. THE ROM IS STILL IN YOUR FOLDER	已从列表中移除。ROM 仍在你的文件夹中
+COULD NOT DELETE THE ROM FILE	无法删除 ROM 文件
+ROM FILE DELETED. ITS SAVES ARE KEPT	ROM 文件已删除。它的存档会保留
+SAVES FOLDER OPENED	已打开存档文件夹
+SAVE RESTORED. THE ONE BEFORE IS KEPT AS A .BEFORE-RESTORE COPY	存档已恢复。之前的存档保留为 .BEFORE-RESTORE 副本
+THAT PICTURE COULD NOT BE READ: PNG OR JPG ONLY	无法读取该图片: 仅支持 PNG 或 JPG
+PICTURE CHANGED	图片已更改
+COULD NOT KEEP THE PICTURE	无法保留图片
+OPENED IN YOUR BROWSER: SAVE A PICTURE, THEN IMPORT IT HERE	已在你的浏览器中打开: 保存一张图片，然后在这里导入
+COULD NOT SAVE THE PICTURE	无法保存图片
+PLAIN CARD	简洁卡片
+ORIGINAL PICTURE BACK	已恢复原图
+COULD NOT SAVE THE NAME	无法保存名称
+NAME RESET	名称已重置
+RENAMED	已重命名
+OPEN THE DOWNLOAD IN YOUR BROWSER	在浏览器中打开下载
+REMOVED FROM THE LIST. THE ROM IS STILL ON THE SD CARD	已从列表中移除。ROM 仍在 SD 卡上
+FIND ARTWORK ON YOUR PHONE OR PC	在你的手机或电脑上查找图片
+SCAN THE CODE WITH YOUR PHONE	用手机扫描二维码
+OPEN IT ON YOUR PHONE OR PC	在你的手机或电脑上打开
+COULD NOT SAVE THE SETTINGS	无法保存设置
+# Counts, and the colours' names.
+{#} Games	{#} 个游戏
+{#} Game	{#} 个游戏
+{#} Saves	{#} 个存档
+{#} Save	{#} 个存档
+{#} Themes	{#} 个主题
+{#} Theme	{#} 个主题
+{#} of {#} up to date	{#} / {#} 已是最新
+{#} of {#}	{#} / {#}
+Clear	透明
+Dark	深色
+White	白色
+Red	红色
+Blue	蓝色
+Green	绿色
+Purple	紫色
+Gold	金色
+Pink	粉色
+Teal	青色
+Your Picture	你的图片
+Default Look	默认外观
+Frosted glass over the game's art, as Fulldex starts	在游戏图片上覆盖磨砂玻璃，和 Fulldex 初次启动时一样
+Go back to frosted glass over the game's art, as Fulldex starts? Your themes stay in the library: save this look first to keep it.	回到在游戏图片上覆盖磨砂玻璃的外观，和 Fulldex 初次启动时一样？你的主题仍在主题库中: 想保留现在的外观，请先保存它。
+Use The Default Look	使用默认外观
+Puts back the look Fulldex starts with: frosted glass over the chosen game's art, white highlights, the usual blur and dim.	恢复 Fulldex 初始的外观: 所选游戏图片上的磨砂玻璃、白色高亮、常规的模糊和变暗。
+Your saved themes and pictures stay. Save This Look first if you want to come back to the look you have now.	你保存的主题和图片会保留。如果想回到现在的外观，请先"保存此外观"。
+THE DEFAULT LOOK IS BACK	已恢复默认外观
+Font	字体
+Text Size	文字大小
+The letters everywhere in the launcher	启动器中所有地方的字体
+How big the writing is	文字有多大
+How big the writing is in the launcher, from 85% to 120%. Each font is already sized to fill a line as the others do.	启动器中文字的大小，从 85% 到 120%。每种字体都已调整为与其他字体占满一行的大小相同。
+The letters everywhere in the launcher: 30 to choose from, clean, rounded, bold, retro, fun, handwritten and easy to read. The pause menu keeps its own.	启动器中所有地方的字体: 30 种可选，简洁、圆润、粗体、复古、趣味、手写和易读。暂停菜单保留自己的字体。
+How big the writing is in the launcher, from 85% to 120%.	启动器中文字的大小，从 85% 到 120%。
+Size {}	大小 {}
+In Use	使用中
+Clean	简洁
+Rounded	圆润
+Bold	粗体
+Retro	复古
+Fun	趣味
+Handwritten	手写
+Easy To Read	易读
+Serif	衬线
+Press A to use a font. B goes back to the Theme Editor.	按 A 使用字体。B 返回主题编辑器。
+Choose a font to use it. Back goes to the Theme Editor.	选择一种字体即可使用。返回会回到主题编辑器。
+FONT: {}	字体: {}
+Enter A Theme Code	输入主题代码
+Share A Theme	分享主题
+Share	分享
+Try It	试用
+Keep	保留
+Go Back	返回
+Keep This Theme?	保留这个主题？
+Choose a theme to try it on. You keep it or go back.	选择一个主题试用。你可以保留它或返回。
+LOADING...	正在加载...
+NO GALLERY ADDRESS IS SET UP IN THIS BUILD	此版本没有设置画廊地址
+COULD NOT REACH THE GALLERY	无法连接画廊
+NOTHING SHARED YET. BE THE FIRST: SHARE A THEME	还没有人分享。成为第一个: 分享主题
+A CODE IS 8 LETTERS AND NUMBERS, LIKE K7QM-X2RD	代码由 8 个字母和数字组成，例如 K7QM-X2RD
+DOWNLOADING...	正在下载...
+THAT CODE DOES NOT WORK	这个代码无效
+THAT THEME IS WAITING TO BE APPROVED. TRY AGAIN LATER.	这个主题正在等待审核。请稍后再试。
+THAT THEME WAS NOT APPROVED	这个主题未通过审核
+THAT THEME WAS TAKEN DOWN	这个主题已被下架
+THE GALLERY GAVE AN ANSWER IT SHOULD NOT	画廊返回了不应有的回应
+COULD NOT SAVE IT	无法保存
+TRYING: {}	试用中: {}
+BACK TO YOUR OWN LOOK	已回到你自己的外观
+KEPT IN MY THEMES: {}	已保存到我的主题: {}
+SHARING...	正在分享...
+SHARED. YOUR CODE: {}. IT SHOWS FOR EVERYONE ONCE APPROVED.	已分享。你的代码: {}。审核通过后所有人都能看到。
+TOO MANY SHARES FOR NOW. TRY AGAIN LATER.	目前分享次数过多。请稍后再试。
+NOT ACCEPTED: {}	未被接受: {}
+THE GALLERY DID NOT TAKE IT ({})	画廊没有接收它({})
+SAVE A THEME FIRST: LAUNCHER, MY THEMES, SAVE THIS LOOK	请先保存主题: 启动器、我的主题、保存此外观
+Pick one of your themes. It is looked at before it shows for others. Share only pictures that are yours.	选择你的一个主题。它会经过审核后才对其他人显示。请只分享属于你的图片。
+By {}. Try It puts it on your launcher; then you keep it or go back.	作者 {}。"试用"会把它应用到你的启动器；然后你可以保留或返回。
+{} is on. Keep it in My Themes, or go back to your own look.	{} 已应用。把它保存到我的主题，或回到你自己的外观。
+THEME CODE	主题代码
+A Theme Code	主题代码
+Get It	获取
+Online	在线
+Browse themes other players have shared, try one on before you keep it, enter a theme code from a friend, or share one of your own.	浏览其他玩家分享的主题，保留前先试用，输入朋友给的主题代码，或分享你自己的主题。
+The launcher's fonts	启动器的字体
+Each font's copyright notice and the full licence text are in FONT-LICENSES.txt, in the fonts folder of the download and on the GitHub page.	每种字体的版权声明和完整许可证文本都在 FONT-LICENSES.txt 中，位于下载包的 fonts 文件夹和 GitHub 页面上。
+Display	显示
+Sound	声音
+Graphics	图形
+Controls	操作
+Optional Features	可选功能
+Release Notes	更新说明
+Game Save	游戏存档
+Restore A Backup	恢复备份
+Export Save	导出存档
+Import Save	导入存档
+Play From Quick Save	从快速存档开始
+Undo Delete	撤销删除
+Open Saves Folder	打开存档文件夹
+Delete Save	删除存档
+Delete Slot	删除存档位
+Save States	即时存档
+They stay on this device	它们保留在此设备上
+Healthy	正常
+Problem	有问题
+Synced	已同步
+Different	不一致
+Not Synced	未同步
+Not Reached	无法连接
+Cloud Off	云存档已关闭
+A copy in the exports folder	exports 文件夹中的副本
+A file you choose, or from the import folder	你选择的文件，或来自 import 文件夹
+From the import folder beside your saves	来自存档旁边的 import 文件夹
+The slot deleted last comes back	最后删除的存档位会恢复
+None yet: the game makes it	暂无: 由游戏生成
+None yet: one is made each time the game starts	暂无: 每次游戏启动时会生成一个
+Empty	空
+A: play from it or delete it	A: 从这里开始或删除
+Save to it from the game's menu	在游戏菜单中保存到这里
+Choose a slot to play from it, or delete it. Save to the slots from the game's menu.	选择一个存档位从这里开始，或删除它。在游戏菜单中保存到存档位。
+Fulldex backs up this save every time the game starts and before anything here changes it. Your ROM is never changed.	Fulldex 会在每次游戏启动时以及这里做任何更改之前备份此存档。你的 ROM 永远不会被更改。
+The GBA games keep one save state each, made and loaded from the game's menu. Save state slots are for the DS games.	GBA 游戏各有一个即时存档，在游戏菜单中保存和读取。即时存档位用于 DS 游戏。
+3DS games have no save states: they save from the game's own menu. Save state slots are for the DS games.	3DS 游戏没有即时存档: 它们在游戏自己的菜单中存档。即时存档位用于 DS 游戏。
+Keep This One	保留这个
+Choose A File...	选择文件...
+Restore Backup	恢复备份
+Play Anyway	仍然开始
+This Save Has A Problem	此存档有问题
+Fulldex backs up this save every time the game starts, and before anything here changes it. Choose one to go back to it.	Fulldex 会在每次游戏启动时以及这里做任何更改之前备份此存档。选择一个即可回到那时。
+Asks first. A backup is kept	会先询问。会保留一份备份
+Slot {}	存档位 {}
+Play From Slot {}	从存档位 {} 开始
+Saved {}	保存于 {}
+SAVES FOLDER	存档文件夹
+BESIDE THE ROMS	在 ROM 旁边
+COULD NOT CREATE THE PICTURE FOLDER	无法创建图片文件夹
+COULD NOT KEEP THE SAVE FOLDER	无法保留存档文件夹
+COULD NOT OPEN THIS ROM	无法打开此 ROM
+COULD NOT SAVE THE PICTURE CHOICE	无法保存图片选择
+COULD NOT SAVE THE ROM FOLDER	无法保存 ROM 文件夹
+Choose A Picture	选择图片
+Choose ROMs Folder	选择 ROM 文件夹
+Choose the folder containing your ROMs	选择存放 ROM 的文件夹
+Choose the folder for your saves (they are copied there)	选择存档文件夹(存档会复制到那里)
+DS GAMES: A RETRO LOOK OVER THE PICTURE. LCD GRID ADDS A FAINT PIXEL GRID. THE SAME CHOICE IS AVAILABLE IN THE GAME'S DISPLAY MENU.	DS 游戏: 在画面上加一层复古效果。LCD 网格会加上淡淡的像素网格。游戏的显示菜单中也有相同选项。
+DS SCREEN FILTER	DS 屏幕滤镜
+FAST FORWARD BUTTON	快进按钮
+FILE NOT IMPORTED	文件未导入
+GBA GAMES: A FAINT GRID BETWEEN THE PIXELS. AUTO KEEPS YOUR EXISTING GBA SETTING. CHANGES IN THE GAME'S DISPLAY MENU ARE REMEMBERED HERE.	GBA 游戏: 像素之间的淡淡网格。自动会保留你现有的 GBA 设置。在游戏显示菜单中的更改会记在这里。
+GBA LCD EFFECT	GBA LCD 效果
+Grid Only	仅网格
+HOLD	按住
+HOLD: RELEASE TO STOP. TOGGLE: PRESS ONCE TO START AND AGAIN TO STOP. APPLIES TO KEYBOARD, CONTROLLER AND ON-SCREEN FAST FORWARD.	按住: 松开即停止。切换: 按一次开始，再按一次停止。适用于键盘、手柄和屏幕上的快进。
+HOLD: RELEASE TO STOP. TOGGLE: PRESS ONCE TO START AND AGAIN TO STOP. FOR THE KEYBOARD AND A CONTROLLER; THE >> BUTTON ON THE SCREEN IS ALWAYS A TAP ON, A TAP OFF.	按住: 松开即停止。切换: 按一次开始，再按一次停止。适用于键盘和手柄；屏幕上的 >> 按钮始终是点一下开、点一下关。
+LCD GRID	LCD 网格
+LOAD	读取
+More Files	更多文件
+More Folders	更多文件夹
+NOT FOR THIS VERSION OF THE GAME.	不适用于此版本的游戏。
+No ROMs found yet. Choose the folder containing your ROMs.	还没有找到 ROM。请选择存放 ROM 的文件夹。
+Parent Folder	上级文件夹
+Previous Files	上一页文件
+Previous Folders	上一页文件夹
+QUIT GAME?	退出游戏？
+RESET GAME?	重置游戏？
+ROM FOLDER CANNOT BE READ	无法读取 ROM 文件夹
+ROM FOLDER CHANGED	ROM 文件夹已更改
+ROM FOLDER IS NOT AVAILABLE	ROM 文件夹不可用
+SCANLINES	扫描线
+THE WIDESCREEN PATCH DOESN'T FIT	宽屏补丁不匹配
+TOGGLE	切换
+Use This Folder	使用此文件夹
+# 3DS: Put On My Switch, Put On My Phone
+Put On My Switch	放到我的 Switch 上
+Put On My Phone	放到我的手机上
+# 3DS: Put On My iPhone
+Put On My iPhone	放到我的 iPhone 上
+Copy To Your iPhone	复制到你的 iPhone
+Building {} For Your iPhone	正在为你的 iPhone 构建 {}
+Adding it to FullDex for iPhone	正在把它添加到 iPhone 版 FullDex
+{} For Your iPhone Is Ready	iPhone 版 {} 已就绪
+It is in the folder that opens: {}, FullDex for iPhone and iPad with the game built in.	它在打开的文件夹中: {}，内置该游戏的 iPhone 和 iPad 版 FullDex。
+Install it on your iPhone or iPad the way you installed FullDex, over the one you have: your games and saves stay.	用你安装 FullDex 的方式把它安装到 iPhone 或 iPad 上，覆盖原有版本: 你的游戏和存档都会保留。
+Then {} runs at full speed.	之后 {} 就能全速运行。
+Couldn't find FullDex for iPhone. Download the iPhone version of FullDex (the .ipa file) to this PC's Downloads folder and try again.	找不到 iPhone 版 FullDex。请把 FullDex 的 iPhone 版本(.ipa 文件)下载到这台电脑的"下载"文件夹，然后重试。
+This FullDex for iPhone has no 3DS games yet. Download the newer one to this PC's Downloads folder and try again.	这个 iPhone 版 FullDex 还没有 3DS 游戏。请把较新的版本下载到这台电脑的"下载"文件夹，然后重试。
+Couldn't add it to FullDex for iPhone. Try again; if it fails again, please report it with this PC's log.	无法把它添加到 iPhone 版 FullDex。请重试；如果再次失败，请附上这台电脑的日志报告问题。
+{} IS READY FOR YOUR IPHONE	{} 已可用于你的 IPHONE
+MAKING {} FOR YOUR IPHONE: THE GAME'S OPTIONS SHOW HOW IT IS GOING	正在为你的 IPHONE 制作 {}: 游戏选项中会显示进度
+Pick Where It Goes	选择放在哪里
+Build	构建
+Copy To Your Phone	复制到你的手机
+Put {} On Your Switch	把 {} 放到你的 Switch 上
+Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	把 SD 卡从 Switch 中取出，插入这台电脑: FullDex 会找到它并完成其余步骤。它使用你自己的转储，需要 5 到 10 分钟。
+The first time, FullDex also downloads the Switch tools (about 90 MB).	第一次时，FullDex 还会下载 Switch 工具(约 90 MB)。
+No SD card found yet: put it in and it shows up here.	还没有找到 SD 卡: 插入后就会显示在这里。
+SD Card ({})	SD 卡({})
+Save To A Folder Instead	改为保存到文件夹
+Keep Using FullDex	继续使用 FullDex
+Open The Folder	打开文件夹
+Try Again	重试
+Building {} For Your Switch	正在为你的 Switch 构建 {}
+Building {} For Your Phone	正在为你的手机构建 {}
+Leave the SD card in. You can keep using FullDex: the game's options show how it is going.	请不要取出 SD 卡。你可以继续使用 FullDex: 游戏选项中会显示进度。
+You can keep using FullDex: the game's options show how it is going.	你可以继续使用 FullDex: 游戏选项中会显示进度。
+Getting the Switch tools (once)	正在获取 Switch 工具(仅一次)
+Getting the tools (once)	正在获取工具(仅一次)
+Building the game from your dump	正在用你的转储构建游戏
+Making the shaders	正在制作着色器
+Saving it in a folder	正在保存到文件夹
+Copying it to the SD card ({})	正在复制到 SD 卡({})
+About a minute left	大约还剩一分钟
+About {#} minutes left	大约还剩 {#} 分钟
+{} Is On Your SD Card	{} 已在你的 SD 卡上
+{} Is Ready For Your Switch	{} 已可用于你的 Switch
+{} For Your Phone Is Ready	手机版 {} 已就绪
+Now, on your Switch: put the SD card back in, open FullDex and pick {} in the 3DS Beta tab.	现在，在你的 Switch 上: 把 SD 卡插回去，打开 FullDex，在 3DS Beta 标签页中选择 {}。
+Also added {#} shaders your Switch found while you played, so those spots no longer stutter.	还添加了你的 Switch 在游玩时发现的 {#} 个着色器，这些地方不会再卡顿。
+Next time you put the card in this PC, Put On My Switch picks up any new shaders.	下次把卡插入这台电脑时，"放到我的 Switch 上"会取走新的着色器。
+Copy the folder {} into /switch/ on your Switch's SD card (it has the game and your dump in it).	把文件夹 {} 复制到 switch SD 卡的 /switch/ 中(里面有游戏和你的转储)。
+Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	然后在 Switch 上打开 FullDex，在 3DS Beta 标签页中选择 {}。
+# DS: Put On This PC, the native Windows programs (Platinum, HeartGold, SoulSilver, Black, White)
+Put On This PC	放到这台电脑上
+Building {} For This PC	正在为这台电脑构建 {}
+Making the PC program	正在制作电脑程序
+{} Is Ready On This PC	{} 已可在这台电脑上使用
+Play {} as usual: it now runs as a native PC game.	像往常一样游玩 {}: 它现在作为电脑原生游戏运行。
+{} IS READY ON THIS PC	{} 已可在这台电脑上使用
+MAKING {} FOR THIS PC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	正在为这台电脑制作 {}: 游戏选项里可以看到进度
+# DS: Put On My Switch for the native Switch programs (English Black, HeartGold, SoulSilver)
+Take the SD card out of your Switch and put it in this PC: FullDex makes {} a native Switch game from your own ROM and puts it on the card. It takes about 10 minutes.	把 SD 卡从 Switch 中取出，插入这台电脑: FullDex 会用你自己的 ROM 把 {} 制作成 Switch 原生游戏并放到卡上。大约需要 10 分钟。
+The first time, FullDex also downloads the tools it needs (about 800 MB).	第一次时，FullDex 还会下载所需的工具(约 800 MB)。
+Building the game from your ROM	正在用你的 ROM 构建游戏
+Making the Switch program	正在制作 Switch 程序
+Now, on your Switch: put the SD card back in, open FullDex and play {} as usual: it now runs as a native Switch game.	现在，在你的 Switch 上: 把 SD 卡插回去，打开 FullDex，像往常一样游玩 {}: 它现在作为 Switch 原生游戏运行。
+Copy the folder {} into /switch/ on your Switch's SD card.	把文件夹 {} 复制到 Switch SD 卡的 /switch/ 中。
+Then open FullDex on your Switch and play {} as usual: it now runs as a native Switch game.	然后在 Switch 上打开 FullDex，像往常一样游玩 {}: 它现在作为 Switch 原生游戏运行。
+This ROM can't be used: it needs a clean dump of {} in English.	无法使用此 ROM: 需要一份干净的 {} 英文版转储。
+This ROM can't be used: it needs a clean, unmodified dump of {}.	无法使用此 ROM: 需要一份干净、未修改的 {} 转储。
+Copy {}.so to your phone (USB cable, Google Drive, anything).	把 {}.so 复制到你的手机(USB 数据线、Google Drive，任何方式都可以)。
+Then in FullDex on your phone, open {}'s Game Options and choose Use Game Code From PC.	然后在手机上的 FullDex 中，打开 {} 的游戏选项，选择"使用电脑上的游戏代码"。
+Couldn't Finish	无法完成
+Couldn't download the tools. Check the internet connection and try again.	无法下载工具。请检查网络连接后重试。
+Couldn't unpack the tools.	无法解压工具。
+The tools download was not complete. Try again.	工具下载不完整。请重试。
+Couldn't put the tools in place.	无法安置工具。
+Not enough space: it needs {} GB free and there is {} GB.	空间不足: 需要 {} GB 可用空间，现在只有 {} GB。
+Couldn't copy it. Is the SD card still in, and not locked?	无法复制。SD 卡是否仍插着且没有锁定？
+The tools are missing. Try again to download them.	缺少工具。请重试以下载它们。
+Building it didn't work. Try again; if it fails again, please report it with this PC's log.	构建失败。请重试；如果再次失败，请附上这台电脑的日志报告问题。
+Stopped. Nothing was finished.	已停止。没有完成任何内容。
+Nothing else on your SD card was changed.	你 SD 卡上的其他内容都没有更改。
+{} IS READY FOR YOUR SWITCH	{} 已可用于你的 SWITCH
+{} IS READY FOR YOUR PHONE	{} 已可用于你的手机
+COULDN'T FINISH {}: CHOOSE IT AGAIN IN THE GAME'S OPTIONS	无法完成 {}: 请在游戏选项中再次选择它
+Set Up {} On A Windows PC	在 Windows 电脑上设置 {}
+The Switch can't build 3DS games itself. FullDex on a Windows PC does it in 5 to 10 minutes, from your own dump.	Switch 本身无法构建 3DS 游戏。Windows 电脑上的 FullDex 用你自己的转储在 5 到 10 分钟内完成。
+1. Put this SD card in your PC.	1. 把这张 SD 卡插入你的电脑。
+2. In FullDex on the PC, open {}'s Game Options and choose Put On My Switch.	2. 在电脑上的 FullDex 中，打开 {} 的游戏选项，选择"放到我的 Switch 上"。
+3. Put the card back here: {} is ready to play.	3. 把卡插回这里: {} 就可以游玩了。
+OK	确定
+Needs A One-Time Setup	需要一次性设置
+# 3DS on phones: getting a game ready
+Get {} Ready	准备 {}
+A one-time step so it runs at full speed.	一次性步骤，让它全速运行。
+A Windows PC does it in 5 to 10 minutes; this phone in about 25 (keep it plugged in, it gets warm).	Windows 电脑需要 5 到 10 分钟；这台手机大约需要 25 分钟(请保持充电，手机会变热)。
+Until then it plays through an emulator: slower, and busy scenes can stutter.	在此之前它会通过模拟器运行: 较慢，复杂的场景可能卡顿。
+With A Windows PC (Recommended)	使用 Windows 电脑(推荐)
+On This Phone (About 25 Minutes)	在这台手机上(约 25 分钟)
+Play Now With The Emulator	现在用模拟器游玩
+Get {} Ready On A Windows PC	在 Windows 电脑上准备 {}
+1. In FullDex on your PC, open {}'s Game Options and choose Put On My Phone.	1. 在电脑上的 FullDex 中，打开 {} 的游戏选项，选择"放到我的手机上"。
+2. Copy the file it makes into your ROMs folder here.	2. 把它生成的文件复制到这里的 ROM 文件夹中。
+3. FullDex finds it by itself and {} runs at full speed.	3. FullDex 会自动找到它，{} 就能全速运行。
+Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	把 {}.so 复制到你的手机上 ROM 所在的同一个文件夹(USB 数据线、Google Drive，任何方式都可以)。
+FullDex on your phone finds it by itself and the game runs at full speed.	手机上的 FullDex 会自动找到它，游戏就能全速运行。
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	正在把 {} 添加到 FULLDEX(仅一次，约 2 GB): 然后开始构建
+{}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: 不是 FULLDEX 支持的 3DS 游戏(X、Y、终极红宝石、始源蓝宝石、究极之日、究极之月)
+THAT FILE IS NOT A 3DS GAME FULLDEX PLAYS	该文件不是 FULLDEX 支持的 3DS 游戏
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): THEN IT BUILDS	正在把 {} 添加到 FULLDEX(仅一次，约 4 GB): 然后开始构建
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	正在把 {} 添加到 FULLDEX(仅一次，约 2 GB): 准备好后开始
+ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	正在把 {} 添加到 FULLDEX(仅一次，约 4 GB): 准备好后开始
+Add ROM	添加 ROM
+ADD ROM	添加 ROM
+{}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: 请把你的 .3DS 转储放进 ROM 文件夹
+ROMS FOLDER	ROMS 文件夹
+WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEX 查找你的 ROM 的位置，包括其中的子文件夹。
+CHOOSE TO PICK ANOTHER FOLDER.	选择即可换一个文件夹。
+THE ROMS PAGE HAS THIS TOO.	ROM 页面中也有此项。
+# 1.7.1: file, shortcut, 3DS setup and cloud messages
+A FILE IS BLOCKED BY {}	有文件被 {} 阻止
+CANNOT CHECK {}	无法检查 {}
+CANNOT COPY INTO LINKED PATH {}	无法复制到链接路径 {}
+CANNOT COPY LINKED PATH {}	无法复制链接路径 {}
+CANNOT COPY LINKED OR UNREADABLE PATH {}	无法复制链接或不可读的路径 {}
+CANNOT MAKE {}	无法创建 {}
+CANNOT READ {}	无法读取 {}
+CANNOT READ THE CURRENT SAVES FOLDER	无法读取当前的存档文件夹
+CANNOT READ THE CURRENT FOLDER	无法读取当前文件夹
+CANNOT RESOLVE THAT FOLDER	无法解析该文件夹
+CHOOSE A FOLDER OUTSIDE THE CURRENT FOLDER	请选择当前文件夹以外的文件夹
+COULD NOT COPY {}	无法复制 {}
+NOT MOVED: CANNOT READ ALL CURRENT FILES	未移动: 无法读取所有当前文件
+NOT MOVED: SOURCE AND DESTINATION ARE THE SAME FILE: {}	未移动: 源文件和目标是同一个文件: {}
+NO DESKTOP SHORTCUT FOR THIS GAME	这个游戏没有桌面快捷方式
+COULD NOT REMOVE THE APP SHORTCUT	无法移除应用快捷方式
+COULD NOT REMOVE THE APPS MENU SHORTCUT	无法移除应用菜单快捷方式
+COULD NOT REMOVE THE DESKTOP SHORTCUT	无法移除桌面快捷方式
+COULD NOT REMOVE THE SHORTCUT	无法移除快捷方式
+REMOVED FROM YOUR APPS MENU	已从你的应用菜单移除
+REMOVED FROM YOUR APPS MENU AND DESKTOP	已从你的应用菜单和桌面移除
+COULDN'T CHECK ITS PREPARATION RESULT	无法检查它的准备结果
+COULDN'T READ ITS PREPARATION OUTPUT	无法读取它的准备输出
+CANNOT READ THE SAVE IN THE SYNC FOLDER	无法读取同步文件夹中的存档
+CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION	云存档仍在忙碌: 本次游戏不会同步
+# 1.7.1: first start setup and Add ROMs
+Welcome To FullDex	欢迎使用 FullDex
+A few quick questions to set FullDex up for this device. Every answer can be changed later in Settings.	几个简单的问题，为此设备设置 FullDex。每个答案以后都可以在设置中更改。
+Start	开始
+Skip For Now	暂时跳过
+Your Screens	你的屏幕
+Does this device have a second screen, like the AYN Thor or the Ayaneo Flip DS?	这台设备有第二个屏幕吗，比如 AYN Thor 或 Ayaneo Flip DS?
+One Screen	一个屏幕
+Two Screens	两个屏幕
+The DS Screens	DS 屏幕
+How should a DS game's two screens be shown?	DS 游戏的两个屏幕应该如何显示？
+One Widescreen Picture (Recommended)	一个宽屏画面(推荐)
+Side By Side	左右并排
+One Above The Other	上下排列
+Your Screen	你的屏幕
+DS games can fill your screen, or keep the DS's own shape with bars at the sides.	DS 游戏可以铺满你的屏幕，或保持 DS 原本的比例，两侧留黑边。
+Fill My Screen (Recommended)	铺满我的屏幕(推荐)
+Keep The DS Shape (4:3)	保持 DS 比例(4:3)
+How You Play	你的游玩方式
+What will you mostly play with? With a controller, the right stick can move a cursor on the touch screen.	你主要用什么游玩？使用手柄时，右摇杆可以在触摸屏上移动光标。
+Touch Screen	触摸屏
+Controller	手柄
+Keyboard And Mouse	键盘和鼠标
+Add Your Games	添加你的游戏
+Done	完成
+Add ROMs	添加 ROM
+Put your ROMs (.nds, .gba and .3ds files) in a folder on this device, then choose that folder. They show up here by themselves.	把你的 ROM(.nds、.gba 和 .3ds 文件)放进此设备上的一个文件夹，然后选择该文件夹。它们会自动出现在这里。
+Put your ROMs in the Files app: On My iPhone (or iPad) > Pokemon DS Widescreen > roms. They show up here by themselves.	把你的 ROM 放进"文件"应用: 我的 iPhone(或 iPad)> Pokemon DS Widescreen > roms。它们会自动出现在这里。
+Put your ROMs in the roms folder beside FullDex on your SD card. They show up here by themselves.	把你的 ROM 放进 SD 卡上 FullDex 旁边的 roms 文件夹。它们会自动出现在这里。
+Put your ROMs (.nds, .gba and .3ds files) in your ROMs folder, or choose another. They show up here by themselves.	把你的 ROM(.nds、.gba 和 .3ds 文件)放进你的 ROM 文件夹，或选择其他文件夹。它们会自动出现在这里。
+SET UP AGAIN	重新设置
+THE FIRST START'S QUESTIONS AGAIN: YOUR SCREENS, THE PICTURE'S SHAPE, HOW YOU PLAY AND WHERE YOUR ROMS GO.	再次回答首次启动的问题: 你的屏幕、画面形状、游玩方式以及 ROM 的位置。
+Game Info	游戏信息
+File, size, CRC32 and SHA-1, for a question or a bug report	文件、大小、CRC32 和 SHA-1，用于提问或报告问题
+Save As A Text File	保存为文本文件
+Saved as {}, in the exports folder beside your saves.	已保存为 {}，位于存档旁边的 exports 文件夹中。
+Could not save it in the exports folder.	无法保存到 exports 文件夹。
+Not found	未找到
+Backups	备份
+Quick Save	快速存档
+Saves Location	存档位置
+A Word: Turbo, Rebind, Language...	一个词: 连发、重新绑定、语言...
+Search Settings	搜索设置
+# Spotlight and Handheld layouts
+Spotlight	聚光灯
+Handheld	掌机
+Tiles	磁贴
+Last Played	上次游玩
+Today	今天
+Yesterday	昨天
+{#} Days Ago	{#} 天前
+Trainer {}	训练家 {}
+{#} Caught	已捕捉 {#} 只
+1 Hour Played	已玩 1 小时
+1 Minute Played	已玩 1 分钟
+{#} Hours Played	已玩 {#} 小时
+{#} Minutes Played	已玩 {#} 分钟
+{#} Caught In All Games	所有游戏共捕捉 {#} 只
+Library	游戏库
+Add And Manage ROMs	添加和管理 ROM
+Controls, Screens And Sound	操作、屏幕和声音
+Layout And Themes	布局和主题
+Help And Credits	帮助和制作人员
+Trade And Move Pokémon	交换和移动宝可梦
+All Games	所有游戏
+How the home screen is set out. Sidebar has Continue Playing above the games. Grid Only hides that banner and uses the space for more rows. Tiles has a game carousel. Spotlight has your games in a row along the top, the chosen one filling the screen. Handheld has two rows of games and round buttons, with All Games for the rest. Choose it to switch, or use left and right.	主页的布局。侧边栏: 游戏上方显示"继续游玩"。仅网格: 隐藏这个横幅，用空间显示更多行。磁贴: 游戏轮播。聚光灯: 游戏在顶部排成一行，所选游戏铺满屏幕。掌机: 两行游戏和圆形按钮，其余游戏在"所有游戏"中。选择它即可切换，或用左右键。
+Last Played {}	上次游玩: {}
+Time Played	游玩时间
+{#} Hours	{#} 小时
+1 Hour	1 小时
+{#} Minutes	{#} 分钟
+Pokédex	宝可梦图鉴
+Finding a cover on SteamGridDB	正在 SteamGridDB 上查找封面
+Loading the Theme Gallery	正在加载主题画廊
+Today, {}	今天 {}
+Yesterday, {}	昨天 {}
+To add an HD texture pack, drag its folder or zip file onto this window.	要添加高清材质包，请把它的文件夹或 zip 文件拖到这个窗口上。
+Remove The Texture Packs	移除材质包
+HD texture pack {}: checking it	高清材质包 {}：正在检查
+HD texture pack {}: no pictures in it	高清材质包 {}：里面没有图片
+HD texture pack {}: {#} pictures	高清材质包 {}：{} 张图片
+Adding the HD texture packs	正在添加高清材质包
+Also added the HD texture packs: {#} pictures.	还添加了高清材质包：{} 张图片。
+Copy the folder {}-hd-textures beside it: the game finds its HD textures there.	把文件夹 {}-hd-textures 复制到它旁边：游戏会在那里找到它的高清材质。
+Couldn't add the HD texture pack. Is there room for it?	无法添加高清材质包。空间够吗？
+Preparing {}	正在准备 {}
+Couldn't Prepare {}	无法准备 {}
+{} Is Ready	{} 已就绪
+The one-time setup is done. The game is starting.	一次性设置已完成。游戏正在启动。
+A one-time setup so the game runs at full speed. It starts by itself when it is done.	一次性设置，让游戏全速运行。完成后会自动启动。
+Copying the dump	正在复制游戏数据
+Unpacking the compiler	正在解压编译器
+Getting ready	正在做准备
+Translating the game's code	正在转换游戏代码
+Building the game's code	正在编译游戏代码
+Finishing	即将完成
+Working out the time left	正在计算剩余时间
+About {#} hours left	大约还剩 {} 小时
+{#} of {#} files	{} / {} 个文件
+Elapsed {}	已用时间 {}
+# 3DS: an HD texture pack for playing here (game options, HD Texture Pack), and Put On My Switch / Phone's drop line
+HD Texture Pack	高清材质包
+HD Texture Pack For {}	{} 的高清材质包
+An HD texture pack swaps the game's textures for sharper ones made by fans.	高清材质包会把游戏的材质换成玩家制作的更清晰的版本。
+It is optional: {} plays as normal without one.	这是可选的：没有它，{} 也能正常运行。
+To add one, drag the pack's folder or zip file onto this window.	要添加材质包，请把它的文件夹或 zip 文件拖到这个窗口上。
+Turn it off at any time in the game's menu: 3DS, HD textures.	随时可以在游戏菜单的 3DS、高清材质 中关闭。
+Looking for an installed pack	正在查找已安装的材质包
+No HD texture pack installed	没有安装高清材质包
+Installed: {#} pictures	已安装：{} 张图片
+Add The Pack	添加材质包
+Remove The Installed Pack	移除已安装的材质包
+Clear The Dropped Packs	清除拖入的材质包
+Removing The HD Texture Pack	正在移除高清材质包
+Adding The HD Texture Pack	正在添加高清材质包
+A big pack takes a minute or two.	大的材质包需要一两分钟。
+{#} of {#} pictures	{} / {} 张图片
+HD Texture Pack Removed	已移除高清材质包
+{} plays with its own textures again.	{} 重新使用它自己的材质。
+{} Has Its HD Textures	{} 已有高清材质
+Added {#} pictures. You see them the next time you play {}.	已添加 {} 张图片。下次玩 {} 时就能看到。
+Couldn't remove the HD texture pack. Is the game still open?	无法移除高清材质包。游戏还开着吗？
+Optional: drag an HD texture pack's folder or zip file onto this window to add it.	可选：把高清材质包的文件夹或 zip 文件拖到这个窗口上即可添加。
+# Android, a 3DS game: Launch With OpenGL (#323), and the notes its start gives
+Launch With OpenGL	用 OpenGL 启动
+THIS VERSION OF THE 3DS GAMES CANNOT LAUNCH WITH OPENGL	此版本的 3DS 游戏无法用 OpenGL 启动
+STARTING WITH OPENGL	正在用 OpenGL 启动
+WAIT FOR THE GAME TO FINISH	请等待游戏完成
+CHOOSE THE GAME ONCE FIRST: THAT ADDS IT TO FULLDEX	请先选择一次游戏: 这样会把它加入 FULLDEX
+Christmas Snow	圣诞飘雪
+Snow on the game list in December, with a snowflake button beside Search	十二月时游戏列表会下雪，搜索旁边有一个雪花按钮
+In December, snow falls on the game list's background and slowly builds up behind the cards.	十二月时，游戏列表的背景会下雪，并在卡片后面慢慢积起来。
+On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	开: 搜索旁边的雪花按钮可以让雪停下或再次飘落。关: 全年没有雪，也没有按钮。选择它即可切换。

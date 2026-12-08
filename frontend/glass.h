@@ -560,7 +560,7 @@ enum Icon
     I_PLAY, I_SAVE, I_LOAD, I_CHEATS, I_FAST, I_TROPHY, I_GEAR, I_POWER,
     I_BACK, I_MONITOR, I_SCREENS, I_GLOBE, I_RATIO, I_LAYOUT, I_EXPAND, I_FULLSCREEN, I_GRID, I_LAYERS,
     I_PAD, I_GAUGE, I_WINDOW, I_PEOPLE, I_SPARKLE, I_INFO, I_CHEVRON_L, I_CHEVRON_R, I_CHEVRON_U, I_CHEVRON_D, I_POKEBALL, I_CHIP, I_SPEAKER, I_REWIND,
-    I_PAUSE, I_PREV, I_NEXT, I_NOTE, I_CHAT, I_SEARCH, I_SORT, I_HOME, I_BUG,
+    I_PAUSE, I_PREV, I_NEXT, I_NOTE, I_CHAT, I_SEARCH, I_SORT, I_HOME, I_BUG, I_SNOW, I_SNOW_OFF, // (SNOW_TOGGLE)
     I_COUNT
 };
 // A rhombus centred on (cx, cy), half width a and half height b (close to a true distance).
@@ -671,6 +671,25 @@ inline void DrawIcon(Canvas& c, int icon, float cx, float cy, float size, uint32
             float d = 1.0f;
             for (int gx = -1; gx <= 1; gx++)
                 for (int gy = -1; gy <= 1; gy++) d = std::min(d, Box(u, v, gx * 0.56f, gy * 0.56f, 0.17f, 0.17f, 0.04f));
+            return d;
+        }
+        case I_SNOW:
+        case I_SNOW_OFF:
+        {
+            // (A six-armed flake, a little V near the end of each arm; stopped: struck through.)
+            float d = 1.0f;
+            for (int k = 0; k < 6; k++)
+            {
+                const float an = k * 1.0472f - 1.5708f, dx = std::cos(an), dy = std::sin(an);
+                d = std::min(d, Segment(u, v, 0, 0, dx * 0.82f, dy * 0.82f, t / 2));
+                const float bx = dx * 0.5f, by = dy * 0.5f;
+                for (int sgn = -1; sgn <= 1; sgn += 2)
+                {
+                    const float ba = an + sgn * 0.7854f;
+                    d = std::min(d, Segment(u, v, bx, by, bx + std::cos(ba) * 0.26f, by + std::sin(ba) * 0.26f, t / 2));
+                }
+            }
+            if (icon == I_SNOW_OFF) d = std::min(std::max(d, -(std::fabs(u + v) / 1.4142f - t * 1.6f)), Segment(u, v, -0.78f, 0.78f, 0.78f, -0.78f, t / 2));
             return d;
         }
         case I_SEARCH: return std::min(std::fabs(Circle(u, v, -0.14f, -0.14f, 0.5f)) - t / 2, Segment(u, v, 0.24f, 0.24f, 0.74f, 0.74f, t / 2));

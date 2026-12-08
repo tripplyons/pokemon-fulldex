@@ -265,6 +265,8 @@ const std::vector<Setting>& SettingsList()
           "ON A PARTY POKEMON'S PAGE: ITS NEXT MOVES AND THE TMS IN YOUR BAG IT CAN LEARN, EACH WITH WHETHER TO LEARN IT AND WHICH MOVE TO FORGET." },
         { "egg_preview", "EGG PREVIEW", onOff, "1",
           "AN EGG IN YOUR PARTY SHOWS WHAT WILL HATCH FROM IT: ITS NAME, PICTURE, TYPES, STATS AND MOVES." },
+        { "quick_hatch", "QUICK HATCH", onOff, "0",
+          "IN THE PARTY, AN EGG'S PAGE LETS IT HATCH ON YOUR NEXT STEP, WITH THE GAME'S OWN HATCH SCENE. RUBY, SAPPHIRE, EMERALD, FIRERED AND LEAFGREEN." },
         { "level_cap", "LEVEL CAP", onOff, "0",
           "NO POKEMON GOES PAST THE TOP LEVEL OF THE NEXT GYM LEADER'S TEAM, AND WITH ALL EIGHT BADGES THE CHAMPION'S. THE ORIGINAL GAMES ONLY." },
         { "shiny_odds", "SHINY ODDS",
@@ -2264,6 +2266,8 @@ struct App
         {
             if (items.Supported() && partyPick >= 0 && partyPick < (int)comp.party.size() && comp.party[partyPick].item && !GbaItems::IsMail(comp.party[partyPick].item))
                 pause.items.push_back({ "TAKE ITEM", "", false });
+            if (set.Get("quick_hatch") == "1" && items.CanHatch() && partyPick >= 0 && partyPick < (int)comp.party.size() && comp.party[partyPick].egg)
+                pause.items.push_back({ "HATCH", "", false });
             if (boxes.Supported()) pause.items.push_back({ "DEPOSIT", "", false });
             BuildAdvice(partyPick);
             for (size_t k = 0; k < adviceRows.size(); k++) pause.items.push_back({ "ADVICE " + std::to_string(k), "", true });
@@ -2364,7 +2368,7 @@ struct App
             static const char* const display[] = { "widescreen", "fullscreen", "scaling", "hd_filter", "lcd", "colour", "zoom", "zoom_text", "day_night", "follower", "nav_style", "repel_prompt", "show_fps" };
             static const char* const sound[] = { "volume", "ff_mute" };
             static const char* const controls[] = { "gba_start", "buttons", "fast_lock", "ff_speed", "fast_button", "auto_state", "auto_resume" };
-            static const char* const gameplay[] = { "instant_text", "reusable_tms", "no_hms", "exp_share", "shiny_alert", "item_popups", "move_advice", "egg_preview", "level_cap", "run_indoors", "wild_encounters", "shiny_odds", "battle_speed", "text_speed", "bike_speed", "surf_speed", "fly_on", "flight_clouds" };
+            static const char* const gameplay[] = { "instant_text", "reusable_tms", "no_hms", "exp_share", "shiny_alert", "item_popups", "move_advice", "egg_preview", "quick_hatch", "level_cap", "run_indoors", "wild_encounters", "shiny_odds", "battle_speed", "text_speed", "bike_speed", "surf_speed", "fly_on", "flight_clouds" };
             const char* const* keys = pausePage == P_DISPLAY ? display : pausePage == P_SOUND ? sound : pausePage == P_GAMEPLAY ? gameplay : controls;
             const int count = pausePage == P_DISPLAY ? sizeof(display) / sizeof(*display)
                             : pausePage == P_SOUND ? sizeof(sound) / sizeof(*sound)
@@ -3237,6 +3241,14 @@ struct App
             GoPage(P_ITEM, items.CanTeach(id) ? "TEACH" : items.CanUse(id) ? "USE" : "GIVE");
             return true;
         }
+        if (pausePage == P_PARTYMON && l == "HATCH")
+        {
+            if (partyPick < 0 || partyPick >= (int)comp.party.size()) return true;
+            const GbaItems::Result r = items.Hatch(partyPick, comp.party[partyPick].personality);
+            Toast(GbaItems::Why(r), 2500);
+            if (r == GbaItems::HATCHING) { GoPage(P_PARTY, ""); if (partyPick < (int)pause.items.size()) pause.selected = partyPick; }
+            return true;
+        }
         if (pausePage == P_PARTYMON)   // TAKE ITEM
         {
             if (partyPick < 0 || partyPick >= (int)comp.party.size()) return true;
@@ -3524,6 +3536,7 @@ struct App
             Item it;
             it.kind = LINK;
             if (l == "WITHDRAW") { it.label = "Take into your party"; it.icon = IC_PEOPLE; }
+            else if (l == "HATCH") { it.label = "Hatch on your next step"; it.icon = IC_POKEBALL; it.desc = "The game's own hatch, on the field: \"Huh?\", the hatch scene and its name."; }
             else if (l == "TAKE ITEM") { it.label = "Take its " + (partyPick >= 0 && partyPick < (int)comp.party.size() ? DexTitle(dex.ItemName(comp.party[partyPick].item)) : std::string("item")); it.icon = IC_LOAD; }
             else if (l == "DEPOSIT")
             {
@@ -4463,6 +4476,7 @@ struct App
         const int ability = m.abilityBit && st.ability2 ? st.ability2 : st.ability1;
         if (ability && dex.Readable(dex.Ability(ability))) c.ability = DexTitle(dex.Ability(ability));
         c.level = m.level; c.hp = m.hp; c.maxHp = m.maxHp; c.egg = m.egg && !preview;
+        c.pokerus = m.egg ? 0 : (m.pokerus & 0x0F) ? 1 : (m.pokerus & 0xF0) ? 2 : 0;
         // (Status as the DS cards take it: sleep turns in the low bits, then poison, burn, freeze,
         // paralysis, bad poison, as Generation 3 keeps it too.)
         c.status = (int)m.status;
@@ -4617,7 +4631,7 @@ struct App
             return;
         }
         if (pausePage == P_ITEM || pausePage == P_ITEMMON || pausePage == P_ITEMMOVE || (pausePage == P_BAG && in.accept && items.Supported()) ||
-            (pausePage == P_PARTYMON && in.accept && pause.selected >= 0 && pause.selected < (int)pause.items.size() && pause.items[pause.selected].label == "TAKE ITEM"))
+            (pausePage == P_PARTYMON && in.accept && pause.selected >= 0 && pause.selected < (int)pause.items.size() && (pause.items[pause.selected].label == "TAKE ITEM" || pause.items[pause.selected].label == "HATCH")))
         {
             if (ItemsInput(in)) return;
         }
@@ -4896,7 +4910,7 @@ struct App
             { "lcd", IC_GRID }, { "colour", IC_MONITOR }, { "zoom", IC_EXPAND }, { "zoom_text", IC_EXPAND }, { "repel_prompt", IC_INFO }, { "show_fps", IC_GAUGE }, { "volume", IC_SPEAKER }, { "ff_mute", IC_FAST },
             { "gba_start", IC_PAD }, { "buttons", IC_PAD }, { "ff_speed", IC_FAST }, { "fast_button", IC_FAST }, { "fast_lock", IC_FAST },
             { "auto_state", IC_SAVE }, { "auto_resume", IC_LOAD },
-            { "instant_text", IC_INFO }, { "reusable_tms", IC_CHIP }, { "no_hms", IC_CHIP }, { "exp_share", IC_POKEBALL }, { "shiny_alert", IC_SPARKLE }, { "item_popups", IC_INFO }, { "move_advice", IC_INFO }, { "egg_preview", IC_POKEBALL }, { "level_cap", IC_CHIP }, { "run_indoors", IC_FAST }, { "wild_encounters", IC_GLOBE }, { "shiny_odds", IC_SPARKLE }, { "battle_speed", IC_FAST }, { "text_speed", IC_FAST }, { "bike_speed", IC_FAST }, { "surf_speed", IC_FAST }, { "day_night", IC_SPARKLE }, { "follower", IC_POKEBALL }, { "nav_style", IC_GRID } };
+            { "instant_text", IC_INFO }, { "reusable_tms", IC_CHIP }, { "no_hms", IC_CHIP }, { "exp_share", IC_POKEBALL }, { "shiny_alert", IC_SPARKLE }, { "item_popups", IC_INFO }, { "move_advice", IC_INFO }, { "egg_preview", IC_POKEBALL }, { "quick_hatch", IC_POKEBALL }, { "level_cap", IC_CHIP }, { "run_indoors", IC_FAST }, { "wild_encounters", IC_GLOBE }, { "shiny_odds", IC_SPARKLE }, { "battle_speed", IC_FAST }, { "text_speed", IC_FAST }, { "bike_speed", IC_FAST }, { "surf_speed", IC_FAST }, { "day_night", IC_SPARKLE }, { "follower", IC_POKEBALL }, { "nav_style", IC_GRID } };
         icon = IC_GEAR;
         for (const auto& i : icons)
             if (!strcmp(i.key, key)) icon = i.icon;
@@ -7200,6 +7214,7 @@ struct App
             {
                 // (Tests: "page <frame> <number>": the pause menu opened on that page (its place in PausePage), for pictures.)
                 if (!paused) OpenPause();
+                if (compConfig) ReadCompanion();   // (as a player's way there would: the party and bag as they are now)
                 pausePage = (PausePage)atoi(l.arg.c_str());
                 BuildPause();
                 pause.selected = 0;

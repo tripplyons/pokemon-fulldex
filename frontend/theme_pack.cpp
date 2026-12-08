@@ -116,6 +116,9 @@ bool ZipRead(const std::string& path, std::map<std::string, std::vector<unsigned
 
 bool ZipRomUnpack(const std::string& zip, std::string& made, std::string& why)
 {
+    // ZIP_EVERY_ROM: each .nds and .gba in it, beside the zip under its own name (a zip of several games lists
+    // them all); one there already is left alone. made: the ROMs' paths, one per line; why: what went wrong with
+    // one that could not be (the others are still made).
     made.clear();
     why.clear();
     FILE* f = fopen(zip.c_str(), "rb");
@@ -124,7 +127,7 @@ bool ZipRomUnpack(const std::string& zip, std::string& made, std::string& why)
     if (fseek(f, 0, SEEK_END) != 0) return fail("cannot read it");
     const long len = ftell(f);
     if (len < 22) return fail("not a zip");
-    // (Only the list at the end is read to find the ROM: the rest of a large zip only when it is unpacked.)
+    // (Only the list at the end is read to find the ROMs: the rest of a large zip only as each is unpacked.)
     const long tailLen = std::min(len, 22L + 65535L);
     std::vector<unsigned char> tail((size_t)tailLen);
     if (fseek(f, len - tailLen, SEEK_SET) != 0 || fread(tail.data(), 1, tail.size(), f) != tail.size()) return fail("cannot read it");
@@ -136,13 +139,17 @@ bool ZipRomUnpack(const std::string& zip, std::string& made, std::string& why)
     if (cdSize > (8u << 20) || (long)cdOff + (long)cdSize > len) return fail("not a zip this can read (zip64?)");
     std::vector<unsigned char> cd(cdSize);
     if (fseek(f, (long)cdOff, SEEK_SET) != 0 || fread(cd.data(), 1, cd.size(), f) != cd.size()) return fail("cannot read it");
+    const size_t zs = zip.find_last_of("/\\");
+    const std::string dir = zs == std::string::npos ? std::string(".") : zip.substr(0, zs);
+    int roms = 0;
+    auto add = [&](const std::string& t) { made += (made.empty() ? "" : "\n") + t; roms++; };
     size_t at = 0;
     for (unsigned i = 0; i < count; i++)
     {
-        if (at + 46 > cd.size() || Get32(&cd[at]) != 0x02014b50u) return fail("its list is damaged");
+        if (at + 46 > cd.size() || Get32(&cd[at]) != 0x02014b50u) { why = "its list is damaged"; break; }
         const unsigned method = Get16(&cd[at + 10]), nameLen = Get16(&cd[at + 28]), extraLen = Get16(&cd[at + 30]), commentLen = Get16(&cd[at + 32]);
         const uint32_t crc = Get32(&cd[at + 16]), csize = Get32(&cd[at + 20]), usize = Get32(&cd[at + 24]), local = Get32(&cd[at + 42]);
-        if (at + 46 + nameLen > cd.size()) return fail("its list is damaged");
+        if (at + 46 + nameLen > cd.size()) { why = "its list is damaged"; break; }
         std::string name((const char*)&cd[at + 46], nameLen);
         at += 46 + nameLen + extraLen + commentLen;
         if (name.empty() || name.back() == '/' || name.find("..") != std::string::npos) continue;
@@ -150,30 +157,32 @@ bool ZipRomUnpack(const std::string& zip, std::string& made, std::string& why)
         for (char& c : low) c = (char)tolower((unsigned char)c);
         if (low.size() < 5 || (low.compare(low.size() - 4, 4, ".nds") != 0 && low.compare(low.size() - 4, 4, ".gba") != 0)) continue;
         const size_t slash = name.find_last_of("/\\");
-        const std::string base = slash == std::string::npos ? name : name.substr(slash + 1);
-        const size_t zs = zip.find_last_of("/\\");
-        const std::string target = (zs == std::string::npos ? std::string(".") : zip.substr(0, zs)) + "/" + base;
-        if (FILE* there = fopen(target.c_str(), "rb")) { fclose(there); fclose(f); made = target; return true; }
-        if (method != 0 && method != 8) return fail("squeezed in a way this cannot unpack (not deflate)");
-        if (usize == 0 || usize > (1u << 30) || csize > (1u << 30)) return fail("the ROM in it is too large");
+        const std::string target = dir + "/" + (slash == std::string::npos ? name : name.substr(slash + 1));
+        if (FILE* there = fopen(target.c_str(), "rb")) { fclose(there); add(target); continue; }
+        if (method != 0 && method != 8) { why = "squeezed in a way this cannot unpack (not deflate)"; continue; }
+        if (usize == 0 || usize > (1u << 30) || csize > (1u << 30)) { why = "a ROM in it is too large"; continue; }
         unsigned char lh[30];
-        if (fseek(f, (long)local, SEEK_SET) != 0 || fread(lh, 1, 30, f) != 30 || Get32(lh) != 0x04034b50u) return fail("it is damaged");
-        if (fseek(f, (long)local + 30 + Get16(lh + 26) + Get16(lh + 28), SEEK_SET) != 0) return fail("it is damaged");
-        std::vector<unsigned char> packed(csize), body(usize);
-        if (fread(packed.data(), 1, packed.size(), f) != packed.size()) return fail("it is cut short");
-        fclose(f);
-        if (method == 0) { if (csize != usize) { why = "it is damaged"; return false; } body.swap(packed); }
-        else if (stbi_zlib_decode_noheader_buffer((char*)body.data(), (int)usize, (const char*)packed.data(), (int)csize) != (int)usize) { why = "it is damaged"; return false; }
-        if (Crc(body.data(), body.size()) != crc) { why = "it is damaged (its check failed)"; return false; }
+        if (fseek(f, (long)local, SEEK_SET) != 0 || fread(lh, 1, 30, f) != 30 || Get32(lh) != 0x04034b50u) { why = "it is damaged"; continue; }
+        if (fseek(f, (long)local + 30 + Get16(lh + 26) + Get16(lh + 28), SEEK_SET) != 0) { why = "it is damaged"; continue; }
+        std::vector<unsigned char> body(usize);
+        {
+            std::vector<unsigned char> packed(csize);
+            if (fread(packed.data(), 1, packed.size(), f) != packed.size()) { why = "it is cut short"; continue; }
+            if (method == 0) { if (csize != usize) { why = "it is damaged"; continue; } body.swap(packed); }
+            else if (stbi_zlib_decode_noheader_buffer((char*)body.data(), (int)usize, (const char*)packed.data(), (int)csize) != (int)usize) { why = "it is damaged"; continue; }
+        }
+        if (Crc(body.data(), body.size()) != crc) { why = "it is damaged (its check failed)"; continue; }
         const std::string part = target + ".part";
         FILE* o = fopen(part.c_str(), "wb");
-        if (!o) { why = "cannot write beside it"; return false; }
+        if (!o) { why = "cannot write beside it"; continue; }
         const bool wrote = fwrite(body.data(), 1, body.size(), o) == body.size();
-        if (fclose(o) != 0 || !wrote || std::rename(part.c_str(), target.c_str()) != 0) { std::remove(part.c_str()); why = "cannot write beside it"; return false; }
-        made = target;
-        return true;
+        if (fclose(o) != 0 || !wrote || std::rename(part.c_str(), target.c_str()) != 0) { std::remove(part.c_str()); why = "cannot write beside it"; continue; }
+        add(target);
     }
-    return fail("no .nds or .gba in it");
+    fclose(f);
+    if (roms) return true;
+    if (why.empty()) why = "no .nds or .gba in it";
+    return false;
 }
 
 bool Jpeg(const uint32_t* argb, int w, int h, int quality, std::vector<unsigned char>& out)

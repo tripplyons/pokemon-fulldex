@@ -229,6 +229,7 @@ struct Mon
     int species = 0, item = 0, level = 0, hp = 0, maxHp = 0, friendship = 0;
     uint32_t personality = 0, otId = 0, status = 0, exp = 0;
     bool egg = false, abilityBit = false;
+    int pokerus = 0; // (the Misc block's first byte: strain in the top four bits, days left in the bottom four)
     std::string nickname;
     int moves[4] = {}, pp[4] = {}, ppBonuses = 0;
     int iv[6] = {}, ev[6] = {}, stats[6] = {}; // (HP, Attack, Defence, Speed, Sp. Atk, Sp. Def)
@@ -315,6 +316,7 @@ inline bool Decode(const uint8_t* m, Mon& out, const Config* c = nullptr)
     const uint32_t ivs = U32(x + 4);
     for (int i = 0; i < 6; i++) out.iv[i] = ivs >> (i * 5) & 31;
     out.egg = ivs >> 30 & 1; out.abilityBit = ivs >> 31 & 1;
+    out.pokerus = x[0];
     out.status = U32(m + 80); out.level = m[84]; out.hp = U16(m + 86); out.maxHp = U16(m + 88);
     out.stats[0] = out.maxHp;
     for (int i = 1; i < 6; i++) out.stats[i] = U16(m + 88 + i * 2);
