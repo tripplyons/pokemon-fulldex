@@ -98,6 +98,38 @@ def fetch_subprojects(src_root, reuse_dir=None):
             run(["git", "clone", "--depth", "1", url, dst])
 
 
+def reset_subprojects(src_root):
+    """Each subproject back to its checkout, so that every build applies the current patches.
+
+    patch_once skips a file that already has its patch's mark, so a work copy patched by an older version of this
+    script would otherwise keep the old patch text. Returns each changed file's bytes and mtime before the reset, for
+    keep_unchanged_mtimes.
+    """
+    before = {}
+    for name in REPOS:
+        d = os.path.join(src_root, name)
+        if not os.path.isdir(os.path.join(d, ".git")):
+            continue
+        status = subprocess.check_output(["git", "-C", d, "status", "--porcelain", "-z", "--untracked-files=all"])
+        for entry in status.decode("utf-8").split("\0"):
+            p = os.path.join(d, entry[3:])
+            if len(entry) > 3 and os.path.isfile(p):
+                with open(p, "rb") as f:
+                    before[p] = (f.read(), os.stat(p).st_mtime_ns)
+        run(["git", "-C", d, "checkout", "-q", "--", "."])
+        run(["git", "-C", d, "clean", "-fdq"])
+    return before
+
+
+def keep_unchanged_mtimes(before):
+    """Files that the patches made the same as before the reset get their old mtimes, so ninja does not rebuild them."""
+    for p, (data, mtime) in before.items():
+        if os.path.isfile(p):
+            with open(p, "rb") as f:
+                if f.read() == data:
+                    os.utime(p, ns=(mtime, mtime))
+
+
 def patch_backup_h(libntr_dir):
     p = os.path.join(libntr_dir, "include", "nitro", "card", "backup.h")
     patch_once(
@@ -1915,6 +1947,7 @@ def main():
     sub_root = os.path.join(proj_dir, "subprojects")
     os.makedirs(proj_dir, exist_ok=True)
     fetch_subprojects(sub_root, os.path.abspath(a.reuse_subprojects) if a.reuse_subprojects else None)
+    before_reset = reset_subprojects(sub_root)
 
     libntr_dir = os.path.join(sub_root, "libntr")
     patch_backup_h(libntr_dir)
@@ -1936,6 +1969,7 @@ def main():
 
     # Patch sim_Input.cpp AFTER ntr_ios.py (adds Android SDL_GameController + touch persistence)
     patch_sim_input_cpp(libntr_dir)
+    keep_unchanged_mtimes(before_reset)
 
     # Shared deps (SDL2 headers + enet + fd_apple)
     deps_inc = os.path.join(work, "deps-inc")
