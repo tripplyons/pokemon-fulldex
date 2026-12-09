@@ -1057,6 +1057,7 @@ static int s_fdG3Width = SIM_NDS_SCREEN_WIDTH;
 static int s_fdG3Scale = 1;
 static int s_fdViewNow = 0; /* DrawEngine hands its layers to FullDex's view (fd_view.h) instead of drawing them */
 extern "C" int FD_IsSingleLayout(void) { return s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE ? 1 : 0; }
+extern "C" int FD_ViewDrawing(void) { return s_fdViewNow; }
 '''
     patch_once(
         p,
@@ -1678,6 +1679,64 @@ static void GX_VRAMCNT_SetLCDC_ (int lcdc)
     )
 
 
+def patch_sim_g2_view_uploads(libntr_dir):
+    """No BG texture uploads while FullDex's view draws.
+
+    G2SIM_DrawBG uploaded each BG's layer (256 by 384, RGBA) to a GL texture after drawing it, for libsim's own
+    screen quad. FullDex's view composes from the layers in memory and libsim's quad is not drawn, so these uploads,
+    up to eight a vblank, did nothing: 9% of the game thread in HeartGold's field on the Air X. The zone name it
+    formatted for Tracy each time is now made only in Tracy builds.
+    """
+    p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_g2.cpp")
+    patch_once(
+        p,
+        "void G2SIM_DrawBG(u8 bgNum, u8 bgMode, u8 bg03D, u8 isSub) {\n",
+        'extern "C" int FD_ViewDrawing(void); /* FULLDEX_VIEW_UPLOADS_DECL (sim_main.cpp) */\n\n'
+        "void G2SIM_DrawBG(u8 bgNum, u8 bgMode, u8 bg03D, u8 isSub) {\n",
+        "FULLDEX_VIEW_UPLOADS_DECL",
+    )
+    patch_once(
+        p,
+        """  TracyCZone(ctx, 1);
+#endif
+  char zoneNameBuf[50] = {0};
+  snprintf(zoneNameBuf, 49, "G2SIM_DrawBG%s%d %s", isSub ? "S" : "", bgNum,
+           (bgNum == 0) && !isSub && bg03D ? "(3D)" : "");
+#ifdef SDK_TRACY_ENABLE
+  TracyCZoneName(ctx, zoneNameBuf, strlen(zoneNameBuf));
+#endif
+""",
+        """  TracyCZone(ctx, 1);
+  char zoneNameBuf[50] = {0}; /* FULLDEX_TRACY_ZONE_NAME: made only for Tracy */
+  snprintf(zoneNameBuf, 49, "G2SIM_DrawBG%s%d %s", isSub ? "S" : "", bgNum,
+           (bgNum == 0) && !isSub && bg03D ? "(3D)" : "");
+  TracyCZoneName(ctx, zoneNameBuf, strlen(zoneNameBuf));
+#endif
+""",
+        "FULLDEX_TRACY_ZONE_NAME",
+    )
+    patch_once(
+        p,
+        """  glActiveTexture(GL_TEXTURE0 + s_bgTexUnits[bgNum]);
+  glBindTexture(GL_TEXTURE_2D, s_bgTextureId[bgNum]);
+
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SIM_NDS_SCREEN_WIDTH,
+                  SIM_NDS_SCREEN_HEIGHT * 2, GL_RGBA, GL_UNSIGNED_BYTE,
+                  (void *)bgTexBuf);
+""",
+        """  if (!FD_ViewDrawing()) { /* FULLDEX_VIEW_NO_BG_UPLOAD: the view composes from bgTexBuf itself */
+  glActiveTexture(GL_TEXTURE0 + s_bgTexUnits[bgNum]);
+  glBindTexture(GL_TEXTURE_2D, s_bgTextureId[bgNum]);
+
+  glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, SIM_NDS_SCREEN_WIDTH,
+                  SIM_NDS_SCREEN_HEIGHT * 2, GL_RGBA, GL_UNSIGNED_BYTE,
+                  (void *)bgTexBuf);
+  }
+""",
+        "FULLDEX_VIEW_NO_BG_UPLOAD",
+    )
+
+
 def patch_sim_g2_direct_color(libntr_dir):
     """Direct-colour bitmap BGs in their own colours.
 
@@ -2157,6 +2216,7 @@ def main():
     patch_gx_bgcnt_c(libntr_dir)
     patch_gx_vramcnt_c(libntr_dir)
     patch_sim_g2_direct_color(libntr_dir)
+    patch_sim_g2_view_uploads(libntr_dir)
     patch_g2d_ncl_load_c(sub_root)
     patch_g2d_deferred_frees(sub_root)
     patch_meson_android(sub_root)
