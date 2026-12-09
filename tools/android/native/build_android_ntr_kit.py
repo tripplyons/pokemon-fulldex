@@ -1563,6 +1563,47 @@ def patch_g3_keep(libntr_dir):
     )
 
 
+# libsim wrote each 3D draw's vertices to the start of one buffer. While an earlier draw still reads that buffer,
+# Adreno's driver gives the buffer new memory for the write, so every draw cost a GPU memory allocation in the
+# kernel: about a quarter of the game thread in HeartGold's field on the Air X. Writing each draw to an unused part
+# of one large buffer was slower still (21.5 frames a second against 24.6), because the driver tracks use per
+# buffer, not per range, and so waits for the GPU. Each draw now gives its vertices from client memory, which the
+# driver copies into its own command memory at the draw. GLES 3 allows client vertex arrays only on vertex array
+# object 0; nothing else draws with object 0 (libsim and ImGui keep their own), and the draw turns its three
+# attributes off again after it.
+G3_CLIENT_VERTS_OLD = """        glBindVertexArray(mVertexArray);
+        glBindBuffer(GL_ARRAY_BUFFER, mVertexBuffer);
+
+        if(mVertexBufferCount >= vertsCount) {
+            glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(RenderVertex) * vertsCount, drawCall->GetRenderVerts());
+        } else {
+            glBufferData(GL_ARRAY_BUFFER, sizeof(RenderVertex) * vertsCount, drawCall->GetRenderVerts(), GL_DYNAMIC_DRAW);
+            mVertexBufferCount = vertsCount;
+        }
+"""
+G3_CLIENT_VERTS = """        /* FULLDEX_G3_CLIENT_VERTS */
+        const RenderVertex *fdVerts = drawCall->GetRenderVerts();
+        glBindVertexArray(0);
+        glBindBuffer(GL_ARRAY_BUFFER, 0);
+        for (GLuint fdAttr = 0; fdAttr < 3; fdAttr++) glEnableVertexAttribArray(fdAttr);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(RenderVertex), &fdVerts->x);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(RenderVertex), &fdVerts->s);
+        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(RenderVertex), &fdVerts->r);
+"""
+
+
+def patch_g3_client_verts(libntr_dir):
+    p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_g3_GlRenderer.cpp")
+    patch_once(p, G3_CLIENT_VERTS_OLD, G3_CLIENT_VERTS, "FULLDEX_G3_CLIENT_VERTS")
+    patch_once(
+        p,
+        "        glDrawArrays(GL_TRIANGLES, 0, vertsCount);\n",
+        "        glDrawArrays(GL_TRIANGLES, 0, vertsCount);\n"
+        "        for (GLuint fdAttr = 0; fdAttr < 3; fdAttr++) glDisableVertexAttribArray(fdAttr); /* FULLDEX_G3_CLIENT_VERTS_OFF */\n",
+        "FULLDEX_G3_CLIENT_VERTS_OFF",
+    )
+
+
 def patch_gx_bgcnt_c(libntr_dir):
     """The main engine's BG0, BG1 and BG2 tiles where the game puts them, all of BG VRAM's 512 KB.
 
@@ -2110,6 +2151,7 @@ def main():
     patch_widescreen_single(libntr_dir)
     patch_sim_main_cpp(libntr_dir)
     patch_g3_keep(libntr_dir)
+    patch_g3_client_verts(libntr_dir)
     patch_sim_gui_cpp(libntr_dir)
     patch_sim_g3_lighting(libntr_dir)
     patch_gx_bgcnt_c(libntr_dir)
