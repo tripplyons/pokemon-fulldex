@@ -215,21 +215,31 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
     BgOrder(e, prio, order);
     const Effects fx(e);
     const uint32_t backdrop = Bgr555(e.backdrop);
+    // What each pixel reads of e, in locals: the stores to flags and objPrioOut, byte arrays, may alias e, so the
+    // compiler would otherwise read these again for every pixel. The window mask is made a line at a time, and only
+    // while a window is on (WindowMask gives 0x3F otherwise).
+    const uint8_t* obj[4];
+    for (int j = 0; j < 4; j++) obj[j] = (dispcnt & 0x1000) ? e.obj[j] : nullptr;
+    const bool windows = (dispcnt & 0x6000) || ((dispcnt & 0x8000) && e.objWin);
+    const int brightMode = (e.masterBright >> 14) & 3;
+    const uint32_t brightFactor = std::min(16, e.masterBright & 0x1F);
+    uint8_t lineMask[256];
     for (int y = 0; y < 192; y++)
     {
         const int row = e.topScreen ? 383 - y : 191 - y;
+        if (windows)
+            for (int x = 0; x < 256; x++) lineMask[x] = (uint8_t)WindowMask(e, x, y, ((size_t)row * 256 + x) * 4);
         for (int x = 0; x < 256; x++)
         {
             const size_t o = ((size_t)row * 256 + x) * 4;
-            const uint32_t mask = WindowMask(e, x, y, o);
+            const uint32_t mask = windows ? lineMask[x] : 0x3F;
             // The sprite in front (one a pixel, as the DS's sprite line has), at its priority.
             int objPrio = -1, front = 4;
             uint32_t objColour = 0;
-            if (dispcnt & 0x1000)
-                for (int j = 0; j < 4; j++)
-                    if (e.obj[j] && e.obj[j][o + 3] > 25) { front = j; break; }
+            for (int j = 0; j < 4; j++)
+                if (obj[j] && obj[j][o + 3] > 25) { front = j; break; }
             objPrioOut[y * 256 + x] = (uint8_t)front;
-            if (front < 4 && objOn && (mask & 0x10)) { objPrio = front; objColour = C6(e.obj[front] + o); }
+            if (front < 4 && objOn && (mask & 0x10)) { objPrio = front; objColour = C6(obj[front] + o); }
             uint32_t v1 = backdrop, v2 = backdrop;
             uint8_t f1 = 0x20, f2 = 0x20;
             auto put = [&](uint32_t c, uint8_t f) { v2 = v1; f2 = f1; v1 = c; f1 = f; };
@@ -250,7 +260,10 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
             if (objPrio >= 0 && objPrio <= prio[order[3]]) put(objColour, 0x10);
             const uint32_t c = fx.Composite(mask, v1, f1, v2, f2);
             if (preBright) preBright[y * 256 + x] = c;
-            out[y * 256 + x] = ToXrgb(MasterBright(e, c));
+            // (MasterBright)
+            const uint32_t shown =
+                brightMode == 1 ? BrightUp(c, brightFactor, 0x0) : brightMode == 2 ? BrightDown(c, brightFactor, 0xF) : c;
+            out[y * 256 + x] = ToXrgb(shown);
             flags[y * 256 + x] = f1;
         }
     }
