@@ -799,12 +799,22 @@ extern "C" void FD_MenuToggle(void) __attribute__((weak));
 
 namespace SIM::Input {
 #if defined(SDK_BUILD_ANDROID) || defined(SDK_BUILD_IOS)
-static SDL_GameController *s_fdController = nullptr;
-static unsigned s_fdPadBtnMask = 0;
-static unsigned s_fdStickMask = 0;
+// Every game controller is opened, and their buttons are merged: a handheld such as the
+// Mangmi Air X shows its built-in pad and an Xbox-style pad as two controllers, and SDL
+// only sends events for controllers that are open.
+struct FdPad { SDL_GameController *gc; SDL_JoystickID id; unsigned btn; unsigned stick; };
+static FdPad s_fdPads[8];
+static int s_fdJoyCount = -1;
 static unsigned s_fdPadApplied = 0;
+static FdPad *FD_PadFor(SDL_JoystickID id) {
+  for (FdPad &p : s_fdPads)
+    if (p.gc && p.id == id) return &p;
+  return nullptr;
+}
 static void FD_ApplyControllerMask() {
-  const unsigned want = s_fdPadBtnMask | s_fdStickMask;
+  unsigned want = 0;
+  for (const FdPad &p : s_fdPads)
+    if (p.gc) want |= p.btn | p.stick;
   const unsigned diff = want ^ s_fdPadApplied;
   for (int b = 0; b < 12; b++) {
     if ((diff >> b) & 1u) {
@@ -836,25 +846,41 @@ static int FD_MapControllerBtn(Uint8 btn) {
 }
 #endif
 """,
-        "s_fdController",
+        "s_fdPads",
     )
     patch_once(
         si,
         "  // Check Joysticks\n  if (sSDLJoystick == NULL && SDL_NumJoysticks() >= 1) {\n    sSDLJoystick = SDL_JoystickOpen(0);",
         """  // Check Joysticks (on Android/iOS use SDL_GameController and skip accelerometers)
 #if defined(SDK_BUILD_ANDROID) || defined(SDK_BUILD_IOS)
-  if (s_fdController && !SDL_GameControllerGetAttached(s_fdController)) {
-    SDL_GameControllerClose(s_fdController);
-    s_fdController = nullptr;
-    s_fdPadBtnMask = 0; s_fdStickMask = 0; FD_ApplyControllerMask();
-  }
-  if (!s_fdController && SDL_NumJoysticks() >= 1) {
-    SDL_GameControllerEventState(SDL_ENABLE);
-    for (int ji = 0; ji < SDL_NumJoysticks(); ji++) {
-      if (SDL_IsGameController(ji)) {
-        s_fdController = SDL_GameControllerOpen(ji);
-        if (s_fdController) {
-          ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoFirst);
+  {
+    bool lost = false;
+    for (FdPad &p : s_fdPads) {
+      if (p.gc && !SDL_GameControllerGetAttached(p.gc)) {
+        fprintf(stderr, "[fdinput] controller %d removed\\n", (int)p.id);
+        SDL_GameControllerClose(p.gc);
+        p = FdPad();
+        lost = true;
+      }
+    }
+    if (lost) FD_ApplyControllerMask();
+    const int joys = SDL_NumJoysticks();
+    if (joys != s_fdJoyCount || lost) {
+      s_fdJoyCount = joys;
+      // (libsim starts only SDL's joysticks, and FullDex's launcher has quit SDL by then; without the
+      // game controller subsystem, controllers open but SDL never turns their buttons into controller events)
+      if (!SDL_WasInit(SDL_INIT_GAMECONTROLLER)) SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER);
+      SDL_GameControllerEventState(SDL_ENABLE);
+      for (int ji = 0; ji < joys; ji++) {
+        if (!SDL_IsGameController(ji) || FD_PadFor(SDL_JoystickGetDeviceInstanceID(ji))) continue;
+        for (FdPad &p : s_fdPads) {
+          if (p.gc) continue;
+          p.gc = SDL_GameControllerOpen(ji);
+          if (p.gc) {
+            p.id = SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(p.gc));
+            fprintf(stderr, "[fdinput] controller %d opened: %s\\n", (int)p.id, SDL_GameControllerName(p.gc));
+            ImGui_ImplSDL2_SetGamepadMode(ImGui_ImplSDL2_GamepadMode_AutoAll);
+          }
           break;
         }
       }
@@ -894,10 +920,13 @@ static int FD_MapControllerBtn(Uint8 btn) {
     if (Event.type == SDL_CONTROLLERBUTTONDOWN || Event.type == SDL_CONTROLLERBUTTONUP) {
       const bool down = (Event.type == SDL_CONTROLLERBUTTONDOWN);
       const int dsBit = FD_MapControllerBtn(Event.cbutton.button);
+      FdPad *pad = FD_PadFor(Event.cbutton.which);
       if (dsBit >= 0) {
-        if (down) s_fdPadBtnMask |= (1u << dsBit);
-        else s_fdPadBtnMask &= ~(1u << dsBit);
-        FD_ApplyControllerMask();
+        if (pad) {
+          if (down) pad->btn |= (1u << dsBit);
+          else pad->btn &= ~(1u << dsBit);
+          FD_ApplyControllerMask();
+        }
       } else if (down && Event.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) {
         if (FD_ToggleBottomOverlay) FD_ToggleBottomOverlay();
       } else if (down && (Event.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE || Event.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK)) {
@@ -906,15 +935,17 @@ static int FD_MapControllerBtn(Uint8 btn) {
     }
     if (Event.type == SDL_CONTROLLERAXISMOTION) {
       const int dz = 10000;
-      if (Event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
-        s_fdStickMask &= ~((1u << 4) | (1u << 5));
-        if (Event.caxis.value > dz) s_fdStickMask |= (1u << 4);
-        else if (Event.caxis.value < -dz) s_fdStickMask |= (1u << 5);
+      FdPad *pad = FD_PadFor(Event.caxis.which);
+      if (!pad) {
+      } else if (Event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
+        pad->stick &= ~((1u << 4) | (1u << 5));
+        if (Event.caxis.value > dz) pad->stick |= (1u << 4);
+        else if (Event.caxis.value < -dz) pad->stick |= (1u << 5);
         FD_ApplyControllerMask();
       } else if (Event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTY) {
-        s_fdStickMask &= ~((1u << 6) | (1u << 7));
-        if (Event.caxis.value < -dz) s_fdStickMask |= (1u << 6);
-        else if (Event.caxis.value > dz) s_fdStickMask |= (1u << 7);
+        pad->stick &= ~((1u << 6) | (1u << 7));
+        if (Event.caxis.value < -dz) pad->stick |= (1u << 6);
+        else if (Event.caxis.value > dz) pad->stick |= (1u << 7);
         FD_ApplyControllerMask();
       }
     }
@@ -923,7 +954,7 @@ static int FD_MapControllerBtn(Uint8 btn) {
       HandleJoystickKeyDown(Event.jbutton.button);
     }
 #endif""",
-        "FD_MapControllerBtn",
+        "FD_PadFor(Event.cbutton.which)",
     )
     patch_once(
         si,
