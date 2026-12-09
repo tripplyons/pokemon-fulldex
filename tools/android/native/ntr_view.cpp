@@ -72,15 +72,19 @@ bool WatchPresent() { return &g_fdWatchCount != nullptr && g_fdWatchNames != nul
 
 uint8_t g_c6[256]; // libsim's 8-bit 2D channel, SIM_u16ToRGB's (c * 527 + 23) >> 6, back to the DS's 5 bits, << 1
 uint8_t g_w6[256]; // the 3D's 8-bit channel to 6 bits
+uint8_t g_x8[256]; // FULLDEX_SPEED_COMPOSE_X8: the 2D channel straight to the 8-bit XRGB channel, ToXrgb(C6) in one
 void ColourTables()
 {
     for (int v = 0; v < 256; v++)
     {
         g_c6[v] = (uint8_t)(((v * 31 + 127) / 255) << 1);
         g_w6[v] = (uint8_t)((v * 63 + 127) / 255);
+        g_x8[v] = (uint8_t)((g_c6[v] << 2) | (g_c6[v] >> 4));
     }
 }
 inline uint32_t C6(const uint8_t* p) { return g_c6[p[0]] | (uint32_t)g_c6[p[1]] << 8 | (uint32_t)g_c6[p[2]] << 16; }
+// FULLDEX_SPEED_COMPOSE_X8: a 2D layer's pixel already as Compose would show it (C6 then ToXrgb): one table a channel.
+inline uint32_t X8(const uint8_t* p) { return (uint32_t)g_x8[p[0]] << 16 | (uint32_t)g_x8[p[1]] << 8 | g_x8[p[2]]; }
 inline uint32_t Bgr555(uint16_t c) { return ((c & 31) << 1) | (((c >> 5) & 31) << 9) | (((c >> 10) & 31) << 17); }
 
 inline uint32_t Blend4(uint32_t v1, uint32_t v2, uint32_t eva, uint32_t evb)
@@ -250,7 +254,11 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
     // Two row loops: with a window, the mask a pixel at a time, and without, where every layer passes. Without, the
     // test is out of the pixel loop and the mask the colour effect gets is 0x3F, so it never drops a layer either.
     // Inside each, the layers behind the front one are only looked for when the effect can read them.
-    auto rows = [&]<bool kWin, bool kTwo, int kBright>()
+    // (kFused: no effect, no master brightness, no pre-brightness picture: a 2D layer's pixel is converted straight to
+    // the shown 8-bit XRGB, one table a channel, and the backdrop is a constant; the 3D stays 6-bit and converts as
+    // before. FULLDEX_SPEED_COMPOSE_X8.)
+    const uint32_t backdropX = ToXrgb(backdrop);
+    auto rows = [&]<bool kWin, bool kTwo, int kBright, bool kFused>()
     {
         constexpr int need = kTwo ? 2 : 1;
         uint8_t lineMask[256];
@@ -272,7 +280,7 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
                     if (obj[j] && obj[j][o + 3] > 25) { front = j; break; }
                 objPrioOut[outo + x] = (uint8_t)front;
                 const bool sprite = front < 4 && objOn && (!kWin || (mask & 0x10));
-                uint32_t v1 = backdrop, v2 = backdrop;
+                uint32_t v1 = kFused ? backdropX : backdrop, v2 = v1;
                 uint8_t f1 = 0x20, f2 = 0x20;
                 int got = 0;
                 for (const int8_t* s = seq[sprite ? front + 1 : 0]; got < need; s++)
@@ -281,8 +289,8 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
                     if (b == -2) break;
                     if (b < 0)
                     {
-                        if (!got) { v1 = C6(obj[front] + o); f1 = 0x10; }
-                        else { v2 = C6(obj[front] + o); f2 = 0x10; }
+                        if (!got) { v1 = kFused ? X8(obj[front] + o) : C6(obj[front] + o); f1 = 0x10; }
+                        else { v2 = kFused ? X8(obj[front] + o) : C6(obj[front] + o); f2 = 0x10; }
                         got++;
                     }
                     else if (!kWin || (mask & (1u << b)))
@@ -292,15 +300,16 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
                             const uint32_t w = wrow[x], a8 = w >> 24;
                             if (a8 > 25)
                             {
-                                if (!got) { v1 = w & 0xFFFFFF; f1 = (uint8_t)(0x40 | ((a8 * 31 + 127) / 255)); }
-                                else { v2 = w & 0xFFFFFF; f2 = (uint8_t)(0x40 | ((a8 * 31 + 127) / 255)); }
+                                const uint32_t c3 = kFused ? ToXrgb(w & 0xFFFFFF) : w & 0xFFFFFF;
+                                if (!got) { v1 = c3; f1 = (uint8_t)(0x40 | ((a8 * 31 + 127) / 255)); }
+                                else { v2 = c3; f2 = (uint8_t)(0x40 | ((a8 * 31 + 127) / 255)); }
                                 got++;
                             }
                         }
                         else if (bg[b][o + 3] > 25)
                         {
-                            if (!got) { v1 = C6(bg[b] + o); f1 = (uint8_t)(1 << b); }
-                            else { v2 = C6(bg[b] + o); f2 = (uint8_t)(1 << b); }
+                            if (!got) { v1 = kFused ? X8(bg[b] + o) : C6(bg[b] + o); f1 = (uint8_t)(1 << b); }
+                            else { v2 = kFused ? X8(bg[b] + o) : C6(bg[b] + o); f2 = (uint8_t)(1 << b); }
                             got++;
                         }
                     }
@@ -310,7 +319,7 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
                 // (MasterBright)
                 const uint32_t shown = kBright == 1 ? BrightUp(c, brightFactor, 0x0)
                                      : kBright == 2 ? BrightDown(c, brightFactor, 0xF) : c;
-                out[outo + x] = ToXrgb(shown);
+                out[outo + x] = kFused ? shown : ToXrgb(shown);
                 flags[outo + x] = f1;
             }
         }
@@ -318,18 +327,19 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
     // The master brightness is the same for every pixel: three pixel loops rather than one that tests it each time.
     if (brightMode == 1)
     {
-        if (windows) { if (backToo) rows.template operator()<true, true, 1>(); else rows.template operator()<true, false, 1>(); }
-        else { if (backToo) rows.template operator()<false, true, 1>(); else rows.template operator()<false, false, 1>(); }
+        if (windows) { if (backToo) rows.template operator()<true, true, 1, false>(); else rows.template operator()<true, false, 1, false>(); }
+        else { if (backToo) rows.template operator()<false, true, 1, false>(); else rows.template operator()<false, false, 1, false>(); }
     }
     else if (brightMode == 2)
     {
-        if (windows) { if (backToo) rows.template operator()<true, true, 2>(); else rows.template operator()<true, false, 2>(); }
-        else { if (backToo) rows.template operator()<false, true, 2>(); else rows.template operator()<false, false, 2>(); }
+        if (windows) { if (backToo) rows.template operator()<true, true, 2, false>(); else rows.template operator()<true, false, 2, false>(); }
+        else { if (backToo) rows.template operator()<false, true, 2, false>(); else rows.template operator()<false, false, 2, false>(); }
     }
     else
     {
-        if (windows) { if (backToo) rows.template operator()<true, true, 0>(); else rows.template operator()<true, false, 0>(); }
-        else { if (backToo) rows.template operator()<false, true, 0>(); else rows.template operator()<false, false, 0>(); }
+        if (windows) { if (backToo) rows.template operator()<true, true, 0, false>(); else rows.template operator()<true, false, 0, false>(); }
+        else if (!backToo && !preBright) rows.template operator()<false, false, 0, true>(); // FULLDEX_SPEED_COMPOSE_X8
+        else { if (backToo) rows.template operator()<false, true, 0, false>(); else rows.template operator()<false, false, 0, false>(); }
     }
 }
 
@@ -557,11 +567,24 @@ struct View
     bool haveLast = false, lastHaveWorld = false, lastCapWideNow = false;
     double tGrab = 0, tCompose = 0, tDraw = 0, tRepeat = 0, tStart = 0;
     int timed = 0, repeats = 0;
+    // The timing window in vblanks: the file fdview-interval in the game's folder, once at the view's start.
+    int window = 600;
+    // The game thread's own CPU time (FULLDEX_SPEED_CPU_TIMING): what a vblank costs on the CPU, as against the
+    // time it waits for the display. Less CPU time lets the big cores hold 60 at a lower clock.
+    double cpuLast = 0, cpuSum = 0;
+    bool cpuValid = false;
 
     static double Now()
     {
         timespec ts;
         clock_gettime(CLOCK_MONOTONIC, &ts);
+        return ts.tv_sec + ts.tv_nsec * 1e-9;
+    }
+
+    static double NowCpu()
+    {
+        timespec ts;
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
         return ts.tv_sec + ts.tv_nsec * 1e-9;
     }
 
@@ -596,6 +619,19 @@ struct View
         if (!getcwd(cwd, sizeof cwd)) cwd[0] = 0;
         Log("FullDex's layouts for %s: %zu watched names, %zu applications (folder %s)%s%s", gameCode.c_str(),
             names.size(), Gen4Apps().size(), cwd, dumpDir.empty() ? "" : ", pictures in ", dumpDir.c_str());
+        // The timing line's window, for a test: fdview-interval in the game's folder, vblanks a line; 600 without it.
+        const char* intervalPath = "fdview-interval";
+        if (FILE* f = fopen(intervalPath, "rb"))
+        {
+            int n = 0;
+            const bool read = fscanf(f, "%d", &n) == 1;
+            fclose(f);
+            if (read)
+            {
+                window = std::clamp(n, 60, 6000);
+                Log("timing window %d vblanks (fdview-interval)", window);
+            }
+        }
     }
 
     // Whether bank n's wide copy is the bank as it is now (now: its 256x192 pixels).
@@ -733,6 +769,12 @@ struct View
     // the frames a second, both kinds.
     void Timing(double grab, double compose, double draw, double end, bool repeated)
     {
+        // The game thread's CPU time a vblank: the thread's CPU clock at each vblank's end, the intervals summed
+        // over the window (FULLDEX_SPEED_CPU_TIMING).
+        const double cpu = NowCpu();
+        if (cpuValid) cpuSum += cpu - cpuLast;
+        cpuLast = cpu;
+        cpuValid = true;
         if (repeated)
         {
             tRepeat += draw;
@@ -744,17 +786,19 @@ struct View
             tCompose += compose;
             tDraw += draw;
         }
-        if (++timed < 600) return;
+        if (++timed < window) return;
         const int whole = timed - repeats;
         // The schedule's sleep: time the vblanks had to spare, which the rate cannot show at 60 frames a second. It
         // counts low: the swap's wait for the display's refresh takes up spare time first (0.06 ms on the Air X at 60).
         Log("view: grab %.2f ms, layers and layout %.2f ms, draw %.2f ms; %d of %d the last picture again, %.2f ms; "
-            "spare %.2f ms a vblank; %.1f frames a second", whole ? tGrab / whole * 1e3 : 0.0,
+            "spare %.2f ms a vblank; %.1f frames a second; cpu %.2f ms a vblank", whole ? tGrab / whole * 1e3 : 0.0,
             whole ? tCompose / whole * 1e3 : 0.0, whole ? tDraw / whole * 1e3 : 0.0, repeats, timed,
-            repeats ? tRepeat / repeats * 1e3 : 0.0, FD_TakeSleptNs() / 1e6 / timed, tStart ? timed / (end - tStart) : 0.0);
+            repeats ? tRepeat / repeats * 1e3 : 0.0, FD_TakeSleptNs() / 1e6 / timed, tStart ? timed / (end - tStart) : 0.0,
+            cpuSum / timed * 1e3);
         tGrab = tCompose = tDraw = tRepeat = 0;
         timed = repeats = 0;
         tStart = end;
+        cpuSum = 0;
     }
 
     // A vblank in which the game drew nothing new (FD_ViewRepeat): the last picture again. The function watch and the
