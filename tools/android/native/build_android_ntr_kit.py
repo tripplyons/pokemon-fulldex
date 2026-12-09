@@ -1059,6 +1059,10 @@ static int s_fdG3Scale = 1;
 static int s_fdViewNow = 0; /* DrawEngine hands its layers to FullDex's view (fd_view.h) instead of drawing them */
 extern "C" int FD_IsSingleLayout(void) { return s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE ? 1 : 0; }
 extern "C" int FD_ViewDrawing(void) { return s_fdViewNow; }
+/* The next vblank shows the last picture again (FD_ViewRepeat): the game set nothing new to draw since the
+ * last one (HeartGold's main loop, patched by hgss_build_android.py, after the first of its two waits). */
+static int s_fdRepeatVBlank = 0;
+extern "C" void FD_RepeatNextVBlank(void) { s_fdRepeatVBlank = 1; }
 '''
     patch_once(
         p,
@@ -1222,7 +1226,8 @@ extern "C" int FD_ViewDrawing(void) { return s_fdViewNow; }
     } else {
       DrawEngine(FALSE);
       DrawEngine(TRUE);
-    }""",
+    }
+    } /* FULLDEX_REPEAT_VBLANK_END */""",
         "FD_ViewFrame(windowWidth, windowHeight, g3FrameBuffer",
     )
     # libsim's frame limit made each vblank at least 16.6 ms long. With the vblanks that only show the last picture
@@ -1255,6 +1260,20 @@ extern "C" int FD_ViewDrawing(void) { return s_fdViewNow; }
       s_fdVBlankDue += 16600000ull;
 """,
         "FULLDEX_VBLANK_SCHEDULE",
+    )
+    # A vblank in which the game drew nothing new: the view's last picture again, no layers cleared or drawn (the view
+    # reads them again next time: they stay as drawn). libsim's menu (paused) always draws.
+    patch_once(
+        p,
+        "    memset(bgtex, 0,\n",
+        """    const bool fdRepeat = s_fdRepeatVBlank && !SIM::GUI::IsGameLogicPaused() && /* FULLDEX_REPEAT_VBLANK */
+                          s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE && FD_ViewOn() &&
+                          FD_ViewRepeat(windowWidth, windowHeight);
+    s_fdRepeatVBlank = 0;
+    if (!fdRepeat) {
+    memset(bgtex, 0,
+""",
+        "FULLDEX_REPEAT_VBLANK */",
     )
     patch_once(
         p,

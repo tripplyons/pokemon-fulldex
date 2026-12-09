@@ -487,8 +487,12 @@ struct View
     uint32_t pictureFrame = 0;
     std::string dumpDir, lastName;
     bool lastBattle = false;
-    double tGrab = 0, tCompose = 0, tDraw = 0, tStart = 0;
-    int timed = 0;
+    // The last frame drawn, for Repeat: the world it showed (wi in Frame), whether it had a world, and whether a
+    // captured picture could be shown wide (capWideNow).
+    WideImage worldImage;
+    bool haveLast = false, lastHaveWorld = false, lastCapWideNow = false;
+    double tGrab = 0, tCompose = 0, tDraw = 0, tRepeat = 0, tStart = 0;
+    int timed = 0, repeats = 0;
 
     static double Now()
     {
@@ -603,6 +607,127 @@ struct View
         }
     }
 
+    // The functions entered in the game's frame just run (main.cpp: NextFrame before the frame, the layout after).
+    void WatchFrame()
+    {
+        funcWatch.NextFrame();
+        const unsigned now = g_fdWatchFrame;
+        for (unsigned i = 0; i < g_fdWatchCount; i++)
+            if (g_fdWatchLast[i] == now) funcWatch.Entered((int)i);
+        g_fdWatchFrame = now + 1;
+        frame++;
+    }
+
+    // The scene for these screens: the picker, the edge windows, a picture covering the world shown at 4:3.
+    void PickScene(const MergedView& view, ScreenImage* screens)
+    {
+        const FdEngineLayers& a = eng[0];
+        picker->topOnEngineA = eng[0].topScreen != 0;
+        picker->engineA.MasterBrightness = eng[0].masterBright;
+        picker->engineB.MasterBrightness = eng[1].masterBright;
+        picker->Before(screens[0].pixels, screens[1].pixels);
+        Scene picked = picker->Pick(false, view.width, screens);
+        picker->After(scene, picked, screens);
+        MergedPrepareEdgeWindows(scene, screens);
+        // A picture in 2D covering the world is shown at 4:3 (main.cpp, pictureFrame).
+        const uint32_t mode = a.dispcnt & 7;
+        const bool bg2Bitmap = (a.dispcnt & (1 << 10)) && ((mode == 5 && (a.bgcnt[2] & 0x80)) || mode == 6);
+        const bool bg3Bitmap = (a.dispcnt & (1 << 11)) && mode >= 3 && mode <= 5 && (a.bgcnt[3] & 0x80);
+        const bool under3D = eng[0].topScreen && (a.dispcnt & (1 << 3)) && (a.dispcnt & (1 << 8)) &&
+            (((a.bldcnt & (1 << 10)) && bg2Bitmap) || ((a.bldcnt & (1 << 11)) && bg3Bitmap));
+        const bool fading = pictureFrame && frame - pictureFrame < 10;
+        if (scene.wide && MergedEdgesArePicture(scene, screens, under3D, fading, fading)) pictureFrame = frame ? frame : 1;
+        scene.narrow = scene.wide && pictureFrame && frame - pictureFrame < 10;
+        if (lastName != scene.name)
+        {
+            lastName = scene.name;
+            Log("frame %u: %s%s", frame, scene.name, scene.wide ? " (wide)" : "");
+        }
+    }
+
+    // The window drawn by the graphics chip from the scene, the screens, and the picture over them (drawn: the world
+    // from its own texture, a battle drawn to the edges, a captured picture; null for none).
+    void DrawView(int winW, int winH, const ScreenImage* screens, const WideImage* drawn)
+    {
+        renderer.outW = winW;
+        renderer.outH = winH;
+        renderer.windowFbo = 0;
+        renderer.target = nullptr;
+        if (!compositor) compositor = new GpuCompositor(&renderer);
+        auto& g = fdxgl::gl();
+        g.Disable(fdxgl::DEPTH_TEST);
+        g.Disable(fdxgl::CULL_FACE);
+        g.Disable(GL_SCISSOR_TEST_);
+        g.Disable(fdxgl::STENCIL_TEST);
+        g.ColorMask(1, 1, 1, 1);
+        g.BindFramebuffer(fdxgl::FRAMEBUFFER, 0);
+        g.Viewport(0, 0, winW, winH);
+        compositor->Draw(scene, screens, winW, winH, false, drawn);
+    }
+
+    // Where the view's time goes, every 600 vblanks: milliseconds a frame drawn whole, and a frame repeated (Repeat);
+    // the frames a second, both kinds.
+    void Timing(double grab, double compose, double draw, double end, bool repeated)
+    {
+        if (repeated)
+        {
+            tRepeat += draw;
+            repeats++;
+        }
+        else
+        {
+            tGrab += grab;
+            tCompose += compose;
+            tDraw += draw;
+        }
+        if (++timed < 600) return;
+        const int whole = timed - repeats;
+        Log("view: grab %.2f ms, layers and layout %.2f ms, draw %.2f ms; %d of %d the last picture again, %.2f ms; "
+            "%.1f frames a second", whole ? tGrab / whole * 1e3 : 0.0, whole ? tCompose / whole * 1e3 : 0.0,
+            whole ? tDraw / whole * 1e3 : 0.0, repeats, timed, repeats ? tRepeat / repeats * 1e3 : 0.0,
+            tStart ? timed / (end - tStart) : 0.0);
+        tGrab = tCompose = tDraw = tRepeat = 0;
+        timed = repeats = 0;
+        tStart = end;
+    }
+
+    // A vblank in which the game drew nothing new (FD_ViewRepeat): the last picture again. The function watch and the
+    // scene picker run as on every vblank, on the screens composed last; the world, the layers, captures and the
+    // battle's edges are not made again. False: no picture to repeat.
+    bool Repeat(int winW, int winH)
+    {
+        if (!haveLast || !compositor || winW != outW || winH != outH) return false;
+        const double t0 = Now();
+        const MergedView view = MergedMakeView(winW, winH);
+        WatchFrame();
+        FdxGlState saved;
+        saved.Save();
+        ScreenImage screens[2];
+        for (int s = 0; s < 2; s++)
+        {
+            screens[s].pixels = px[s].data();
+            screens[s].flags = fl[s].data();
+        }
+        PickScene(view, screens);
+        // What the last frame drew over the screens, as Frame chooses it.
+        const WideImage* drawn = lastHaveWorld ? &worldImage : nullptr;
+        if (scene.edgeFill && view.width >= 300 && lastBattle)
+        {
+            scene.wide = true;
+            drawn = &battleImage;
+        }
+        else if (lastCapWideNow && scene.wide && !scene.items.empty() && scene.items[0].screen == 0)
+        {
+            drawn = &capImage;
+            scene.narrow = false;
+        }
+        DrawView(winW, winH, screens, drawn);
+        saved.Load();
+        const double t1 = Now();
+        Timing(0, 0, t1 - t0, t1, true);
+        return true;
+    }
+
     void Frame(int winW, int winH, unsigned g3Fbo, int g3W, int g3H, int dispSel, bool paused)
     {
         if (!engSet[0] || !engSet[1]) return;
@@ -611,16 +736,7 @@ struct View
         outW = winW;
         outH = winH;
         const MergedView view = MergedMakeView(winW, winH);
-        if (!paused)
-        {
-            // The functions entered in the game's frame just run (main.cpp: NextFrame before the frame, the layout after).
-            funcWatch.NextFrame();
-            const unsigned now = g_fdWatchFrame;
-            for (unsigned i = 0; i < g_fdWatchCount; i++)
-                if (g_fdWatchLast[i] == now) funcWatch.Entered((int)i);
-            g_fdWatchFrame = now + 1;
-            frame++;
-        }
+        if (!paused) WatchFrame();
         const double t0 = Now();
         FdxGlState saved;
         saved.Save();
@@ -638,7 +754,8 @@ struct View
         const bool capture = cap & 0x80000000u;
         const bool capture3D = capture && ((cap >> 29) & 3) != 1 && (a.dispcnt & 0x8) &&
                                ((cap & (1u << 24)) || (a.dispcnt & 0x100));
-        WideImage wi;
+        worldImage = WideImage();
+        WideImage& wi = worldImage;
         const bool grabbed = (show3D || fullFade || capture3D) && world.Grab(g3Fbo, g3W, g3H, dispSel, scale);
         const bool haveWorld = (show3D || fullFade) && grabbed;
         const double t1 = Now();
@@ -802,30 +919,7 @@ struct View
             screens[s].flags = fl[s].data();
         }
 
-        if (!paused)
-        {
-            picker->topOnEngineA = eng[0].topScreen != 0;
-            picker->engineA.MasterBrightness = eng[0].masterBright;
-            picker->engineB.MasterBrightness = eng[1].masterBright;
-            picker->Before(screens[0].pixels, screens[1].pixels);
-            Scene picked = picker->Pick(false, view.width, screens);
-            picker->After(scene, picked, screens);
-            MergedPrepareEdgeWindows(scene, screens);
-            // A picture in 2D covering the world is shown at 4:3 (main.cpp, pictureFrame).
-            const uint32_t mode = a.dispcnt & 7;
-            const bool bg2Bitmap = (a.dispcnt & (1 << 10)) && ((mode == 5 && (a.bgcnt[2] & 0x80)) || mode == 6);
-            const bool bg3Bitmap = (a.dispcnt & (1 << 11)) && mode >= 3 && mode <= 5 && (a.bgcnt[3] & 0x80);
-            const bool under3D = eng[0].topScreen && (a.dispcnt & (1 << 3)) && (a.dispcnt & (1 << 8)) &&
-                (((a.bldcnt & (1 << 10)) && bg2Bitmap) || ((a.bldcnt & (1 << 11)) && bg3Bitmap));
-            const bool fading = pictureFrame && frame - pictureFrame < 10;
-            if (scene.wide && MergedEdgesArePicture(scene, screens, under3D, fading, fading)) pictureFrame = frame ? frame : 1;
-            scene.narrow = scene.wide && pictureFrame && frame - pictureFrame < 10;
-            if (lastName != scene.name)
-            {
-                lastName = scene.name;
-                Log("frame %u: %s%s", frame, scene.name, scene.wide ? " (wide)" : "");
-            }
-        }
+        if (!paused) PickScene(view, screens);
 
         // A battle drawn out to the view's edges from its own layers, in place of the edges smeared (main.cpp,
         // takeWideImageNow). libsim draws a frame with one scroll and one blend for all its lines.
@@ -913,11 +1007,6 @@ struct View
 
         const double t2 = Now();
         // Drawn by the graphics chip, the world from its own texture.
-        renderer.outW = winW;
-        renderer.outH = winH;
-        renderer.windowFbo = 0;
-        renderer.target = nullptr;
-        if (!compositor) compositor = new GpuCompositor(&renderer);
         if (haveWorld)
         {
             worldTexture = FdxSdl_WrapTexture(worldTexture, world.tex, world.w, world.h);
@@ -925,29 +1014,13 @@ struct View
             wi.zcSlot = -1;
             wi.zcStale = false;
         }
-        auto& g = fdxgl::gl();
-        g.Disable(fdxgl::DEPTH_TEST);
-        g.Disable(fdxgl::CULL_FACE);
-        g.Disable(GL_SCISSOR_TEST_);
-        g.Disable(fdxgl::STENCIL_TEST);
-        g.ColorMask(1, 1, 1, 1);
-        g.BindFramebuffer(fdxgl::FRAMEBUFFER, 0);
-        g.Viewport(0, 0, winW, winH);
-        compositor->Draw(scene, screens, winW, winH, false, drawn);
+        DrawView(winW, winH, screens, drawn);
         saved.Load();
+        haveLast = true;
+        lastHaveWorld = haveWorld;
+        lastCapWideNow = capWideNow;
         const double t3 = Now();
-        // Where the view's time goes, every 600 of the game's frames (milliseconds a frame, and the frames a second).
-        tGrab += t1 - t0;
-        tCompose += t2 - t1;
-        tDraw += t3 - t2;
-        if (!paused && ++timed == 600)
-        {
-            Log("view: grab %.2f ms, layers and layout %.2f ms, draw %.2f ms; %.1f frames a second", tGrab / timed * 1e3,
-                tCompose / timed * 1e3, tDraw / timed * 1e3, tStart ? timed / (t3 - tStart) : 0.0);
-            tGrab = tCompose = tDraw = 0;
-            timed = 0;
-            tStart = t3;
-        }
+        if (!paused) Timing(t1 - t0, t2 - t1, t3 - t2, t3, false);
 
         if (!dumpDir.empty() && !paused && frame % 120 == 0)
         {
@@ -1038,6 +1111,12 @@ extern "C" void FD_ViewEngine(int isSub, const FdEngineLayers* e)
 extern "C" void FD_ViewFrame(int winW, int winH, unsigned g3Fbo, int g3W, int g3H, int dispSel, int paused)
 {
     if (View* v = TheView()) v->Frame(winW, winH, g3Fbo, g3W, g3H, dispSel, paused != 0);
+}
+
+extern "C" int FD_ViewRepeat(int winW, int winH)
+{
+    View* v = TheView();
+    return v && v->Repeat(winW, winH) ? 1 : 0;
 }
 
 extern "C" int FD_Merged_MapTouch(int px, int py, int winW, int winH, int* outDsX, int* outDsY)

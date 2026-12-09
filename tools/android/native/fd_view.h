@@ -54,6 +54,10 @@ void FD_ViewEngine(int isSub, const FdEngineLayers *e);
 /* After both engines: the window drawn. g3Fbo: libsim's 3D framebuffer (g3W x g3H, the main engine's 3D in its upper
  * half when dispSel, else the lower); paused: the game's frame did not run (libsim's menu). */
 void FD_ViewFrame(int winW, int winH, unsigned g3Fbo, int g3W, int g3H, int dispSel, int paused);
+/* In place of FD_ViewEngine and FD_ViewFrame, for a vblank in which the game drew nothing new (the second of
+ * HeartGold's two a frame, FD_RepeatNextVBlank): the last picture again, the function watch and the scene picker run
+ * as on every vblank. 0: there is no last picture of this window's size, so draw the frame whole. */
+int FD_ViewRepeat(int winW, int winH);
 
 /* Input (sim_Input.cpp): a touch at (px, py) of a winW x winH window to the touch screen's pixel, 0 if it is not
  * over it. */
