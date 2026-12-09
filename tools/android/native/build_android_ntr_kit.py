@@ -3142,6 +3142,132 @@ def collect_archives(ar, build_dir, out_lib_dir):
     return order
 
 
+def patch_fulldex_audio(libntr_dir):
+    """SDL's AAudio driver, with OpenSL ES as the fallback, and libsim's own callback buffer.
+
+    SDL_Init picks the first usable audio driver, and on Android that is OpenSL ES; on this device OpenSL ES stops and
+    restarts its AudioTrack hundreds of times a run. AAudio never stops it. Both names go in the hint because SDL
+    tries them in order: API 24 to 26 have no AAudio, and those devices must keep OpenSL ES and their sound.
+    The open keeps a null obtained spec, so libsim's callback keeps its 230 frames a call: the sequencer advances one
+    tempo step a callback, and a device-chosen 256 frames would play the music 10% slow.
+    """
+    sim_audio = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_audio.cpp")
+    sim_main = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_main.cpp")
+    patch_once(
+        sim_main,
+        "  SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER |\n           SDL_INIT_JOYSTICK);\n",
+        "#ifdef __ANDROID__\n"
+        "  /* FULLDEX_AUDIO_DRIVER: AAudio first, OpenSL ES as the fallback for API 24 to 26. The hint\n"
+        "   * goes before SDL_Init, which picks and holds the driver. */\n"
+        "  SDL_SetHint(SDL_HINT_AUDIODRIVER, \"aaudio,openslES\");\n"
+        "#endif\n"
+        "  SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER |\n           SDL_INIT_JOYSTICK);\n",
+        "FULLDEX_AUDIO_DRIVER",
+    )
+    patch_once(
+        sim_audio,
+        "    if(SDL_OpenAudio(&s_requestedAudioSpec, NULL) < 0) {\n"
+        "        printf(\"SDL Error %s\\n\", SDL_GetError());\n"
+        "    }\n",
+        "    if(SDL_OpenAudio(&s_requestedAudioSpec, NULL) < 0) {\n"
+        "        printf(\"SDL Error %s\\n\", SDL_GetError());\n"
+        "    }\n"
+        "#ifdef __ANDROID__\n"
+        "    /* FULLDEX_AUDIO_DRIVER_OPEN: log the driver SDL chose and libsim's callback buffer. A null obtained\n"
+        "     * spec keeps libsim's 230-frame callback: the sequencer advances one tempo step a callback, so a\n"
+        "     * device-chosen 256 frames would play the music 10% slow. */\n"
+        "    fprintf(stderr, \"fulldex: audio driver %s, callback %d Hz, %d samples\\n\",\n"
+        "            SDL_GetCurrentAudioDriver(), s_requestedAudioSpec.freq, s_requestedAudioSpec.samples);\n"
+        "#endif\n",
+        "FULLDEX_AUDIO_DRIVER_OPEN",
+    )
+
+
+def patch_fulldex_clock_keeper(libntr_dir):
+    """The big cluster's clock keeper (FULLDEX_CLOCK_KEEPER), a separate unit from the audio driver.
+
+    One thread on cpu7 stays busy while the game thread logs a vblank at normal speed, so WALT sees the big cluster
+    in use and holds 2.1 GHz instead of dropping to 1.4-1.6 when the rest of the device is quiet. It stops by itself
+    in libsim's paused menu, during fast forward, and after 500 ms without a vblank (the app in the background, the
+    screen off), and it does not start at all where cpu7 cannot be pinned.
+    """
+    sim_main = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_main.cpp")
+    patch_once(
+        sim_main,
+        "void SIM_SetInternalResolution(int internalRes) {\n",
+        "#ifdef __ANDROID__\n"
+        "#include <pthread.h>\n"
+        "#include <sched.h>\n"
+        "#include <stdio.h>\n"
+        "#include <string.h>\n"
+        "#include <time.h>\n"
+        "#include <errno.h>\n"
+        "/* FULLDEX_CLOCK_KEEPER: a keeper for the big cluster's clock. WALT sets the cluster's clock from how much\n"
+        " * of it is in use. In the field the game thread uses about one core and spends the rest of the vblank\n"
+        " * waiting for the display and the GPU, so on a quiet device the cluster settles at 1.4-1.6 GHz and the\n"
+        " * field misses 60. One thread busy on cpu7 holds the cluster at 2.1 GHz; lower duty did not hold 59,\n"
+        " * so the whole core is the price. It runs only while the game thread logs a vblank at normal speed, and\n"
+        " * idles in libsim's paused menu, in fast forward, and after 500 ms without a vblank (the app in the\n"
+        " * background, the screen off). Remove it once the game thread is cheap enough to hold 60 at the quiet\n"
+        " * device's clock. */\n"
+        "static volatile int s_fdKeeperWant = 0;\n"
+        "static volatile unsigned long long s_fdKeeperTickNs = 0;\n"
+        "\n"
+        "static void* FdClockKeeper(void*) {\n"
+        "  cpu_set_t set;\n"
+        "  CPU_ZERO(&set);\n"
+        "  CPU_SET(7, &set);\n"
+        "  if (sched_setaffinity(0, sizeof(set), &set) != 0) {\n"
+        "    /* No cpu7 (or a restricted cpuset): a free-running spin would burn a core with no clock gain. */\n"
+        "    fprintf(stderr, \"fulldex: clock keeper not on cpu7: %s\\n\", strerror(errno));\n"
+        "    return nullptr;\n"
+        "  }\n"
+        "  fprintf(stderr, \"fulldex: clock keeper on cpu7\\n\");\n"
+        "  for (;;) {\n"
+        "    struct timespec now;\n"
+        "    clock_gettime(CLOCK_MONOTONIC, &now);\n"
+        "    const unsigned long long n = (unsigned long long)now.tv_sec * 1000000000ull +\n"
+        "                                 (unsigned long long)now.tv_nsec;\n"
+        "    if (!s_fdKeeperWant || n - s_fdKeeperTickNs > 500000000ull) {\n"
+        "      const struct timespec pause = {0, 20000000};\n"
+        "      nanosleep(&pause, nullptr);\n"
+        "    }\n"
+        "  }\n"
+        "  return nullptr;\n"
+        "}\n"
+        "\n"
+        "static void FdStartClockKeeper(void) {\n"
+        "  pthread_t t;\n"
+        "  const int r = pthread_create(&t, nullptr, FdClockKeeper, nullptr);\n"
+        "  if (r != 0) {\n"
+        "    fprintf(stderr, \"fulldex: clock keeper not started: %s\\n\", strerror(r));\n"
+        "    return;\n"
+        "  }\n"
+        "  pthread_detach(t);\n"
+        "}\n"
+        "#endif\n"
+        "\n"
+        "void SIM_SetInternalResolution(int internalRes) {\n",
+        "FULLDEX_CLOCK_KEEPER",
+    )
+    patch_once(
+        sim_main,
+        "    sRenderFrameTime = frameNs;\n",
+        "    sRenderFrameTime = frameNs;\n"
+        "#ifdef __ANDROID__\n"
+        "    {\n"
+        "      static bool s_fdKeeperStarted = false;\n"
+        "      if (!s_fdKeeperStarted) { s_fdKeeperStarted = true; FdStartClockKeeper(); }\n"
+        "      s_fdKeeperWant = (!sFastForward && !SIM::GUI::IsGameLogicPaused()) ? 1 : 0;\n"
+        "      s_fdKeeperTickNs = (unsigned long long)curTime.tv_sec * 1000000000ull +\n"
+        "                         (unsigned long long)curTime.tv_nsec;\n"
+        "    }\n"
+        "#endif\n"
+        "    /* FULLDEX_CLOCK_KEEPER_CALL */\n",
+        "FULLDEX_CLOCK_KEEPER_CALL",
+    )
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ndk", required=True)
@@ -3178,6 +3304,8 @@ def main():
     patch_fs_file_c(libntr_dir)
     patch_widescreen_single(libntr_dir)
     patch_sim_main_cpp(libntr_dir)
+    patch_fulldex_audio(libntr_dir)
+    patch_fulldex_clock_keeper(libntr_dir)
     patch_g3_keep(libntr_dir)
     patch_g3_client_verts(libntr_dir)
     patch_sim_gui_cpp(libntr_dir)
