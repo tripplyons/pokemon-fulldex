@@ -32,7 +32,16 @@ typedef struct FdEngineLayers {
   uint32_t bgVramSize, objVramSize;
   const uint8_t *bgPltt, *objPltt; /* 0x200 bytes each */
   const uint8_t *oam;              /* 0x400 bytes */
+  /* Display capture, the main engine's only (null on the sub engine): DISPCAPCNT, which the view clears once it has
+   * captured a frame, as the DS does; libsim's LCDC memory, banks A-D at 0x20000 each; VRAMCNT A-D. */
+  volatile uint32_t *dispcapcnt;
+  uint8_t *lcdcVram;
+  uint8_t vramcnt[4];
 } FdEngineLayers;
+
+/* Banks A-D written by a capture while in LCDC (gx_vramcnt.c, patched by build_android_ntr_kit.py): when such a bank
+ * is next mapped as the main engine's BG, its LCDC copy goes there. libsim keeps the two apart; the DS has one bank. */
+extern unsigned char g_fdCapturedBanks[4];
 
 /* The 3D world's width over the DS screen's (libsim widens its 3D projection and framebuffer by it). */
 extern float g_fdWideScale;

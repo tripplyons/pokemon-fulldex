@@ -1015,6 +1015,12 @@ extern "C" int FD_IsSingleLayout(void) { return s_SIM_config.screenLayout == SIM
     fe.bgPltt = isSub ? s_HW_DB_BG_PLTT : s_HW_BG_PLTT;
     fe.objPltt = isSub ? s_HW_DB_OBJ_PLTT : s_HW_OBJ_PLTT;
     fe.oam = isSub ? s_HW_DB_OAM : s_HW_OAM;
+    if (!isSub) {
+      fe.dispcapcnt = &s_reg_GX_DISPCAPCNT;
+      fe.lcdcVram = s_HW_LCDC_VRAM;
+      fe.vramcnt[0] = s_reg_GX_VRAMCNT_A; fe.vramcnt[1] = s_reg_GX_VRAMCNT_B;
+      fe.vramcnt[2] = s_reg_GX_VRAMCNT_C; fe.vramcnt[3] = s_reg_GX_VRAMCNT_D;
+    }
     FD_ViewEngine(isSub, &fe);
 #ifdef SDK_TRACY_ENABLE
     TracyCZoneEnd(ctx);
@@ -1398,6 +1404,97 @@ def patch_gx_bgcnt_c(libntr_dir):
     )
 
 
+def patch_gx_vramcnt_c(libntr_dir):
+    """A captured bank shown as a BG: its LCDC copy goes to BG VRAM when the bank is mapped there.
+
+    On the DS a VRAM bank is one memory whatever it is mapped as; libsim keeps a bank's LCDC and BG views in separate
+    arrays and copies nothing when the game remaps it. Display capture (ntr_view.cpp) writes the LCDC array, so the
+    Elite Four's intro, which captures the field into bank C and then shows bank C as BG3's bitmap, showed the old BG
+    memory there instead. Only banks a capture wrote are copied, once, when next mapped as the main engine's BG.
+    """
+    p = os.path.join(libntr_dir, "libraries", "gx", "src", "gx_vramcnt.c")
+    patch_once(
+        p,
+        "static void GX_VRAMCNT_SetLCDC_ (int lcdc)\n{\n",
+        """/* FULLDEX_CAPTURED_BANKS (fd_view.h) */
+#include <string.h>
+extern u8 s_HW_BG_VRAM[0x80000];
+extern u8 s_HW_LCDC_VRAM[0xA4000];
+unsigned char g_fdCapturedBanks[4];
+static void FdCapturedBanksToBg (void)
+{
+	for (int n = 0; n < 4; n++) {
+		if (!g_fdCapturedBanks[n])
+			continue;
+		const u8 v = n == 0 ? reg_GX_VRAMCNT_A : n == 1 ? reg_GX_VRAMCNT_B : n == 2 ? reg_GX_VRAMCNT_C : reg_GX_VRAMCNT_D;
+		if ((v & 0x87) == 0x80)
+			continue; /* still LCDC */
+		g_fdCapturedBanks[n] = 0;
+		if ((v & 0x87) == 0x81) /* the main engine's BG, at OFS x 128 KB */
+			memcpy(s_HW_BG_VRAM + ((v >> 3) & 3) * 0x20000, s_HW_LCDC_VRAM + n * 0x20000, 0x20000);
+	}
+}
+
+static void GX_VRAMCNT_SetLCDC_ (int lcdc)
+{
+""",
+        "FULLDEX_CAPTURED_BANKS",
+    )
+    # (Every bank change ends with GX_VRAMCNT_SetLCDC_: the banks' new places are all known there.)
+    patch_once(
+        p,
+        "\tif (lcdc & GX_VRAM_LCDC_I)\n\t\treg_GX_VRAMCNT_I = (u8)GX_VRAMCNT_I_LCDC_0x068A0000;\n}\n",
+        "\tif (lcdc & GX_VRAM_LCDC_I)\n\t\treg_GX_VRAMCNT_I = (u8)GX_VRAMCNT_I_LCDC_0x068A0000;\n"
+        "\tFdCapturedBanksToBg(); /* FULLDEX_CAPTURED_BANKS_CALL */\n}\n",
+        "FULLDEX_CAPTURED_BANKS_CALL",
+    )
+
+
+def patch_sim_g2_direct_color(libntr_dir):
+    """Direct-colour bitmap BGs in their own colours.
+
+    libsim looked each pixel's 15-bit colour up in a palette pointer it never set (the 256-colour branch sets it), so
+    such a BG drew garbage or crashed. The Elite Four's intro shows its captured field as one.
+    """
+    p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_g2.cpp")
+    patch_once(
+        p,
+        """            if (color & 0x8000) {
+              u8 r;
+              u8 g;
+              u8 b;
+              SIM_u16ToRGB(pal[color], &r, &g, &b);
+              G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
+            }
+          }
+        }
+
+        rotX += rotA;
+        rotY += rotC;
+      }
+    } else {
+      // 256-color bitmap
+""",
+        """            if (color & 0x8000) {
+              u8 r;
+              u8 g;
+              u8 b;
+              SIM_u16ToRGB(color & 0x7FFF, &r, &g, &b); /* FULLDEX_DIRECT_COLOR */
+              G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
+            }
+          }
+        }
+
+        rotX += rotA;
+        rotY += rotC;
+      }
+    } else {
+      // 256-color bitmap
+""",
+        "FULLDEX_DIRECT_COLOR",
+    )
+
+
 def patch_g2d_ncl_load_c(sub_root):
     """Palettes of any size from NNS_G2dGetUnpackedPaletteData.
 
@@ -1772,6 +1869,8 @@ def main():
     patch_sim_gui_cpp(libntr_dir)
     patch_sim_g3_lighting(libntr_dir)
     patch_gx_bgcnt_c(libntr_dir)
+    patch_gx_vramcnt_c(libntr_dir)
+    patch_sim_g2_direct_color(libntr_dir)
     patch_g2d_ncl_load_c(sub_root)
     patch_meson_android(sub_root)
 

@@ -132,8 +132,9 @@ inline uint32_t ToXrgb(uint32_t v)
 // mainEngine: engine A, whose BG0 can be the 3D. w3d: the 3D under this screen (6-bit colour, its 8-bit alpha in the
 // top byte), null for none. hide: layers left out (bit n BG n, 0x10 sprites: main.cpp's rc_hide_layers). objPrioOut:
 // the front sprite's priority at each pixel, 4 for none, windows aside (melonDS's ObjPrio, for battlewide.h).
+// preBright: if set, each pixel before the master brightness, 6-bit (display capture's source A).
 void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint8_t hide, uint32_t* out, uint8_t* flags,
-             uint8_t* objPrioOut)
+             uint8_t* objPrioOut, uint32_t* preBright = nullptr)
 {
     const uint32_t dispcnt = e.dispcnt;
     const bool is3d = mainEngine && (dispcnt & 0x8);
@@ -226,12 +227,98 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
                     else if (effect == 3) c = BrightDown(v1, evy, 0x7);
                 }
             }
+            if (preBright) preBright[y * 256 + x] = c;
             if (mbMode == 1) c = BrightUp(c, mbFactor, 0x0);
             else if (mbMode == 2) c = BrightDown(c, mbFactor, 0xF);
             out[y * 256 + x] = ToXrgb(c);
             flags[y * 256 + x] = f1;
         }
     }
+}
+
+// ---- display capture and VRAM display (melonDS's GPU2D_Soft.cpp, DoCapture and DrawScanline's display modes) ----
+
+// A bank of A-D mapped to LCDC, where capture writes and the VRAM display reads.
+inline bool InLcdc(const FdEngineLayers& a, int bank) { return (a.vramcnt[bank] & 0x87) == 0x80; }
+
+// Engine A's display mode 2: the screen is VRAM bank (DISPCNT bits 18-19), 256x192 BGR555, with the master
+// brightness; black when that bank is not LCDC. The pixels' flags stay the graphics' (melonDS draws those anyway).
+void VramDisplay(const FdEngineLayers& a, uint32_t* out)
+{
+    const int bank = (a.dispcnt >> 18) & 3;
+    if (!a.lcdcVram || !InLcdc(a, bank))
+    {
+        std::fill(out, out + 256 * 192, 0u);
+        return;
+    }
+    const uint16_t* vram = (const uint16_t*)(a.lcdcVram + bank * 0x20000);
+    const int mbMode = (a.masterBright >> 14) & 3, mbFactor = std::min(16, a.masterBright & 0x1F);
+    for (int i = 0; i < 256 * 192; i++)
+    {
+        uint32_t c = Bgr555(vram[i]);
+        if (mbMode == 1) c = BrightUp(c, mbFactor, 0x0);
+        else if (mbMode == 2) c = BrightDown(c, mbFactor, 0xF);
+        out[i] = ToXrgb(c);
+    }
+}
+
+// One frame's capture by DISPCAPCNT (cap, its enable bit set) into its bank: source A the engine's picture before the
+// master brightness (pre, 6-bit) or its 3D (w3d, null for none); source B a VRAM bank (the main-memory FIFO is not
+// had: zero); or the two blended. Returns the bank written, -1 for none.
+int Capture(const FdEngineLayers& a, uint32_t cap, const uint32_t* pre, const uint32_t* w3d)
+{
+    static const int kSize[4][2] = { { 128, 128 }, { 256, 64 }, { 256, 128 }, { 256, 192 } };
+    const int width = kSize[(cap >> 20) & 3][0], height = kSize[(cap >> 20) & 3][1];
+    const int dest = (cap >> 16) & 3;
+    if (!InLcdc(a, dest)) return -1;
+    uint16_t* dst = (uint16_t*)(a.lcdcVram + dest * 0x20000);
+    const int srcBank = (a.dispcnt >> 18) & 3;
+    const uint16_t* srcB =
+        !(cap & (1u << 25)) && InLcdc(a, srcBank) ? (const uint16_t*)(a.lcdcVram + srcBank * 0x20000) : nullptr;
+    // (Source B's offset is the capture's own unless the screen shows that bank, which it then reads from its start.)
+    const uint32_t srcBOfs = ((a.dispcnt >> 16) & 3) != 2 ? ((cap >> 26) & 3) << 14 : 0;
+    const uint32_t dstOfs = ((cap >> 18) & 3) << 14;
+    const int mode = (cap >> 29) & 3;
+    const uint32_t eva = std::min<uint32_t>(16, cap & 0x1F), evb = std::min<uint32_t>(16, (cap >> 8) & 0x1F);
+    const bool from3D = cap & (1u << 24);
+    for (int y = 0; y < height; y++)
+    {
+        uint32_t d = (dstOfs + y * width) & 0xFFFF, b = (srcBOfs + y * 256) & 0xFFFF;
+        for (int x = 0; x < width; x++, d = (d + 1) & 0xFFFF, b = (b + 1) & 0xFFFF)
+        {
+            const uint16_t vb = srcB ? srcB[b] : 0;
+            if (mode == 1)
+            {
+                dst[d] = vb;
+                continue;
+            }
+            uint32_t v, aA;
+            if (from3D)
+            {
+                const uint32_t w = w3d ? w3d[y * 256 + x] : 0;
+                v = w & 0xFFFFFF;
+                aA = (w >> 24) > 25;
+            }
+            else
+            {
+                v = pre[y * 256 + x];
+                aA = 1;
+            }
+            const uint32_t rA = (v >> 1) & 0x1F, gA = (v >> 9) & 0x1F, bA = (v >> 17) & 0x1F;
+            if (mode == 0)
+            {
+                dst[d] = (uint16_t)(rA | gA << 5 | bA << 10 | aA << 15);
+                continue;
+            }
+            const uint32_t rB = vb & 0x1F, gB = (vb >> 5) & 0x1F, bB = (vb >> 10) & 0x1F, aB = vb >> 15;
+            const uint32_t rD = std::min<uint32_t>(0x1F, (rA * aA * eva + rB * aB * evb + 8) >> 4);
+            const uint32_t gD = std::min<uint32_t>(0x1F, (gA * aA * eva + gB * aB * evb + 8) >> 4);
+            const uint32_t bD = std::min<uint32_t>(0x1F, (bA * aA * eva + bB * aB * evb + 8) >> 4);
+            const uint32_t aD = (eva ? aA : 0) | (evb ? aB : 0);
+            dst[d] = (uint16_t)(rD | gD << 5 | bD << 10 | aD << 15);
+        }
+    }
+    return dest;
 }
 
 // ---- the 3D world: libsim's 3D framebuffer, the main engine's half, as a texture and a 1x copy read back ----
@@ -305,7 +392,8 @@ struct View
     Scene scene;
     FdEngineLayers eng[2] = {};
     bool engSet[2] = {};
-    std::vector<uint32_t> px[2], wide, w3d;
+    std::vector<uint32_t> px[2], wide, w3d, pre;
+    int lastCapState = 1 << 4;
     std::vector<uint8_t> fl[2], op[2];
     World world;
     // Battles drawn out to the view's edges (main.cpp's takeWideImageNow): the top screen's engine as it drew this frame.
@@ -407,8 +495,15 @@ struct View
         const int bright = (a.masterBright >> 14) & 3;
         const bool fullFade = (bright == 1 || bright == 2) && (a.masterBright & 0x1F) >= 16;
         const int scale = g3H / 384 > 0 ? g3H / 384 : 1;
+        // Display capture this frame (DISPCAPCNT's enable bit, which the game sets each frame it wants one): its source
+        // A the 3D, or the picture with the 3D in it, needs the 3D read back even where the screen shows a VRAM bank.
+        const uint32_t cap = a.dispcapcnt && a.lcdcVram ? *a.dispcapcnt : 0;
+        const bool capture = cap & 0x80000000u;
+        const bool capture3D = capture && ((cap >> 29) & 3) != 1 && (a.dispcnt & 0x8) &&
+                               ((cap & (1u << 24)) || (a.dispcnt & 0x100));
         WideImage wi;
-        const bool haveWorld = (show3D || fullFade) && world.Grab(g3Fbo, g3W, g3H, dispSel, scale);
+        const bool grabbed = (show3D || fullFade || capture3D) && world.Grab(g3Fbo, g3W, g3H, dispSel, scale);
+        const bool haveWorld = (show3D || fullFade) && grabbed;
         const double t1 = Now();
         const int ww = world.sw;
         if (haveWorld)
@@ -438,6 +533,9 @@ struct View
             }
             wi.fadeMode = mode;
             wi.fade = f;
+        }
+        if (grabbed)
+        {
             // The 3D under the screen's pixels: the world's columns where the view puts them (merged.h, MergedWideX).
             w3d.resize(256 * 192);
             int cols[256];
@@ -464,8 +562,29 @@ struct View
             px[s].resize(256 * 192);
             fl[s].resize(256 * 192);
             op[e].resize(256 * 192);
-            Compose(l, e == 0, e == 0 && haveWorld ? w3d.data() : nullptr, s == 0 ? picker->hideTop : 0, px[s].data(),
-                    fl[s].data(), op[e].data());
+            if (e == 0 && capture) pre.resize(256 * 192);
+            Compose(l, e == 0, e == 0 && grabbed ? w3d.data() : nullptr, s == 0 ? picker->hideTop : 0, px[s].data(),
+                    fl[s].data(), op[e].data(), e == 0 && capture ? pre.data() : nullptr);
+            if (e != 0) continue;
+            // Engine A shows a VRAM bank (display mode 2) as it was before this frame's capture, which then writes,
+            // as the DS's does a line at a time. The game sets the enable bit again for each frame it captures.
+            const int dispMode = (l.dispcnt >> 16) & 3;
+            if (dispMode == 2) VramDisplay(l, px[s].data());
+            int captured = -1;
+            if (capture)
+            {
+                captured = Capture(l, cap, pre.data(), grabbed ? w3d.data() : nullptr);
+                if (captured >= 0) g_fdCapturedBanks[captured] = 1;
+                if (*l.dispcapcnt == cap) *l.dispcapcnt = cap & ~0x80000000u;
+            }
+            const int capState = dispMode << 4 | (captured + 1);
+            if (capState != lastCapState && !paused)
+            {
+                if (dispMode == 2 || captured >= 0 || (lastCapState >> 4) == 2 || (lastCapState & 0xF))
+                    Log("frame %u: display mode %d (bank %c), capture %s (DISPCAPCNT %08x)", frame, dispMode,
+                        'A' + ((l.dispcnt >> 18) & 3), captured >= 0 ? "on" : "off", cap);
+                lastCapState = capState;
+            }
         }
         for (int s = 0; s < 2; s++)
         {
