@@ -50,6 +50,27 @@ PLATFORM=android-24   # Android 7.0 and later
 
 say() { printf '\n== %s\n' "$*"; }
 fail() { printf '\nerror: %s\n' "$*" >&2; exit 1; }
+# The DS games played natively (Black and White: eidos's host; each game's own code comes from the player's PC, Put On
+# My Phone): SSR_ANDROID_DS_KIT names ios-native-ds-kit.tar.xz or the folder it unpacks to. Not given: the kit on
+# the draft release mac-build-inputs, as the iPhone's build takes it (gh, signed in); without it the emulator plays
+# Black and White.
+KITDS=""
+DSKIT_SRC="${SSR_ANDROID_DS_KIT:-}"
+if [ -z "$DSKIT_SRC" ] && command -v gh >/dev/null 2>&1; then
+    mkdir -p "$HERE/build-android-ds-kit"
+    if gh release download mac-build-inputs -R mamesj/fulldex -p ios-native-ds-kit.tar.xz -D "$HERE/build-android-ds-kit" --clobber >/dev/null 2>&1; then
+        DSKIT_SRC="$HERE/build-android-ds-kit/ios-native-ds-kit.tar.xz"
+    fi
+fi
+if [ -n "$DSKIT_SRC" ] && [ -d "$DSKIT_SRC" ]; then
+    KITDS="$(cd "$DSKIT_SRC" && pwd)"
+elif [ -n "$DSKIT_SRC" ]; then
+    [ -f "$DSKIT_SRC" ] || fail "SSR_ANDROID_DS_KIT: no $DSKIT_SRC"
+    rm -rf "$HERE/build-android-ds-kit/unpacked"; mkdir -p "$HERE/build-android-ds-kit/unpacked"
+    tar -xJf "$DSKIT_SRC" -C "$HERE/build-android-ds-kit/unpacked"
+    KITDS="$HERE/build-android-ds-kit/unpacked/ios-native-ds-kit"
+fi
+if [ -n "$KITDS" ]; then echo "Native Black and White: the kit in $KITDS"; else echo "Native Black and White: no kit (SSR_ANDROID_DS_KIT), the emulator plays them"; fi
 
 [ -n "$ROM" ] || fail "give your SoulSilver ROM (US): tools/android/build_all.sh your-soulsilver-us.nds"
 [ -f "$ROM" ] || fail "no such file: $ROM"
@@ -149,7 +170,9 @@ for abi in $ABIS; do
     # OpenGL ES 3.2 (SSR_GPU3D: melonDS/src/GPU3D_WideGpu_GL.cpp; a phone that cannot do it
     # draws the world with the processor as before), and on x86_64 SSE rather than the
     # building machine's AVX2.
-    cmake -S . -B "build-android-all-$abi" "${ARGS[@]}" -DSDL2_DIR="$SDL_PREFIX/lib/cmake/SDL2" \
+    # (Black and White played natively: the native DS kit, KITDS above)
+    DSKIT=(); [ -n "$KITDS" ] && DSKIT=(-DSSR_ANDROID_DS_KIT="$KITDS")
+    cmake -S . -B "build-android-all-$abi" "${ARGS[@]}" ${DSKIT[@]+"${DSKIT[@]}"} -DSDL2_DIR="$SDL_PREFIX/lib/cmake/SDL2" \
         -DSSR_JIT=ON -DSSR_PC_ALL_GAMES=ON -DSSR_PNG=OFF -DSSR_GPU3D=ON -DSSR_PORTABLE_X86=ON \
         -DSSR_GENERATED_DIR="$HERE/build-gen-tables" -DSSR_PC_ART="$ART" -DSSR_GBA_DIR="${SSR_GBA_DIR:-}" ${ONLINE[@]+"${ONLINE[@]}"} >/dev/null
     ninja -C "build-android-all-$abi" ssrecomp
@@ -217,7 +240,8 @@ RENAME=()
 [ -n "${SSR_ANDROID_PACKAGE:-}" ] && RENAME=(--rename-manifest-package "$SSR_ANDROID_PACKAGE")
 BUILD_EPOCH="$(date +%s)"
 printf '%s\n' "$BUILD_EPOCH" > "$HERE/build-android-dist/fulldex-build-id.txt"
-printf 'package io.github.mamesj.pokemonds; final class BuildInfo { static final long BUILT_AT = %s000L; }\n' "$BUILD_EPOCH" > "$W/BuildInfo.java"
+FDV="$(sed -n 's/^#define FULLDEX_VERSION "\(.*\)"/\1/p' frontend/version.h | head -1)"
+printf 'package io.github.mamesj.pokemonds; final class BuildInfo { static final long BUILT_AT = %s000L; static final String VERSION = "%s"; }\n' "$BUILD_EPOCH" "$FDV" > "$W/BuildInfo.java"
 # The icon: the picture as it is for Android 7 and older, and an adaptive icon for Android 8 on
 # (mipmap-anydpi-v26), whose launchers cut it to their own shape (a circle on a Pixel). Without
 # one, the square picture was shrunk inside a white circle. Its one layer is the picture at 70% of
@@ -262,7 +286,8 @@ cat > "$W/res/mipmap-anydpi-v26/ic_launcher.xml" <<'XML'
 </adaptive-icon>
 XML
 "$BT/aapt2" compile --dir "$W/res" -o "$W/res.zip"
-"$BT/aapt2" link -o "$W/base.apk" -I "$JAR" --manifest "$MANIFEST" ${RENAME[@]+"${RENAME[@]}"} \
+FDC=$(echo "$FDV" | awk -F. '{ printf "%d", $1 * 10000 + $2 * 100 + $3 }')
+"$BT/aapt2" link -o "$W/base.apk" -I "$JAR" --manifest "$MANIFEST" --version-name "$FDV" --version-code "$FDC" --replace-version ${RENAME[@]+"${RENAME[@]}"} \
     --min-sdk-version 24 --target-sdk-version 34 "$W/res.zip"
 javac -nowarn --release 11 -cp "$JAR" -d "$W/classes" \
     "$W/BuildInfo.java" $(find "$DEPS/$SDL_NAME/android-project/app/src/main/java" tools/android/allgames/java -name '*.java') ${KIT_JAVA[@]+"${KIT_JAVA[@]}"} 2>&1

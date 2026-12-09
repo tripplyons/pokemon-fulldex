@@ -35,6 +35,21 @@ inline std::string CodeOf(const std::string& key)
     if (key == "sapphirees") return "AXPS";
     if (key == "sapphireit") return "AXPI";
     if (key == "sapphirejp") return "AXPJ";
+    // (Emerald's, FireRed's and LeafGreen's other languages, #161, by their own codes too: without
+    // them the list called Spanish Emerald and FireRed, and the rest, ROM hacks (#327).)
+    if (key == "emeraldfr") return "BPEF";
+    if (key == "emeraldde") return "BPED";
+    if (key == "emeraldes") return "BPES";
+    if (key == "emeraldit") return "BPEI";
+    if (key == "emeraldjp") return "BPEJ";
+    if (key == "fireredfr") return "BPRF";
+    if (key == "fireredde") return "BPRD";
+    if (key == "fireredes") return "BPRS";
+    if (key == "fireredit") return "BPRI";
+    if (key == "leafgreenfr") return "BPGF";
+    if (key == "leafgreende") return "BPGD";
+    if (key == "leafgreenes") return "BPGS";
+    if (key == "leafgreenit") return "BPGI";
     return "GBA-" + key;
 }
 

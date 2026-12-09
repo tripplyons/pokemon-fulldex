@@ -819,7 +819,14 @@ struct App
     // RetroAchievements, from the program this is built into (embed.h). None in the standalone game.
     const GbaWide::AchievementsHost* ra = nullptr;
     bool raReady = false;
-    enum PausePage { P_ROOT, P_RA, P_LIST, P_LOGIN, P_CHEATS, P_DISPLAY, P_SOUND, P_CONTROLS, P_SETTINGS, P_QUIT, P_RESET, P_SAVE, P_LOAD, P_DEX, P_DEXENTRY, P_COMP, P_PARTY, P_BAG, P_PLACE, P_BATTLE, P_GUIDE, P_GAMEPLAY, P_FLY, P_FLYMON, P_BOXES, P_BOXMON, P_PARTYMON, P_ITEM, P_ITEMMON, P_ITEMMOVE, P_DEXKEYS, P_LINK } pausePage = P_ROOT;
+    enum PausePage { P_ROOT, P_RA, P_LIST, P_LOGIN, P_CHEATS, P_DISPLAY, P_SOUND, P_CONTROLS, P_SETTINGS, P_QUIT, P_RESET, P_SAVE, P_LOAD, P_DEX, P_DEXENTRY, P_COMP, P_PARTY, P_BAG, P_PLACE, P_BATTLE, P_GUIDE, P_GAMEPLAY, P_FLY, P_FLYMON, P_BOXES, P_BOXMON, P_PARTYMON, P_ITEM, P_ITEMMON, P_ITEMMOVE, P_DEXKEYS, P_LINK, P_KEYS } pausePage = P_ROOT;
+    // KEYS AND BUTTONS (CONTROLS): the same keys and buttons as the DS games, changed here for both (written
+    // into Fulldex's settings, the map_ lines). keysCapture: the action waiting for its key or button.
+    int keysCapture = -1;
+    bool keysPad = false;
+    Uint32 keysAt = 0;
+    bool keysResetAsk = false;
+    std::string controlsPath;
     // POKEDEX (gba_dex.h): the ROM as it was before the widescreen patch, read when first opened;
     // the species of each of its list's rows, the one whose page is open, and that one's pictures.
     std::vector<uint8_t> dexRom;
@@ -2363,6 +2370,9 @@ struct App
             return;
         }
 #endif
+#ifdef GBAW_EMBEDDED
+        if (pausePage == P_KEYS) { KeysRows(); return; }
+#endif
         if (IsSettingsPage())
         {
             static const char* const display[] = { "widescreen", "fullscreen", "scaling", "hd_filter", "lcd", "colour", "zoom", "zoom_text", "day_night", "follower", "nav_style", "repel_prompt", "show_fps" };
@@ -2384,6 +2394,9 @@ struct App
                     }
 #ifdef GBAW_PHONE
             if (pausePage == P_CONTROLS) pause.items.push_back({ "TOUCH CONTROLS", "EDIT LAYOUT" });
+#endif
+#ifdef GBAW_EMBEDDED
+            if (pausePage == P_CONTROLS) pause.items.push_back({ "KEYS AND BUTTONS", "" });
 #endif
             if (pausePage == P_GAMEPLAY && pageSettings.empty()) pause.items.push_back({ "NOT FOR THIS GAME", "", true });
             pause.items.push_back({ "BACK", "" });
@@ -4165,6 +4178,86 @@ struct App
         put(gpExp.full, set.Get("exp_share") == "2", gpExpFullOn);
         put(gpHm, set.Get("no_hms") == "1", gpHmOn);
     }
+#ifdef GBAW_EMBEDDED
+    // KEYS AND BUTTONS: CHANGING (the keyboard's keys or a controller's buttons), then a row an action with
+    // what does it now; A on one waits for the key or button pressed next (the event loop: KeysTake).
+    static const std::vector<int>& KeysActions()
+    {
+        static const std::vector<int> a = { Controls::A, Controls::B, Controls::L, Controls::R, Controls::START, Controls::SELECT,
+                                            Controls::UP, Controls::DOWN, Controls::LEFT, Controls::RIGHT,
+                                            Controls::FAST, Controls::SAVE, Controls::LOAD, Controls::RESET };
+        return a;
+    }
+    std::string KeysShown(int a) const
+    {
+        if (keysCapture == a) return keysPad ? "PRESS A BUTTON" : "PRESS A KEY";
+        if (keysPad)
+        {
+            const int in = ctl.Pad(a, ByLabel());
+            return in < 0 ? std::string("NONE") : std::string(Controls::InputName(in));
+        }
+        const int sc = ctl.Key(a);
+        return sc <= 0 ? std::string("NONE") : Controls::KeyName(sc);
+    }
+    void KeysRows()
+    {
+        pause.items.push_back({ "CHANGING", keysPad ? "CONTROLLER" : "KEYBOARD" });
+        for (int a : KeysActions()) pause.items.push_back({ Controls::ActionName(a), KeysShown(a) });
+        pause.items.push_back({ "RESET ALL", keysResetAsk ? "PRESS AGAIN" : "" });
+        pause.items.push_back({ "BACK", "" });
+    }
+    void KeysSave()
+    {
+        if (controlsPath.empty()) return;
+        if (!ctl.SaveTo(controlsPath)) fprintf(stderr, "[gba] keys and buttons NOT saved in %s\n", controlsPath.c_str());
+        else fprintf(stderr, "[gba] keys and buttons saved in %s\n", controlsPath.c_str());
+    }
+    void KeysTake(bool pad, int code)
+    {
+        const int a = keysCapture, sel = pause.selected;
+        keysCapture = -1;
+        if (pad) ctl.SetPad(a, code, ByLabel());
+        else ctl.SetKey(a, code);
+        KeysSave();
+        BuildPause();
+        pause.selected = sel;
+    }
+    void KeysInput(const MenuIn& in)
+    {
+        if (keysCapture >= 0)
+        {
+            if (in.back || in.menu) { keysCapture = -1; const int sel = pause.selected; BuildPause(); pause.selected = sel; }
+            return; // (the key or button itself comes through the event loop)
+        }
+        const int n = (int)pause.items.size();
+        if (n <= 0) return;
+        if (in.up) pause.selected = (pause.selected + n - 1) % n;
+        if (in.down) pause.selected = (pause.selected + 1) % n;
+        if (in.menu) { Resume(); return; }
+        const int i = pause.selected;
+        const std::string item = i >= 0 && i < n ? pause.items[i].label : std::string();
+        if (in.back || (in.accept && item == "BACK")) { GoPage(P_CONTROLS, "KEYS AND BUTTONS"); return; }
+        if (item == "CHANGING" && (in.left || in.right || in.accept)) { keysPad = !keysPad; BuildPause(); pause.selected = i; return; }
+        if (!in.accept) return;
+        if (item == "RESET ALL")
+        {
+            // (Asks first, as the DS games' RESET ALL: chosen again, every key and button as Fulldex first had them.)
+            if (keysResetAsk) { ctl.Reset(); KeysSave(); }
+            keysResetAsk = !keysResetAsk;
+            BuildPause();
+            pause.selected = i;
+            return;
+        }
+        keysResetAsk = false;
+        if (i >= 1 && i <= (int)KeysActions().size())
+        {
+            keysCapture = KeysActions()[i - 1];
+            keysAt = SDL_GetTicks();
+            BuildPause();
+            pause.selected = i;
+        }
+    }
+#endif
     void SettingsPageInput(const MenuIn& in)
     {
         const int n = (int)pause.items.size();
@@ -4196,6 +4289,9 @@ struct App
             Toast(saved ? "TOUCH LAYOUT SAVED" : "TOUCH LAYOUT UNCHANGED");
             return;
         }
+#endif
+#ifdef GBAW_EMBEDDED
+        if (in.accept && pause.items[i].label == "KEYS AND BUTTONS") { pausePage = P_KEYS; keysCapture = -1; BuildPause(); pause.selected = 1; return; }
 #endif
         if (i < 0 || i >= (int)pageSettings.size()) return;
         const Setting& s = *pageSettings[i];
@@ -5097,6 +5193,36 @@ struct App
                 put(it, i);
             }
         }
+#ifdef GBAW_EMBEDDED
+        else if (pausePage == P_KEYS)
+        {
+            page("KEYS AND BUTTONS", IC_PAD);
+            for (int i = 0; i < n; i++)
+            {
+                if (pause.items[i].label == "BACK") continue;
+                Item it;
+                it.label = pause.items[i].label;
+                it.value = pause.items[i].value;
+                it.icon = IC_PAD;
+                if (i == 0)
+                {
+                    it.kind = PICKER;
+                    it.choices = { "KEYBOARD", "CONTROLLER" };
+                    it.choice = keysPad ? 1 : 0;
+                    it.desc = "Which to change below: the keyboard's keys or a controller's buttons.";
+                }
+                else
+                {
+                    it.kind = LINK;
+                    it.desc = it.label == "RESET ALL" ? (keysResetAsk ? "Choose it again to put every key and button back as Fulldex first had them. Anything else leaves them as they are."
+                                                                      : "Put every key and button back as Fulldex first had them. Asks first.")
+                            : keysPad ? "Choose it, then press the button to use. Wait 5 seconds to leave it as it was."
+                                      : "Choose it, then press the key to use. Esc leaves it as it was.";
+                }
+                put(it, i);
+            }
+        }
+#endif
         else if (IsSettingsPage())
         {
             page(SettingsPageName(),
@@ -5134,11 +5260,11 @@ struct App
                 }
                 else
                 {
-                    // (TOUCH CONTROLS, on a phone: opens the layout's editor.)
+                    // (TOUCH CONTROLS, on a phone: opens the layout's editor. KEYS AND BUTTONS: its page.)
                     it.kind = LINK;
                     it.icon = IC_PAD;
                     it.info = true;
-                    it.desc = "Move and resize the buttons on the screen.";
+                    it.desc = it.label == "KEYS AND BUTTONS" ? "Change which key or button does what: the DS's buttons, and Fulldex's own (pause menu, fast forward, swap screens, save and load state)." : "Move and resize the buttons on the screen.";
                 }
                 put(it, i);
             }
@@ -5799,6 +5925,9 @@ struct App
             CheatsInput(in);
             return;
         }
+#endif
+#ifdef GBAW_EMBEDDED
+        if (pausePage == P_KEYS) { KeysInput(in); return; }
 #endif
         if (IsSettingsPage())
         {
@@ -6773,6 +6902,15 @@ struct App
                 const SDL_Scancode sc = e.key.keysym.scancode;
                 if (sc < SDL_NUM_SCANCODES) key[sc] = down;
                 if (!down) break;
+#ifdef GBAW_EMBEDDED
+                // (KEYS AND BUTTONS waiting for a key: this one, Esc cancelling.)
+                if (keysCapture >= 0 && !keysPad && !e.key.repeat && SDL_GetTicks() - keysAt > 200)
+                {
+                    if (sc == SDL_SCANCODE_ESCAPE) { keysCapture = -1; const int sel = pause.selected; BuildPause(); pause.selected = sel; }
+                    else KeysTake(false, sc);
+                    break;
+                }
+#endif
                 padLast = false;
                 switch (sc)
                 {
@@ -6883,6 +7021,15 @@ struct App
             {
                 padLast = true;
                 touchUi = false;
+#ifdef GBAW_EMBEDDED
+                // (KEYS AND BUTTONS waiting for a controller button: this one.)
+                if (keysCapture >= 0 && keysPad && SDL_GetTicks() - keysAt > 200)
+                {
+                    if (SDL_GetTicks() - keysAt > 5000) { keysCapture = -1; const int sel = pause.selected; BuildPause(); pause.selected = sel; }
+                    else KeysTake(true, e.cbutton.button);
+                    break;
+                }
+#endif
                 const bool byLabel = ByLabel();
                 const int b = Labelled(e.cbutton.button);
                 if (b == (byLabel ? SDL_CONTROLLER_BUTTON_A : SDL_CONTROLLER_BUTTON_B)) in.accept = true;
@@ -7642,6 +7789,7 @@ bool Play(const std::string& file, const Options& o)
     if (!o.controls.empty())
     {
         app->ctl.Load(o.controls);
+        app->controlsPath = o.controls; // (KEYS AND BUTTONS writes its changes here)
         int keys = 0;
         for (int a = 0; a < Controls::COUNT; a++) keys += app->ctl.KeyCustom(a);
         fprintf(stderr, "[gba] keys and buttons: %d keys changed, controller %s\n", keys, app->ctl.PadCustom() ? "changed" : "as it comes");

@@ -38,7 +38,7 @@ inline int StatFor(int i,int base,int iv,int ev,int level,int nature,bool shedin
     return v;
 }
 inline bool MonShiny(uint32_t pid,uint32_t otId){return ((otId&0xFFFF)^(otId>>16)^(pid&0xFFFF)^(pid>>16))<8;}
-struct MonEdit{int level=-1,iv=-1,ivValue=0,ev=-1,evValue=0,nature=-1,shiny=-1;bool maxIvs=false;};
+struct MonEdit{int level=-1,iv=-1,ivValue=0,ev=-1,evValue=0,nature=-1,shiny=-1;bool maxIvs=false,zeroEvs=false;};
 enum {EDIT_OK,EDIT_UNCHANGED,EDIT_BAD,EDIT_EGG,EDIT_STATS,EDIT_EVS,EDIT_PID};
 // What a result says to the player.
 inline const char* EditMessage(int r)
@@ -92,6 +92,7 @@ inline int EditMon(uint8_t* raw,size_t length,bool gen5,const std::vector<std::a
     std::array<int,6> newIv=iv,newEv=ev;
     if(e.level>=1)newLevel=std::min(100,e.level);
     if(e.maxIvs)newIv.fill(31);
+    if(e.zeroEvs)newEv.fill(0);
     if(e.iv>=0&&e.iv<6)newIv[e.iv]=std::clamp(e.ivValue,0,31);
     if(e.ev>=0&&e.ev<6)
     {

@@ -96,6 +96,13 @@ int main()
     assert(!Updater::IsNewerBuild(99,100,"older","newer",200,100));
     assert(Updater::IsNewerBuild(0,100,"new","",101,0));
     assert(!Updater::IsNewerBuild(0,100,"same","same",150,100));
+    assert(Updater::IsNewerVersion("v1.9.1","1.9"));
+    assert(!Updater::IsNewerVersion("v1.9.1","1.9.1"));
+    assert(!Updater::IsNewerVersion("v1.9.0","1.9.1"));
+    assert(!Updater::IsNewerVersion("v1.9","1.9.0"));
+    assert(Updater::IsNewerVersion("v2.0","1.9.1"));
+    assert(Updater::IsNewerVersion("v1.10","1.9.1"));
+    assert(Updater::IsNewerVersion("","1.9.1"));
     assert(Updater::BuildLabel(0)=="UNKNOWN");
     // Checksums (FIPS 180-2's examples).
     assert(Updater::Sha256Hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");

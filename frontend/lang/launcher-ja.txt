@@ -678,6 +678,8 @@ Copy To Your Phone	スマホにコピー
 Put {} On Your Switch	{}をSwitchに入れる
 Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	SwitchからSDカードを抜いてこのPCに入れてください。FullDexが見つけて残りをやります。あなた自身のダンプを使い、5〜10分かかります。
 The first time, FullDex also downloads the Switch tools (about 90 MB).	初回はSwitch用のツール（約90 MB）もダウンロードします。
+The first time, FullDex also downloads the Switch tools (about 110 MB).	初回はSwitch用のツール（約110 MB）もダウンロードします。
+The first time, FullDex also downloads the Switch tools (about 35 MB).	初回はSwitch用のツール（約35 MB）もダウンロードします。
 No SD card found yet: put it in and it shows up here.	まだSDカードが見つかりません。入れるとここに表示されます。
 SD Card ({})	SDカード（{}）
 Save To A Folder Instead	フォルダに保存する
@@ -758,6 +760,7 @@ Get {} Ready On A Windows PC	Windows PCで{}を準備する
 2. Copy the file it makes into your ROMs folder here.	2. できたファイルをこのスマホのROMフォルダにコピーする。
 3. FullDex finds it by itself and {} runs at full speed.	3. FullDexが自動で見つけ、{}がフルスピードで動きます。
 Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	{}.soをスマホのROMと同じフォルダにコピーしてください（USBケーブル、Googleドライブなど何でも）。
+Copy the folder {} to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	フォルダー {}をスマホのROMと同じフォルダにコピーしてください（USBケーブル、Googleドライブなど何でも）。
 FullDex on your phone finds it by itself and the game runs at full speed.	スマホのFullDexが自動で見つけ、ゲームがフルスピードで動きます。
 ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	{}をFULLDEXに追加中（初回のみ、約2 GB）：その後作成します
 {}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: FULLDEX で遊べる 3DS ソフトではありません（X、Y、オメガルビー、アルファサファイア、ウルトラサン、ウルトラムーン）
@@ -768,6 +771,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}をFULLDEX�
 Add ROM	ROMを追加
 ADD ROM	ROMを追加
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}：自分の .3DS ダンプを ROM フォルダに入れてください
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}：自分の DS ROM を ROM フォルダに入れてください
 ROMS FOLDER	ROMフォルダ
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEXがROMを探す場所（中のフォルダも含む）。
 CHOOSE TO PICK ANOTHER FOLDER.	選ぶと別のフォルダにできます。
@@ -931,3 +935,56 @@ Christmas Snow	クリスマスの雪
 Snow on the game list in December, with a snowflake button beside Search	12月はゲームリストに雪が降り、検索の横に雪の結晶のボタンが出ます
 In December, snow falls on the game list's background and slowly builds up behind the cards.	12月はゲームリストの背景に雪が降り、カードの後ろに少しずつ積もります。
 On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	オン: 検索の横の雪の結晶のボタンで、雪を止めたりまた降らせたりできます。オフ: 一年中、雪もボタンもありません。選ぶと切り替わります。
+Saves	セーブデータ
+Regions	地方
+View	表示方法
+Unseen	未発見
+Seen	見つけた
+Caught	捕まえた
+Grid	グリッド
+List	リスト
+Counted	カウントする
+Not Counted	カウントしない
+A ROM hack	改造ROM
+Can't be read	読み込めません
+None to show	表示するものがありません
+Not seen yet	まだ見つけていない
+Caught in	捕まえたゲーム
+Seen in	見つけたゲーム
+HP	HP
+Attack	こうげき
+Defense	ぼうぎょ
+Sp. Atk	とくこう
+Sp. Def	とくぼう
+Speed	すばやさ
+type:Normal	ノーマル
+type:Fighting	かくとう
+type:Flying	ひこう
+type:Poison	どく
+type:Ground	じめん
+type:Rock	いわ
+type:Bug	むし
+type:Ghost	ゴースト
+type:Steel	はがね
+type:Fire	ほのお
+type:Water	みず
+type:Grass	くさ
+type:Electric	でんき
+type:Psychic	エスパー
+type:Ice	こおり
+type:Dragon	ドラゴン
+type:Dark	あく
+type:Fairy	フェアリー
+dex:caught	匹捕まえた
+dex:seen	匹見つけた
+dex:in all	匹中
+Partial	一部のみ
+From:	対象:
+Left out:	対象外:
+Combined Pokédex ideas (PR #169)	まとめた図鑑のアイデア (PR #169)
+No saves found yet	セーブデータがまだありません
+Choose which saves count in the Pokédex. A save that isn't yours, or a test, can be left out.	図鑑に数えるセーブデータを選びます。自分のものでないデータやテスト用のデータは外せます。
+A save found later counts until you say otherwise.	あとで見つかったセーブデータは、外すまで数えられます。
+A counted save can't be read, so the counts are partial.	数えるセーブデータが読み込めないため、数は一部のみです。
+Choose which regions count in the National total. A region left out is still shown on its own.	全国の合計に数える地方を選びます。外した地方も個別には表示されます。
+None caught yet	まだ捕まえていない

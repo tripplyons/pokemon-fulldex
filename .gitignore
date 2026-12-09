@@ -40,3 +40,4 @@ fulldex-google-client.txt
 # The GBA games' box art (Nintendo's artwork): not distributed; gba/tools/embed_art.py
 # embeds it at build time if present.
 /gba/art/
+build-android-ds-kit/

@@ -1079,7 +1079,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                     if (aDown && valid)
                     {
                         if (games[selected].known && !games[selected].comingSoon) { F.popup = 0; note.clear(); }
-                        else note = games[selected].comingSoon ? games[selected].name + (games[selected].addRom ? ": ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER" : ": COMING SOON") : "THIS GAME IS NOT ONE THAT THIS PLAYS";
+                        else note = games[selected].comingSoon ? games[selected].name + (games[selected].addRom ? (games[selected].platform == Launcher::DS ? ": ADD YOUR DS ROM TO YOUR ROMS FOLDER" : ": ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER") : ": COMING SOON") : "THIS GAME IS NOT ONE THAT THIS PLAYS";
                     }
                 }
                 if (down & HidNpadButton_Plus) quitList = true;
@@ -1185,7 +1185,7 @@ int PickGame(const std::vector<Launcher::Game>& gamesIn, int selected, const std
                     result = selected;
                     break;
                 }
-                note = games[selected].comingSoon ? games[selected].name + (games[selected].addRom ? ": ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER" : ": COMING SOON")
+                note = games[selected].comingSoon ? games[selected].name + (games[selected].addRom ? (games[selected].platform == Launcher::DS ? ": ADD YOUR DS ROM TO YOUR ROMS FOLDER" : ": ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER") : ": COMING SOON")
                      : !games[selected].problem.empty() ? "PATCH: " + games[selected].problem
                      : games[selected].known ? "THIS DOWNLOAD DOES NOT HAVE THIS GAME" : "THIS GAME IS NOT ONE THAT THIS PLAYS";
             }
@@ -1516,7 +1516,9 @@ std::vector<Launcher::Game> FindGames(const std::string& dir, bool& ownFolder)
             g.hasSave = N3ds::IsFile(SavePath(g));
         }
     Launcher::AddComingSoon(games);
+    Launcher::ShowMissingGames() = Launcher::ConfigValue(dir + "/settings.cfg", "list_show_missing") == "1"; // (SHOW GAMES NOT INSTALLED)
     N3ds::DropPlaceholders(games);
+    Launcher::AddMissingDs(games);
     Launcher::Sort(games);
     // The same game in two folders (two ROMs, two saves): each says where it is.
     for (size_t i = 0; i < games.size(); i++)
@@ -2067,6 +2069,27 @@ bool Start(int& argc, char**& argv)
                     "the JIT without it this time\n");
             }
         }
+        // Switch Frame Tap (a streaming sysmodule, program 0100000000000C20) reads the game's frames
+        // as a debugger attached to it. The JIT's fast memory works by memory faults, and those then
+        // go to the debugger, not to this program: the game ended as the stream connected. With
+        // Frame Tap running, the JIT without fast memory (pm:dmnt asked; failing that, its boot flag).
+        if (jit && fastMem && [] {
+                constexpr u64 frameTap = 0x0100000000000C20ULL;
+                if (R_SUCCEEDED(pmdmntInitialize()))
+                {
+                    u64 pid = 0;
+                    const bool running = R_SUCCEEDED(pmdmntGetProcessId(&pid, frameTap)) && pid != 0;
+                    pmdmntExit();
+                    return running;
+                }
+                struct stat flag;
+                return stat("sdmc:/atmosphere/contents/0100000000000C20/flags/boot2.flag", &flag) == 0;
+            }())
+        {
+            fastMem = false;
+            fprintf(stderr, "[switch] Switch Frame Tap is running (it attaches to the game as a debugger): "
+                "the JIT without fast memory\n");
+        }
         if (jit && stat(marker.c_str(), &st) == 0)
         {
             jit = false;
@@ -2312,6 +2335,31 @@ void FastClock(bool on)
         }
         clkrstCloseSession(&s);
     }
+    // The graphics chip at 768 MHz too (handheld leaves it at about half that; docked it is 768
+    // already): the widescreen world is drawn by it, and a wide outdoor view (Aspertia's lookout,
+    // 1280x720, 5 million pixels shaded) took it 16 to 18 ms, past a frame, with the emulation
+    // waiting for it, so the game and its music ran slow. (Never above 768: the Switch limit.)
+    static u32 gpuBefore = 0;
+    if (R_SUCCEEDED(clkrstOpenSession(&s, PcvModuleId_GPU, 3)))
+    {
+        const u32 fastGpu = 768000000;
+        if (on)
+        {
+            u32 cur = 0;
+            if (R_SUCCEEDED(clkrstGetClockRate(&s, &cur)) && cur && cur < fastGpu && R_SUCCEEDED(clkrstSetClockRate(&s, fastGpu)))
+            {
+                gpuBefore = cur;
+                fprintf(stderr, "[clock] graphics chip %u -> 768 MHz\n", cur / 1000000);
+            }
+        }
+        else if (gpuBefore)
+        {
+            clkrstSetClockRate(&s, gpuBefore);
+            fprintf(stderr, "[clock] graphics chip back to %u MHz\n", gpuBefore / 1000000);
+            gpuBefore = 0;
+        }
+        clkrstCloseSession(&s);
+    }
     clkrstExit();
 }
 
@@ -2329,6 +2377,15 @@ void FastClockCheck()
             if (!g_fastBefore) g_fastBefore = cur;
             fprintf(stderr, "[clock] processor was %u MHz again: 1785 MHz\n", cur / 1000000);
         }
+        clkrstCloseSession(&s);
+    }
+    // (The graphics chip too, put back by the system or a clock tool: see FastClock.)
+    if (R_SUCCEEDED(clkrstOpenSession(&s, PcvModuleId_GPU, 3)))
+    {
+        const u32 fastGpu = 768000000;
+        u32 cur = 0;
+        if (R_SUCCEEDED(clkrstGetClockRate(&s, &cur)) && cur && cur < fastGpu && R_SUCCEEDED(clkrstSetClockRate(&s, fastGpu)))
+            fprintf(stderr, "[clock] graphics chip was %u MHz again: 768 MHz\n", cur / 1000000);
         clkrstCloseSession(&s);
     }
     clkrstExit();

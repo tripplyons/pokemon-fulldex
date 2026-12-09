@@ -1,3 +1,4 @@
+#include "thread_release.h"
 #include "cloud_autosync.h"
 #include "cloud_saves.h"
 #include <atomic>
@@ -75,7 +76,7 @@ std::string Start(const std::string& configDir, const std::string& savePath)
     g_save.clear();
     if (!Wait(5))
     {
-        if (g_job.joinable()) g_job.detach();
+        ReleaseThread(g_job);
         fprintf(stderr, "[cloud] still busy: this start is not synced\n");
         return "CLOUD SAVES ARE STILL BUSY: THIS GAME WILL NOT SYNC THIS SESSION";
     }
@@ -124,9 +125,9 @@ void Tick()
 void Finish()
 {
     if (!g_sync) return;
-    if (!Wait(6)) { g_job.detach(); g_sync.reset(); g_pending = false; g_save.clear(); return; }
+    if (!Wait(6)) { ReleaseThread(g_job); g_sync.reset(); g_pending = false; g_save.clear(); return; }
     Send();
-    if (!Wait(6)) g_job.detach();
+    if (!Wait(6)) ReleaseThread(g_job);
     g_sync.reset();
     g_pending = false;
     g_save.clear();

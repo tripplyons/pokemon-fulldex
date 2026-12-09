@@ -678,6 +678,8 @@ Copy To Your Phone	Copiar al móvil
 Put {} On Your Switch	Poner {} en tu Switch
 Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	Saca la tarjeta SD de tu Switch y ponla en este PC: FullDex la encuentra y hace el resto. Usa tu propio volcado y tarda entre 5 y 10 minutos.
 The first time, FullDex also downloads the Switch tools (about 90 MB).	La primera vez, FullDex también descarga las herramientas de Switch (unos 90 MB).
+The first time, FullDex also downloads the Switch tools (about 110 MB).	La primera vez, FullDex también descarga las herramientas de Switch (unos 110 MB).
+The first time, FullDex also downloads the Switch tools (about 35 MB).	La primera vez, FullDex también descarga las herramientas de Switch (unos 35 MB).
 No SD card found yet: put it in and it shows up here.	Aún no se ha encontrado ninguna tarjeta SD: ponla y aparecerá aquí.
 SD Card ({})	Tarjeta SD ({})
 Save To A Folder Instead	Guardar en una carpeta
@@ -758,6 +760,7 @@ Get {} Ready On A Windows PC	Prepara {} en un PC con Windows
 2. Copy the file it makes into your ROMs folder here.	2. Copia el archivo que crea en tu carpeta de ROMs de aquí.
 3. FullDex finds it by itself and {} runs at full speed.	3. FullDex lo encuentra solo y {} va a toda velocidad.
 Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	Copia {}.so a tu móvil, en la misma carpeta que tus ROMs (cable USB, Google Drive, lo que sea).
+Copy the folder {} to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	Copia la carpeta {} a tu móvil, en la misma carpeta que tus ROMs (cable USB, Google Drive, lo que sea).
 FullDex on your phone finds it by itself and the game runs at full speed.	FullDex en tu móvil lo encuentra solo y el juego va a toda velocidad.
 ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	AÑADIENDO {} A FULLDEX (UNA VEZ, UNOS 2 GB): DESPUÉS SE CREA
 {}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: NO ES UN JUEGO DE 3DS COMPATIBLE CON FULLDEX (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)
@@ -768,6 +771,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AÑADIENDO {} 
 Add ROM	Añadir ROM
 ADD ROM	AÑADIR ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: AÑADE TU VOLCADO .3DS A TU CARPETA DE ROMS
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: AÑADE TU ROM DE DS A TU CARPETA DE ROMS
 ROMS FOLDER	CARPETA DE ROMS
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	DÓNDE BUSCA FULLDEX TUS ROMS, TAMBIÉN EN LAS CARPETAS QUE HAY DENTRO.
 CHOOSE TO PICK ANOTHER FOLDER.	ELIGE PARA USAR OTRA CARPETA.
@@ -931,3 +935,56 @@ Christmas Snow	Nieve de Navidad
 Snow on the game list in December, with a snowflake button beside Search	Nieve en la lista de juegos en diciembre, con un botón de copo de nieve junto a Buscar
 In December, snow falls on the game list's background and slowly builds up behind the cards.	En diciembre cae nieve sobre el fondo de la lista de juegos y se acumula poco a poco detrás de las tarjetas.
 On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	Sí: un botón de copo de nieve junto a Buscar detiene la nieve y la vuelve a poner. No: ni nieve ni botón, todo el año. Elígelo para cambiarlo.
+Saves	Partidas
+Regions	Regiones
+View	Vista
+Unseen	No vistos
+Seen	Vistos
+Caught	Capturados
+Grid	Cuadrícula
+List	Lista
+Counted	Cuenta
+Not Counted	No cuenta
+A ROM hack	Un ROM hack
+Can't be read	No se puede leer
+None to show	Nada que mostrar
+Not seen yet	Aún no visto
+Caught in	Capturado en
+Seen in	Visto en
+HP	PS
+Attack	Ataque
+Defense	Defensa
+Sp. Atk	At. Esp.
+Sp. Def	Def. Esp.
+Speed	Velocidad
+type:Normal	Normal
+type:Fighting	Lucha
+type:Flying	Volador
+type:Poison	Veneno
+type:Ground	Tierra
+type:Rock	Roca
+type:Bug	Bicho
+type:Ghost	Fantasma
+type:Steel	Acero
+type:Fire	Fuego
+type:Water	Agua
+type:Grass	Planta
+type:Electric	Eléctrico
+type:Psychic	Psíquico
+type:Ice	Hielo
+type:Dragon	Dragón
+type:Dark	Siniestro
+type:Fairy	Hada
+dex:caught	capturados
+dex:seen	vistos
+dex:in all	en total
+Partial	Parcial
+From:	De:
+Left out:	Excluidos:
+Combined Pokédex ideas (PR #169)	Ideas para la Pokédex combinada (PR #169)
+No saves found yet	Aún no hay partidas
+Choose which saves count in the Pokédex. A save that isn't yours, or a test, can be left out.	Elige qué partidas cuentan en la Pokédex. Puedes dejar fuera una partida que no sea tuya o una de prueba.
+A save found later counts until you say otherwise.	Una partida encontrada más tarde cuenta hasta que digas lo contrario.
+A counted save can't be read, so the counts are partial.	No se puede leer una partida que cuenta, así que los totales son parciales.
+Choose which regions count in the National total. A region left out is still shown on its own.	Elige qué regiones cuentan en el total nacional. Una región excluida se sigue mostrando por separado.
+None caught yet	Ninguno capturado aún

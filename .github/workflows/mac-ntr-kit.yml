@@ -100,17 +100,17 @@ jobs:
       fail-fast: false
       matrix:
         game: [platinum, heartgold, soulsilver]
-    runs-on: macos-15
+    runs-on: macos-15-intel   # (cross-compiled for iPhone: any Mac; GitHub's arm64 ones are often out of capacity)
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: LLVM
+      - name: "LLVM (llvm-mingw's, as the Windows kit has it, the clang and libc++ headers the player's PC builds with)"
         run: |
-          brew install llvm lld >/dev/null
-          echo "LLVM=$(brew --prefix llvm)" >> "$GITHUB_ENV"
-          echo "$(brew --prefix lld)/bin" >> "$GITHUB_PATH"
+          curl -sSL -o lm.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/20261202/llvm-mingw-20261202-ucrt-macos-universal.tar.xz
+          mkdir lm && tar -xJf lm.tar.xz -C lm --strip-components=1
+          echo "LLVM=$PWD/lm" >> "$GITHUB_ENV"
       - name: The builders
         env:
           GH_TOKEN: ${{ github.token }}
@@ -128,7 +128,7 @@ jobs:
           for t in inputs/*-ios.tar.xz; do tar -xJf "$t" -C kit; done
           if [ -d kit/plat-ntr-ios ]; then mv kit/plat-ntr-ios kit/plat; else mv kit/hgss-${{ matrix.game }}-ios kit/hgss-${{ matrix.game }}; fi
           ls kit
-      - run: python tools/ios/ios_decomp_check.py ${{ matrix.game }} b "${{ matrix.game == 'platinum' && 'kit/plat' || 'kit' }}" tools/ios/ios-kit "$LLVM/bin" "$LLVM/include/c++/v1" work
+      - run: python tools/ios/ios_decomp_check.py ${{ matrix.game }} b "${{ matrix.game == 'platinum' && 'kit/plat' || 'kit' }}" tools/ios/ios-kit "$LLVM/bin" "$LLVM/generic-w64-mingw32/include/c++/v1" work
       - if: always()
         uses: actions/upload-artifact@v4
         with:

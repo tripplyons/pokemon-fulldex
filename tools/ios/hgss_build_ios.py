@@ -70,13 +70,8 @@ def compile_game(work, tree, pin, K, ios_kit, clang, game, jobs):
                 print("compiled %d of %d" % (n, len(srcs)), flush=True)
     if bad:
         fail("the game's code did not compile (%d files, first %s), see %s" % (len(bad), bad[0], log))
-    # the GBA cartridge's header and save counter (bringing Pokemon over from a GBA game in the DS's second slot, which
-    # no computer or phone has): the game names them and never defines them; Linux's linker drops the unused code that
-    # reads them, Apple's linkers want them anyway
-    stub = os.path.join(out, "fd_agb_stub.c")
-    open(stub, "w").write("unsigned char gPmAgbRomHeader[4096] __attribute__((aligned(16)));\nunsigned int gPmAgbSaveCounter;\n")
-    run([clang, TARGET] + hc + ["-c", stub, "-o", stub + ".o"], log)
-    objs.append(stub + ".o")
+    # (the GBA cartridge's header and save counter, gPmAgbRomHeader and gPmAgbSaveCounter, come with the iPhone kit:
+    # built without common symbols, it defines them, as Android's does)
     return objs
 
 

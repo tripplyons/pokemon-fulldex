@@ -711,18 +711,6 @@ Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Öffne dann Fu
 Put On This PC	Auf diesen PC
 Building {} For This PC	{} wird für diesen PC erstellt
 Making the PC program	Das PC-Programm wird erstellt
-Put On This Mac	Auf diesen Mac
-Building {} For This Mac	{} wird für diesen Mac erstellt
-Making the Mac program	Das Mac-Programm wird erstellt
-{} Is Ready On This Mac	{} ist bereit auf diesem Mac
-Play {} as usual: it now runs as a native Mac game.	Spiel {} wie gewohnt: es läuft jetzt als natives Mac-Spiel.
-{} IS READY ON THIS MAC	{} IST BEREIT AUF DIESEM MAC
-MAKING {} FOR THIS MAC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	{} WIRD FÜR DIESEN MAC ERSTELLT: DIE SPIELOPTIONEN ZEIGEN, WIE WEIT ES IST
-Put On This Mac needs Apple's Command Line Tools. Install them from the window that opened, then try again.	Auf diesen Mac braucht Apples Command Line Tools. Installiere sie über das geöffnete Fenster und versuch es dann erneut.
-Building it didn't work. Try again; if it fails again, please report it with this Mac's log.	Das Erstellen hat nicht geklappt. Versuch es erneut; wenn es wieder scheitert, melde es bitte mit dem Log dieses Macs.
-This FullDex for iPhone can't play DS games natively yet. Download the newer one to this PC's Downloads folder and try again.	Dieses FullDex für iPhone kann DS-Spiele noch nicht nativ spielen. Lade die neuere Version in den Downloads-Ordner dieses PCs und versuch es erneut.
-Making the iPhone program	Das iPhone-Programm wird erstellt
-Making the phone program	Das Handy-Programm wird erstellt
 {} Is Ready On This PC	{} ist bereit auf diesem PC
 Play {} as usual: it now runs as a native PC game.	Spiel {} wie gewohnt: es läuft jetzt als natives PC-Spiel.
 {} IS READY ON THIS PC	{} IST BEREIT AUF DIESEM PC
@@ -783,6 +771,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{} WIRD ZU FUL
 Add ROM	ROM hinzufügen
 ADD ROM	ROM HINZUFÜGEN
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: LEGE DEINEN .3DS-DUMP IN DEINEN ROM-ORDNER
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: LEGE DEINE DS-ROM IN DEINEN ROM-ORDNER
 ROMS FOLDER	ROM-ORDNER
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	WO FULLDEX NACH DEINEN ROMS SUCHT, AUCH IN DEN ORDNERN DARIN.
 CHOOSE TO PICK ANOTHER FOLDER.	WÄHLEN, UM EINEN ANDEREN ORDNER ZU NEHMEN.
@@ -1657,18 +1646,6 @@ Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Después abre 
 Put On This PC	Poner en este PC
 Building {} For This PC	Creando {} para este PC
 Making the PC program	Creando el programa de PC
-Put On This Mac	Poner en este Mac
-Building {} For This Mac	Creando {} para este Mac
-Making the Mac program	Creando el programa de Mac
-{} Is Ready On This Mac	{} está listo en este Mac
-Play {} as usual: it now runs as a native Mac game.	Juega a {} como siempre: ahora funciona como un juego nativo de Mac.
-{} IS READY ON THIS MAC	{} ESTÁ LISTO EN ESTE MAC
-MAKING {} FOR THIS MAC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	CREANDO {} PARA ESTE MAC: LAS OPCIONES DEL JUEGO MUESTRAN CÓMO VA
-Put On This Mac needs Apple's Command Line Tools. Install them from the window that opened, then try again.	Poner en este Mac necesita las Command Line Tools de Apple. Instálalas desde la ventana que se abrió y vuelve a intentarlo.
-Building it didn't work. Try again; if it fails again, please report it with this Mac's log.	No se pudo crear. Vuelve a intentarlo; si vuelve a fallar, avísanos con el registro de este Mac.
-This FullDex for iPhone can't play DS games natively yet. Download the newer one to this PC's Downloads folder and try again.	Este FullDex para iPhone aún no puede ejecutar juegos de DS de forma nativa. Descarga el más reciente en la carpeta Descargas de este PC y vuelve a intentarlo.
-Making the iPhone program	Creando el programa de iPhone
-Making the phone program	Creando el programa del móvil
 {} Is Ready On This PC	{} está listo en este PC
 Play {} as usual: it now runs as a native PC game.	Juega a {} como siempre: ahora funciona como un juego nativo de PC.
 {} IS READY ON THIS PC	{} ESTÁ LISTO EN ESTE PC
@@ -1729,6 +1706,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AÑADIENDO {} 
 Add ROM	Añadir ROM
 ADD ROM	AÑADIR ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: AÑADE TU VOLCADO .3DS A TU CARPETA DE ROMS
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: AÑADE TU ROM DE DS A TU CARPETA DE ROMS
 ROMS FOLDER	CARPETA DE ROMS
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	DÓNDE BUSCA FULLDEX TUS ROMS, TAMBIÉN EN LAS CARPETAS QUE HAY DENTRO.
 CHOOSE TO PICK ANOTHER FOLDER.	ELIGE PARA USAR OTRA CARPETA.
@@ -2603,18 +2581,6 @@ Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Ensuite, ouvre
 Put On This PC	Mettre sur ce PC
 Building {} For This PC	Création de {} pour ce PC
 Making the PC program	Création du programme PC
-Put On This Mac	Mettre sur ce Mac
-Building {} For This Mac	Création de {} pour ce Mac
-Making the Mac program	Création du programme Mac
-{} Is Ready On This Mac	{} est prêt sur ce Mac
-Play {} as usual: it now runs as a native Mac game.	Joue à {} comme d'habitude : il tourne maintenant comme un jeu Mac natif.
-{} IS READY ON THIS MAC	{} EST PRÊT SUR CE MAC
-MAKING {} FOR THIS MAC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	CRÉATION DE {} POUR CE MAC : LES OPTIONS DU JEU MONTRENT OÙ ÇA EN EST
-Put On This Mac needs Apple's Command Line Tools. Install them from the window that opened, then try again.	Mettre sur ce Mac a besoin des Command Line Tools d'Apple. Installe-les depuis la fenêtre qui s'est ouverte, puis réessaie.
-Building it didn't work. Try again; if it fails again, please report it with this Mac's log.	La création n'a pas marché. Réessaie ; si ça échoue encore, signale-le avec le journal de ce Mac.
-This FullDex for iPhone can't play DS games natively yet. Download the newer one to this PC's Downloads folder and try again.	Ce FullDex pour iPhone ne peut pas encore lancer les jeux DS en natif. Télécharge le plus récent dans le dossier Téléchargements de ce PC et réessaie.
-Making the iPhone program	Création du programme iPhone
-Making the phone program	Création du programme du téléphone
 {} Is Ready On This PC	{} est prêt sur ce PC
 Play {} as usual: it now runs as a native PC game.	Joue à {} comme d'habitude : il tourne maintenant comme un jeu PC natif.
 {} IS READY ON THIS PC	{} EST PRÊT SUR CE PC
@@ -2675,6 +2641,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AJOUT DE {} À
 Add ROM	Ajouter la ROM
 ADD ROM	AJOUTER LA ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{} : AJOUTE TON DUMP .3DS À TON DOSSIER DE ROM
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{} : AJOUTE TA ROM DS À TON DOSSIER DE ROM
 ROMS FOLDER	DOSSIER DES ROMS
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	OÙ FULLDEX CHERCHE TES ROMS, Y COMPRIS DANS LES DOSSIERS QU'IL CONTIENT.
 CHOOSE TO PICK ANOTHER FOLDER.	CHOISIS POUR PRENDRE UN AUTRE DOSSIER.
@@ -3549,18 +3516,6 @@ Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Poi apri FullD
 Put On This PC	Metti su questo PC
 Building {} For This PC	Creazione di {} per questo PC
 Making the PC program	Creazione del programma per PC
-Put On This Mac	Metti su questo Mac
-Building {} For This Mac	Creazione di {} per questo Mac
-Making the Mac program	Creazione del programma per Mac
-{} Is Ready On This Mac	{} è pronto su questo Mac
-Play {} as usual: it now runs as a native Mac game.	Gioca a {} come sempre: ora funziona come un gioco nativo per Mac.
-{} IS READY ON THIS MAC	{} È PRONTO SU QUESTO MAC
-MAKING {} FOR THIS MAC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	CREAZIONE DI {} PER QUESTO MAC: LE OPZIONI DEL GIOCO MOSTRANO A CHE PUNTO È
-Put On This Mac needs Apple's Command Line Tools. Install them from the window that opened, then try again.	Metti su questo Mac richiede i Command Line Tools di Apple. Installali dalla finestra che si è aperta, poi riprova.
-Building it didn't work. Try again; if it fails again, please report it with this Mac's log.	La creazione non è riuscita. Riprova; se fallisce ancora, segnalalo con il log di questo Mac.
-This FullDex for iPhone can't play DS games natively yet. Download the newer one to this PC's Downloads folder and try again.	Questo FullDex per iPhone non può ancora eseguire i giochi DS in modo nativo. Scarica quello più recente nella cartella Download di questo PC e riprova.
-Making the iPhone program	Creazione del programma per iPhone
-Making the phone program	Creazione del programma per il telefono
 {} Is Ready On This PC	{} è pronto su questo PC
 Play {} as usual: it now runs as a native PC game.	Gioca a {} come sempre: ora funziona come un gioco nativo per PC.
 {} IS READY ON THIS PC	{} È PRONTO SU QUESTO PC
@@ -3621,6 +3576,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	AGGIUNTA DI {}
 Add ROM	Aggiungi ROM
 ADD ROM	AGGIUNGI ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: AGGIUNGI IL TUO DUMP .3DS ALLA CARTELLA DELLE ROM
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: AGGIUNGI LA TUA ROM DS ALLA CARTELLA DELLE ROM
 ROMS FOLDER	CARTELLA DELLE ROM
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	DOVE FULLDEX CERCA LE TUE ROM, ANCHE NELLE CARTELLE AL SUO INTERNO.
 CHOOSE TO PICK ANOTHER FOLDER.	SCEGLI PER USARE UN'ALTRA CARTELLA.
@@ -4495,18 +4451,6 @@ Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	それからSw
 Put On This PC	このPCに入れる
 Building {} For This PC	このPC用の{}を作成中
 Making the PC program	PC用プログラムを作成中
-Put On This Mac	このMacに入れる
-Building {} For This Mac	このMac用の{}を作成中
-Making the Mac program	Mac用プログラムを作成中
-{} Is Ready On This Mac	このMac用の{}ができました
-Play {} as usual: it now runs as a native Mac game.	いつも通り{}を遊んでください。Macのネイティブゲームとして動きます。
-{} IS READY ON THIS MAC	このMac用の{}ができました
-MAKING {} FOR THIS MAC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	このMac用の{}を作成中：ゲームのオプションで進み具合がわかります
-Put On This Mac needs Apple's Command Line Tools. Install them from the window that opened, then try again.	「このMacに入れる」にはAppleのコマンドラインツールが必要です。開いたウインドウからインストールして、もう一度試してください。
-Building it didn't work. Try again; if it fails again, please report it with this Mac's log.	作成できませんでした。もう一度試してください。また失敗したら、このMacのログを添えて報告してください。
-This FullDex for iPhone can't play DS games natively yet. Download the newer one to this PC's Downloads folder and try again.	このiPhone版FullDexはまだDSのゲームをネイティブで遊べません。新しい版をこのPCのダウンロードフォルダに保存して、もう一度試してください。
-Making the iPhone program	iPhone用プログラムを作成中
-Making the phone program	スマホ用プログラムを作成中
 {} Is Ready On This PC	このPC用の{}ができました
 Play {} as usual: it now runs as a native PC game.	いつも通り{}を遊んでください。PCのネイティブゲームとして動きます。
 {} IS READY ON THIS PC	このPC用の{}ができました
@@ -4567,6 +4511,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}をFULLDEX�
 Add ROM	ROMを追加
 ADD ROM	ROMを追加
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}：自分の .3DS ダンプを ROM フォルダに入れてください
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}：自分の DS ROM を ROM フォルダに入れてください
 ROMS FOLDER	ROMフォルダ
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEXがROMを探す場所（中のフォルダも含む）。
 CHOOSE TO PICK ANOTHER FOLDER.	選ぶと別のフォルダにできます。
@@ -5441,18 +5386,6 @@ Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	그다음 Swit
 Put On This PC	이 PC에 넣기
 Building {} For This PC	이 PC용 {} 만드는 중
 Making the PC program	PC 프로그램 만드는 중
-Put On This Mac	이 Mac에 넣기
-Building {} For This Mac	이 Mac용 {} 만드는 중
-Making the Mac program	Mac 프로그램 만드는 중
-{} Is Ready On This Mac	이 Mac용 {} 준비 완료
-Play {} as usual: it now runs as a native Mac game.	평소처럼 {}을(를) 플레이하세요. 이제 Mac 네이티브 게임으로 실행됩니다.
-{} IS READY ON THIS MAC	이 Mac용 {} 준비 완료
-MAKING {} FOR THIS MAC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	이 Mac용 {} 만드는 중: 게임 옵션에서 진행 상황을 볼 수 있습니다
-Put On This Mac needs Apple's Command Line Tools. Install them from the window that opened, then try again.	이 Mac에 넣기에는 Apple의 명령어 라인 도구가 필요합니다. 열린 창에서 설치한 뒤 다시 시도하세요.
-Building it didn't work. Try again; if it fails again, please report it with this Mac's log.	만들지 못했습니다. 다시 시도하고, 또 실패하면 이 Mac의 로그와 함께 알려 주세요.
-This FullDex for iPhone can't play DS games natively yet. Download the newer one to this PC's Downloads folder and try again.	이 iPhone용 FullDex는 아직 DS 게임을 네이티브로 실행할 수 없습니다. 최신 버전을 이 PC의 다운로드 폴더에 받은 뒤 다시 시도하세요.
-Making the iPhone program	iPhone 프로그램 만드는 중
-Making the phone program	휴대폰 프로그램 만드는 중
 {} Is Ready On This PC	이 PC용 {} 준비 완료
 Play {} as usual: it now runs as a native PC game.	평소처럼 {}을(를) 플레이하세요. 이제 PC 네이티브 게임으로 실행됩니다.
 {} IS READY ON THIS PC	이 PC용 {} 준비 완료
@@ -5513,6 +5446,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}을(를) FUL
 Add ROM	ROM 추가
 ADD ROM	ROM 추가
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: 내 .3DS 덤프를 ROM 폴더에 넣으세요
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: 내 DS ROM을 ROM 폴더에 넣으세요
 ROMS FOLDER	ROM 폴더
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEX가 ROM을 찾는 곳(안의 폴더 포함).
 CHOOSE TO PICK ANOTHER FOLDER.	선택하면 다른 폴더로 바꿀 수 있습니다.
@@ -6363,18 +6297,6 @@ Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	Depois abra o 
 Put On This PC	Colocar neste PC
 Building {} For This PC	Compilando {} para este PC
 Making the PC program	Criando o programa do PC
-Put On This Mac	Colocar neste Mac
-Building {} For This Mac	Compilando {} para este Mac
-Making the Mac program	Criando o programa do Mac
-{} Is Ready On This Mac	{} está pronto neste Mac
-Play {} as usual: it now runs as a native Mac game.	Jogue {} como sempre: agora ele roda como um jogo nativo de Mac.
-{} IS READY ON THIS MAC	{} ESTÁ PRONTO NESTE MAC
-MAKING {} FOR THIS MAC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	CRIANDO {} PARA ESTE MAC: AS OPÇÕES DO JOGO MOSTRAM COMO ESTÁ INDO
-Put On This Mac needs Apple's Command Line Tools. Install them from the window that opened, then try again.	Colocar neste Mac precisa das Command Line Tools da Apple. Instale-as pela janela que abriu e tente de novo.
-Building it didn't work. Try again; if it fails again, please report it with this Mac's log.	A compilação não funcionou. Tente de novo; se falhar outra vez, relate com o log deste Mac.
-This FullDex for iPhone can't play DS games natively yet. Download the newer one to this PC's Downloads folder and try again.	Este FullDex para iPhone ainda não roda jogos de DS de forma nativa. Baixe o mais recente na pasta Downloads deste PC e tente de novo.
-Making the iPhone program	Criando o programa do iPhone
-Making the phone program	Criando o programa do celular
 {} Is Ready On This PC	{} está pronto neste PC
 Play {} as usual: it now runs as a native PC game.	Jogue {} como sempre: agora ele roda como um jogo nativo de PC.
 {} IS READY ON THIS PC	{} ESTÁ PRONTO NESTE PC
@@ -6432,6 +6354,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	ADICIONANDO {}
 ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	ADICIONANDO {} AO FULLDEX (UMA VEZ, CERCA DE 4 GB): INICIA QUANDO ESTIVER PRONTO
 Add ROM	Adicionar ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: ADICIONE SEU DUMP .3DS À SUA PASTA DE ROMS
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: ADICIONE SUA ROM DE DS À SUA PASTA DE ROMS
 ROMS FOLDER	PASTA DE ROMS
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	ONDE O FULLDEX PROCURA SUAS ROMS, E NAS PASTAS DENTRO DELA.
 CHOOSE TO PICK ANOTHER FOLDER.	ESCOLHA PARA SELECIONAR OUTRA PASTA.
@@ -7318,18 +7241,6 @@ Then open FullDex on your Switch and pick {} in the 3DS Beta tab.	然后在 Swit
 Put On This PC	放到这台电脑上
 Building {} For This PC	正在为这台电脑构建 {}
 Making the PC program	正在制作电脑程序
-Put On This Mac	放到这台 Mac 上
-Building {} For This Mac	正在为这台 Mac 构建 {}
-Making the Mac program	正在制作 Mac 程序
-{} Is Ready On This Mac	{} 已可在这台 Mac 上使用
-Play {} as usual: it now runs as a native Mac game.	像往常一样游玩 {}: 它现在作为 Mac 原生游戏运行。
-{} IS READY ON THIS MAC	{} 已可在这台 Mac 上使用
-MAKING {} FOR THIS MAC: THE GAME'S OPTIONS SHOW HOW IT IS GOING	正在为这台 Mac 制作 {}: 游戏选项里可以看到进度
-Put On This Mac needs Apple's Command Line Tools. Install them from the window that opened, then try again.	“放到这台 Mac 上”需要 Apple 的命令行工具。请在打开的窗口中安装，然后重试。
-Building it didn't work. Try again; if it fails again, please report it with this Mac's log.	构建失败。请重试；如果再次失败，请附上这台 Mac 的日志报告问题。
-This FullDex for iPhone can't play DS games natively yet. Download the newer one to this PC's Downloads folder and try again.	这个 iPhone 版 FullDex 还不能原生运行 DS 游戏。请把较新的版本下载到这台电脑的"下载"文件夹，然后重试。
-Making the iPhone program	正在制作 iPhone 程序
-Making the phone program	正在制作手机程序
 {} Is Ready On This PC	{} 已可在这台电脑上使用
 Play {} as usual: it now runs as a native PC game.	像往常一样游玩 {}: 它现在作为电脑原生游戏运行。
 {} IS READY ON THIS PC	{} 已可在这台电脑上使用
@@ -7390,6 +7301,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	正在把 {} �
 Add ROM	添加 ROM
 ADD ROM	添加 ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: 请把你的 .3DS 转储放进 ROM 文件夹
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: 请把你的 DS ROM 放进 ROM 文件夹
 ROMS FOLDER	ROMS 文件夹
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEX 查找你的 ROM 的位置，包括其中的子文件夹。
 CHOOSE TO PICK ANOTHER FOLDER.	选择即可换一个文件夹。

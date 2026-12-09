@@ -167,7 +167,8 @@ rm -rf "$W"
 mkdir -p "$W/classes" "$W/dex"
 BUILD_EPOCH="$(date +%s)"
 printf '%s\n' "$BUILD_EPOCH" > "$HERE/build-android-dist/fulldex-build-id.txt"
-printf 'package io.github.mamesj.pokemonds; final class BuildInfo { static final long BUILT_AT = %s000L; }\n' "$BUILD_EPOCH" > "$W/BuildInfo.java"
+FDV="$(sed -n 's/^#define FULLDEX_VERSION "\(.*\)"/\1/p' frontend/version.h | head -1)"
+printf 'package io.github.mamesj.pokemonds; final class BuildInfo { static final long BUILT_AT = %s000L; static final String VERSION = "%s"; }\n' "$BUILD_EPOCH" "$FDV" > "$W/BuildInfo.java"
 # The icon: the picture as it is for Android 7 and older, and an adaptive icon for Android 8 on
 # (mipmap-anydpi-v26), whose launchers cut it to their own shape (a circle on a Pixel). Without
 # one, the square picture was shrunk inside a white circle. Its one layer is the picture at 70% of

@@ -8,7 +8,9 @@ class CompleteConfigLinesTests(unittest.TestCase):
         text=(source/'launcher.h').read_text(encoding='utf-8')
         functions=[]
         for signature in ['inline std::string ConfigValue(', 'inline bool SetConfigLine(', 'inline void SetConfigValues(']:
-            start=text.index(signature);end=text.index('\n}\n',start)+3
+            start=text.index(signature)
+            while text[start:text.index('\n',start)].rstrip().split('//')[0].rstrip().endswith(';'): start=text.index(signature,start+1) # (a declaration ahead of it: the definition)
+            end=text.index('\n}\n',start)+3
             functions.append(text[start:end])
         with tempfile.TemporaryDirectory(prefix='fulldex-config-lines-') as folder:
             (Path(folder)/'config_functions.h').write_text('namespace Launcher {\n'+functions[0]+functions[1]+'}\n'+functions[2],encoding='utf-8')

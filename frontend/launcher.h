@@ -340,8 +340,8 @@ inline bool& Popup3ds() { static bool b = false; return b; }
 // (Windows: English Black's, HeartGold's and SoulSilver's menus have Put On My Switch after Play too, item 8: FullDex builds the native Switch
 // program from the player's ROM, n3ds_setup.h. Set as the menu is drawn, as Popup3ds is.)
 inline bool& PopupNativeDs() { static bool b = false; return b; }
-// (Linux on x86-64, the Steam Deck included: Put On This PC only, the native Linux program built on this PC with the
-// Linux Native Builder, native_pc_linux.h; no Put On My Switch there. PC_NATIVE)
+// (Linux on x86-64, the Steam Deck included: Put On My Switch and Put On This PC, items 8 and 9, the native Switch and Linux
+// programs built on this PC with the Linux Native Builder, native_pc_linux.h (Put On My Switch since 1.9.1). PC_NATIVE)
 #if defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__) && !defined(__SWITCH__)
 #define FULLDEX_NATIVE_PC_LINUX 1
 #endif
@@ -365,7 +365,7 @@ inline bool& PopupNativePhone() { static bool b = false; return b; }
 inline bool NativeDsPhoneBuildable(const Game& g);
 inline bool NativeDsIosBuildable(const Game& g)
 {
-#ifdef _WIN32
+#if defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX)
     return NativeDsBuildable(g);   // (Black, White, Platinum, HeartGold, SoulSilver)
 #else
     (void)g;
@@ -374,8 +374,8 @@ inline bool NativeDsIosBuildable(const Game& g)
 }
 inline bool NativeDsPhoneBuildable(const Game& g)
 {
-#ifdef _WIN32
-    return NativeDsBuildable(g) && NativeDsDecompCode(g.code);   // (Platinum, HeartGold, SoulSilver)
+#if defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX)
+    return NativeDsBuildable(g);   // (Black, White, Platinum, HeartGold, SoulSilver)
 #else
     (void)g;
     return false;
@@ -383,8 +383,8 @@ inline bool NativeDsPhoneBuildable(const Game& g)
 }
 // (the games a Mac builds: all the native ones)
 inline bool NativeDsMacBuildable(const Game& g) { return NativeDsBuildable(g); }
-#if defined(FULLDEX_NATIVE_PC_LINUX) || defined(FULLDEX_NATIVE_PC_MAC)
-inline int PopupExtra() { return PopupNativeDs() ? 1 : 0; } // (Linux: Put On This PC; Mac: Put On This Mac)
+#if defined(FULLDEX_NATIVE_PC_MAC)
+inline int PopupExtra() { return PopupNativeDs() || Popup3ds() ? 1 : 0; } // (a Mac: Put On This Mac)
 #else
 inline int PopupExtra() { return Popup3ds() ? 4 : PopupNativeDs() ? (PopupNativeIos() ? (PopupNativePhone() ? 4 : 3) : 2) : 0; } // (3DS: Put On My Switch / Phone / iPhone and HD Texture Pack)
 #endif
@@ -398,7 +398,7 @@ inline int PopupCount() { return PopupBase() + PopupExtra() + (PopupGl() ? 1 : 0
 inline int PopupItem(int row)
 {
     if (PopupGl()) { if (row == 1) return 12; if (row > 1) row -= 1; }
-    if (const int x = PopupExtra()) { if (row >= 1 && row <= x) return row + 7 + (x == 1 ? 1 : 0); if (row > x) row -= x; } // (Linux/Mac: its one row is item 9)
+    if (const int x = PopupExtra()) { if (row >= 1 && row <= x) return x == 1 && Popup3ds() ? 11 : row + 7 + (x == 1 ? 1 : 0); if (row > x) row -= x; } // (Linux or a Mac: its one row is item 9; Linux, a 3DS game: HD Texture Pack, item 11)
     static const int order[] = { 0, 4, 1, 7, 2, 3, 5, 6 };
     return row >= 0 && row < PopupBase() ? (PopupBase() == 8 ? order[row] : order[row < 3 ? row : row + 1]) : row;
 }
@@ -1451,6 +1451,67 @@ inline std::string ConfigValue(const std::string& cfg, const char* key)
 // keeps its SHARP or WHOLE PIXELS, whichever was chosen there (SHARP to start: it fills the screen;
 // WHOLE PIXELS, the crispest, leaves a border, which its WIDESCREEN 18:9 keeps to the top and
 // bottom at 720p). FPS COUNTER, VOLUME and, but on the Switch, CONTROLLER BUTTONS as they are.
+// The 3DS games (their program's config/settings.toml) take the settings the DS and GBA games share where
+// the program has one: FPS COUNTER and SMOOTH SCALING. Written as a 3DS game starts; what it changed in its
+// own menu comes back when it closes (Sync3dsSettingsBack), so the DS and GBA games have it too.
+inline std::vector<std::pair<std::string, std::string>> Sync3dsSettings(const std::string& cfg, const std::string& toml)
+{
+    std::vector<std::pair<std::string, std::string>> set = {
+        { "show_fps", ConfigValue(cfg, "show_fps") == "1" ? "true" : "false" },
+        { "smooth", ConfigValue(cfg, "smooth") == "1" ? "true" : "false" },
+    };
+    std::vector<std::string> lines;
+    if (FILE* f = fopen(toml.c_str(), "r"))
+    {
+        char buf[512];
+        while (fgets(buf, sizeof buf, f))
+        {
+            std::string l = buf;
+            while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+            for (const auto& kv : set)
+                if (!l.compare(0, kv.first.size() + 1, kv.first + " ") || !l.compare(0, kv.first.size() + 1, kv.first + "=")) { l.clear(); break; }
+            if (!l.empty()) lines.push_back(l);
+        }
+        fclose(f);
+    }
+    else return {}; // (no settings file yet: the program makes its own)
+    for (const auto& kv : set) lines.push_back(kv.first + " = " + kv.second);
+    if (FILE* f = fopen(toml.c_str(), "w"))
+    {
+        for (const std::string& l : lines) fprintf(f, "%s\n", l.c_str());
+        fclose(f);
+    }
+    return set;
+}
+inline bool SetConfigLine(const std::string& cfg, const std::string& key, const std::string& value); // (below)
+inline void Sync3dsSettingsBack(const std::string& cfg, const std::string& toml, const std::vector<std::pair<std::string, std::string>>& written)
+{
+    if (written.empty()) return;
+    std::map<std::string, std::string> now;
+    if (FILE* f = fopen(toml.c_str(), "r"))
+    {
+        char buf[512];
+        while (fgets(buf, sizeof buf, f))
+        {
+            std::string l = buf;
+            const size_t eq = l.find('=');
+            if (eq == std::string::npos) continue;
+            std::string k = l.substr(0, eq), v = l.substr(eq + 1);
+            while (!k.empty() && k.back() == ' ') k.pop_back();
+            while (!v.empty() && (v[0] == ' ')) v.erase(0, 1);
+            while (!v.empty() && (v.back() == '\n' || v.back() == '\r' || v.back() == ' ')) v.pop_back();
+            now[k] = v;
+        }
+        fclose(f);
+    }
+    for (const auto& kv : written)
+    {
+        auto it = now.find(kv.first);
+        if (it == now.end() || it->second == kv.second) continue;
+        SetConfigLine(cfg, kv.first, it->second == "true" ? "1" : "0");
+        fprintf(stderr, "[settings] %s changed in a 3DS game: %s\n", kv.first.c_str(), it->second.c_str());
+    }
+}
 inline void SyncGbaSettings(const std::string& cfg, const std::string& dataDir)
 {
     std::vector<std::pair<std::string, std::string>> set;
@@ -1511,6 +1572,34 @@ inline void SyncGbaSettings(const std::string& cfg, const std::string& dataDir)
 // snow (list_snow=0: stopped); turned off, the button goes too.
 inline bool& SeasonOn() { static bool on = true; return on; }
 inline bool& SnowFalling() { static bool on = true; return on; }
+// SHOW GAMES NOT INSTALLED (Settings > Game List, list_show_missing=1): every 3DS game FullDex plays stays on the
+// list as an Add ROM tile (Coming Soon where its program is not here yet). Off (the default): a 3DS game shows
+// only once its dump is in the ROM folders, as the DS and GBA games do (N3ds::DropPlaceholders).
+inline bool& ShowMissingGames() { static bool on = false; return on; }
+// SHOW GAMES NOT INSTALLED (ShowMissingGames): an Add ROM tile for each DS game this plays that the list has
+// no ROM of, in any language (a ROM hack does not count), as the 3DS games' tiles do. Off: none.
+inline void AddMissingDs(std::vector<Game>& games)
+{
+    if (!ShowMissingGames()) return;
+    static const char* const ds[] = { "IRBO", "IRAO", "IREO", "IRDO", "IPKE", "IPGE", "CPUE", "ADAE", "APAE" };
+    for (const char* code : ds)
+    {
+        const std::string three(code, 3);
+        bool have = false;
+        for (const Game& o : games)
+            if (o.platform == DS && !o.comingSoon && !o.hack && o.code.compare(0, 3, three) == 0) have = true;
+        const KnownGame* k = Known(code);
+        if (have || !k) continue;
+        Game g;
+        g.platform = DS;
+        g.code = code;
+        g.rom = std::string("coming-soon:") + code; // (never a file: so never the last game played, nor started)
+        g.name = k->name;
+        g.comingSoon = true;
+        g.addRom = true;
+        games.push_back(std::move(g));
+    }
+}
 inline std::string& SeasonCfg() { static std::string f; return f; } // (the settings file the two are kept in)
 inline bool SnowMonth()
 {
@@ -1636,6 +1725,7 @@ inline void LoadLook(const std::string& cfg, const std::string& folder, Theme& t
     if (const char* lg = getenv("SSR_LIST_LANG")) UiLang::Set(lg); // (test: the launcher in a language)
     t = ThemeNamed(ConfigValue(cfg, "list_colour"));
     SeasonOn() = ConfigValue(cfg, "list_season") != "0";
+    ShowMissingGames() = ConfigValue(cfg, "list_show_missing") == "1";
     SnowFalling() = ConfigValue(cfg, "list_snow") != "0";
     SeasonCfg() = cfg;
     b = Background();
@@ -4115,15 +4205,30 @@ inline bool SavesBack();
 inline bool SavesMove(int dir);
 inline int SavesSlotAt(int x, int y);
 inline std::string SavesTitle();
+#ifdef SSR_POKEMON_HUB
+// (COMBINED POKEDEX, dex_page.h: its pages.)
+inline bool DexEnter(int row);
+inline std::string DexDo(int row, int act);
+inline std::vector<std::string> DexActions(int row);
+inline bool DexBack();
+inline void DexOpen();
+#endif
 inline bool HubEnter(int row)
 {
+#ifdef SSR_POKEMON_HUB
+    if (HubMode() == 4 && !Mover().open) return DexEnter(row);
+#endif
     if (HubMode() == 3 && !Mover().open) return SavesEnter(row);
     if (Mover().open || HubMode() != 0) return false;
     GlassFocus& F = Focus();
     if (row == 0) { HubMode() = 1; F.prow = 0; }
     else if (row == 2) { HubMode() = 2; F.prow = 2; }
     else if (row == 3) return false; // (Discord: a link, nothing to open here)
-    else if (row == 4) { HubMode() = 4; F.prow = 0; } // (COMBINED POKEDEX)
+    else if (row == 4) { HubMode() = 4; F.prow = 0;
+#ifdef SSR_POKEMON_HUB
+        DexOpen();
+#endif
+    } // (COMBINED POKEDEX)
     else { MoverShow(true); F.prow = MOVER_FIRST; }
     F.pact = -1; F.rScroll = 0;
     Hub().version++;
@@ -5253,7 +5358,10 @@ inline std::vector<std::string> HubActions(int row)
     if (Mover().open) return MoverActions(row);
     if (HubMode() == 2) return TradeActions(row);
     if (HubMode() == 3) return SavesDs() ? std::vector<std::string>(10, "Slot") : std::vector<std::string>(); // (Manage Saves: its slots)
-    if (HubMode() == 0 || HubMode() == 4) return {};
+#ifdef SSR_POKEMON_HUB
+    if (HubMode() == 4) return DexActions(row);
+#endif
+    if (HubMode() == 0) return {};
     HubLoad();
     const std::vector<HubGame> games = HubGames();
     HubState& h = Hub();
@@ -5391,6 +5499,9 @@ inline std::string HubDo(int row, int act)
     if (Mover().open) return MoverDo(row, act);
     if (HubMode() == 2) return TradeDo(row, act);
     if (HubMode() == 3) return SavesSlotDo(act);
+#ifdef SSR_POKEMON_HUB
+    if (HubMode() == 4) return DexDo(row, act);
+#endif
     const std::vector<std::string> acts = HubActions(row);
     if (act < 0 || act >= (int)acts.size()) return "";
     const std::string a = acts[act];
@@ -5675,6 +5786,9 @@ inline bool PageBack()
     if (F.page == SIDE_HUB && F.side < 0 && F.pact < 0 && Mover().open && Mover().swapping) { Mover().swapping = false; Mover().put = -1; Mover().msg.clear(); Hub().version++; return true; }
     if (F.page == SIDE_HUB && F.side < 0 && F.pact < 0 && Mover().open) { MoverShow(false); HubMode() = 0; F.prow = 1; F.rScroll = 0; return true; }
     if (F.page == SIDE_HUB && F.side < 0 && F.pact < 0 && HubMode() == 2) { HubLink::Leave(); HubMode() = 0; F.prow = 2; F.rScroll = 0; Hub().version++; return true; }
+#ifdef SSR_POKEMON_HUB
+    if (F.page == SIDE_HUB && F.side < 0 && F.pact < 0 && HubMode() == 4 && !Mover().open && DexBack()) return true; // (a Pokedex page: back to its main page)
+#endif
     if (F.page == SIDE_HUB && F.side < 0 && F.pact < 0 && HubMode() != 0) { F.prow = HubMode() == 4 ? 4 : 0; HubMode() = 0; F.rScroll = 0; Hub().version++; return true; }
     if ((F.page == SIDE_ROMS || F.page == SIDE_HUB) && F.side < 0 && F.pact >= 0) { F.pact = -1; return true; }
     if (TilesOn()) { const int pg = F.page; F.page = -1; F.side = pg; return true; } // (the window closed: back on the tile that opened it)
@@ -7753,9 +7867,9 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
     else if (F.prow == 1)
     {
         heading("Credits And Acknowledgements");
-        static const char* const creditUrl[18] = { "https://github.com/ClickingMaster/ssrecomp", "https://github.com/melonDS-emu/melonDS", "https://mgba.io",
+        static const char* const creditUrl[19] = { "https://github.com/ClickingMaster/ssrecomp", "https://github.com/melonDS-emu/melonDS", "https://mgba.io",
             "https://github.com/lidor30/pokedaisy", "https://github.com/fuddlesworth/pokebw2", "https://gbatemp.net/threads/deadskullzjrs-nds-cheat-databases.488711/",
-            "https://github.com/ITotalJustice/sphaira", "", "", "", "", "", "", "", "", "", "", "" };
+            "https://github.com/ITotalJustice/sphaira", "", "", "", "", "", "", "", "", "", "", "", "" };
         static const char* credits[][2] = {
             { "ssrecomp by ClickingMaster", "The single-screen and widescreen view Fulldex grew from" },
             { "melonDS", "The DS emulation" },
@@ -7774,6 +7888,7 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
             { "OzWookiee", "Cloud saves and Hub fixes, Steam shortcuts (PRs #192, #197, #198)" },
             { "Saiborg23", "Generation 3 Evolved widescreen (PR #184)" },
             { "elripalda", "RecompLauncher support (PR #182)" },
+            { "Coolman4128", "Combined Pok\xC3\xA9" "dex ideas (PR #169)" },
             { "Everyone who reported bugs and helped test", "Thank you" } };
         const int nCredits = (int)(sizeof credits / sizeof credits[0]);
         // (LargeUi: one card a row, its writing kept large; two side by side shrank it to fit.)
@@ -8931,9 +9046,11 @@ inline void DrawGlass(Canvas& c, const std::vector<Game>& games, const View& v, 
             Popup3ds() = g.platform == N3DS && !g.comingSoon && !g.hack;
             PopupNativeDs() = NativeDsBuildable(g); PopupNativeIos() = NativeDsIosBuildable(g); PopupNativePhone() = NativeDsPhoneBuildable(g);
 #elif defined(FULLDEX_NATIVE_PC_LINUX)
-            PopupNativeDs() = NativeDsBuildable(g);
+            // (Linux since 1.9.1: the same rows as Windows)
+            Popup3ds() = g.platform == N3DS && !g.comingSoon && !g.hack;
+            PopupNativeDs() = NativeDsBuildable(g); PopupNativeIos() = NativeDsIosBuildable(g); PopupNativePhone() = NativeDsPhoneBuildable(g);
 #elif defined(FULLDEX_NATIVE_PC_MAC)
-            PopupNativeDs() = NativeDsMacBuildable(g);
+            PopupNativeDs() = NativeDsMacBuildable(g); // (Black and White)
 #endif
             const int n = PopupCount(), rowH = (int)(44 * u), rg = (int)(4 * u), pad = (int)(8 * u), pw = (int)(250 * u);
             const int ph = n * rowH + (n - 1) * rg + 2 * pad;
@@ -9535,6 +9652,7 @@ inline std::vector<Setting> SettingsList()
     l.push_back({ "list_row_desc", "DESCRIPTIONS UNDER OPTIONS", onOff, "1",
                   "A LINE ON WHAT EACH OPTION DOES, UNDER ITS NAME (THE WHOLE TEXT IS BESIDE THE LIST). OFF: THE NAMES ONLY, MORE OF THEM ON THE PAGE." });
     l.push_back({ "list_season", "CHRISTMAS SNOW", onOff, "1", "IN DECEMBER, SNOW ON THE GAME LIST'S BACKGROUND, WITH A SNOWFLAKE BUTTON BESIDE SEARCH TO STOP AND START IT. OFF: NO SNOW AND NO BUTTON, ALL YEAR." }); // (SNOW_TOGGLE: also Launcher > Christmas Snow)
+    l.push_back({ "list_show_missing", "SHOW GAMES NOT INSTALLED", onOff, "0", "EVERY DS AND 3DS GAME FULLDEX PLAYS STAYS ON THE GAME LIST, SAYING ADD ROM, SO YOU CAN SEE WHAT IT SUPPORTS. OFF: ONLY THE GAMES IN YOUR ROMS FOLDER." });
     size_t extraCount;const auto* extras=OptionalFeatures::Options(extraCount);
     for(size_t i=0;i<extraCount;i++)
     {
@@ -9853,6 +9971,7 @@ struct SettingsPage
                 found = true;
             }
         if (!found) lines.push_back(line);
+        if (!strcmp(s.key, "list_show_missing")) ShowMissingGames() = s.values[next].first == "1"; // (the list follows at its next look at the folders)
         if (!strcmp(s.key, "list_season")) { SeasonOn() = s.values[next].first != "0"; if (SeasonOn()) { SnowFalling() = true; bool had = false; for (std::string& l2 : lines) if (!l2.compare(0, 10, "list_snow=")) { l2 = "list_snow=1"; had = true; } if (!had) lines.push_back("list_snow=1"); } }
         if (!strcmp(s.key, "wide_lines"))
         {

@@ -239,6 +239,8 @@ struct WideAccess
     static inline int PendingSlot = 0;
     static inline bool SentOk = false; // the graphics chip took the picture (set by its job, see Draw)
     static inline u64 LateFrames = 0; // frames that went on without the graphics chip's picture (see OnRender)
+    static inline u64 KeptFrames = 0; // of those, frames that had something new to draw (see OnRender)
+    static inline int KeptRun = 0;    // such frames in a row
 
     // Ends the drawing threads (at the end of the program; a new pool is made if needed).
     static void Shutdown()
@@ -1718,16 +1720,30 @@ struct WideAccess
         // emulation waiting for it, the last picture stays on show for one more frame, and this
         // one is shown at the next call, by when it has had two frames. (Where the graphics chip
         // keeps up nothing changes. SSR_WIDE_NO_LATE=1 always waits.)
+        // A frame with something new to draw, too, for at most two frames in a row (KeptRun): where the
+        // graphics chip takes longer than a frame (Boundless Black 2's lookout, 1280x720 at 460 MHz
+        // handheld: 16 to 18 ms), waiting held the emulation, and the game and its music, to its pace.
+        // Now the emulation goes on; what changed is drawn once the graphics chip is free (Dirty and
+        // NeedReal stay set), the picture beside the DS screen a frame or two older meanwhile.
         static const bool noLate = getenv("SSR_WIDE_NO_LATE") != nullptr;
-        if (!noLate && Drawing && DrawingOnWideGpu && WideGpuCurrent && !showingInterp && !Dirty && !NeedReal &&
+        const bool nothingNew = !showingInterp && !Dirty && !NeedReal;
+        if (!noLate && Drawing && DrawingOnWideGpu && WideGpuCurrent && (nothingNew || KeptRun < 2) &&
             Wide.FrontW == Wide.Width && Wide.FrontH == Wide.Height &&
             (WideGpuSendOnThread() ? WideGpuSendBusy(1) || WideGpuSendBusy(2) : !WideGpuCurrent->Done(PendingSlot)))
         {
-            if (++LateFrames % 300 == 0)
+            if (!nothingNew)
+            {
+                KeptRun++;
+                if (++KeptFrames % 300 == 0)
+                    fprintf(stderr, "[wide] %llu frames went on with the last picture, with a new one waiting, while the graphics chip finished the one before\n",
+                        (unsigned long long)KeptFrames);
+            }
+            else if (++LateFrames % 300 == 0)
                 fprintf(stderr, "[wide] %llu frames went on with the last picture while the graphics chip finished the next\n",
                     (unsigned long long)LateFrames);
             return;
         }
+        KeptRun = 0;
         Wait();
         if (PendingPublish)
         {

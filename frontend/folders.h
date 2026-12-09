@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include "thread_release.h" // (RunInBackground for main.cpp's code: the native DS kit's pause menu, fdx_pause.cpp, includes this file before its copy of that code)
 #include <string>
 #include <utility>
 #include <vector>

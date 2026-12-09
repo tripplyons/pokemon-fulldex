@@ -21,6 +21,7 @@
 // dump of its game (ModsHackOf), and one made into a .3ds told from its game by the title in its icon
 // (SameIdHack); each in a folder of its own, with a save of its own.
 #pragma once
+#include "thread_release.h" // (n3ds_setup.h's background tasks; included out here, as n3ds_setup.h is read inside namespace N3ds)
 #include <algorithm>
 #include <chrono>
 #include <atomic>
@@ -35,6 +36,7 @@
 #include <iterator>
 #include <functional>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -60,17 +62,12 @@
 #include <sys/wait.h>
 #include <cerrno>
 #include <unistd.h>
-#if defined(__linux__) && defined(__x86_64__)
+#if (defined(__linux__) && defined(__x86_64__)) || (defined(__APPLE__) && defined(SSR_MAC_NATIVE_DS))
+#include <atomic>
 #include <cmath>
 #include <csignal>
 #include <fcntl.h>
-#include <sys/statvfs.h> // (native_pc_linux.h)
-#endif
-#if defined(__APPLE__) && defined(SSR_MAC_NATIVE_DS)
-#include <atomic>
-#include <csignal>
-#include <fcntl.h>
-#include <sys/statvfs.h> // (native_pc_mac.h)
+#include <sys/statvfs.h> // (native_pc_linux.h, native_pc_mac.h)
 #endif
 #if defined(__APPLE__)
 extern char** environ; // (macOS: unistd.h does not declare it; EnvWith reads it)
@@ -117,6 +114,15 @@ inline std::string IdOf(const Launcher::Game& g)
 
 inline bool IsDir(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISDIR(st.st_mode); }
 inline bool IsFile(const std::string& p) { struct stat st; return stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode); }
+// A 3DS dump found: said in the log the first time only (the list looks at its folders again every few seconds,
+// and each look wrote the line again).
+inline bool SaidOnce(const std::string& path)
+{
+    static std::mutex m;
+    static std::set<std::string> said;
+    std::lock_guard<std::mutex> l(m);
+    return said.insert(path).second;
+}
 inline bool EndsWith(const std::string& s, const char* e)
 {
     const size_t n = strlen(e);
@@ -636,6 +642,8 @@ inline void DropPlaceholders(std::vector<Launcher::Game>& games)
         if (g.comingSoon && g.platform == Launcher::N3DS)
         {
             const bool real = realCodes.count(g.code) > 0;
+            // (SHOW GAMES NOT INSTALLED off: no tile for a game whose dump is not here.)
+            if (!real && !Launcher::ShowMissingGames()) continue;
             // (Mac, iPhone, iPad, and Linux without the program (ARM): still coming, so the tiles stay,
             // saying Coming Soon with no countdown.)
             bool stays = false;
@@ -789,7 +797,7 @@ inline void AddAndroid(const std::vector<std::string>& romDirs, const std::strin
             const Title* t = Check(path);
             if (!t || have(*t)) continue;
             games.push_back(Make(*t, path, appDir + "/3ds/" + t->id));
-            fprintf(stderr, "[3ds] %s: %s\n", t->name, path.c_str());
+            if (SaidOnce(path)) fprintf(stderr, "[3ds] %s: %s\n", t->name, path.c_str());
         }
         closedir(d);
     }
@@ -833,7 +841,7 @@ inline void AddPc(const std::vector<std::string>& romDirs, const std::string& ap
             for (const Launcher::Game& o : games) dup |= o.platform == Launcher::N3DS && o.code == t->code;
             if (dup) continue;
             games.push_back(Make(*t, path, appDir + "/3ds/" + t->id));
-            fprintf(stderr, "[3ds] %s: %s\n", t->name, path.c_str());
+            if (SaidOnce(path)) fprintf(stderr, "[3ds] %s: %s\n", t->name, path.c_str());
         }
         closedir(d);
     }
@@ -1134,7 +1142,7 @@ inline void AddPc(const std::vector<std::string>& romDirs, const std::string& ap
             for (const Launcher::Game& o : games) dup |= o.platform == Launcher::N3DS && o.folder == folder;
             if (dup) continue;
             games.push_back(Make(*t, path, folder, &hack));
-            fprintf(stderr, "[3ds] %s: %s\n", games.back().name.c_str(), path.c_str());
+            if (SaidOnce(path)) fprintf(stderr, "[3ds] %s: %s\n", games.back().name.c_str(), path.c_str());
         }
     }
     // (ROM hacks made of mods: folders beside the dumps, each played over its game's dump found above.)

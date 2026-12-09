@@ -89,6 +89,9 @@ inline void T(Canvas& c, int x, int y, const std::string& s, int px, uint32_t co
     if (Menu::UseClean()) CleanFont::Draw(c, x, y, Shown(s, title), px, col, bold);
     else c.Text(x, y - 7 * PixelScale(px), s, PixelScale(px), col);
 }
+// The buttons' hint under a page (ENTER: CHANGE   ESC: BACK): one size on every page, as the first page's
+// under its tiles, whatever the page's own scale (it was half the size on the settings pages: now about 1/32 of the screen, as under the tiles).
+inline int HintPx(const Canvas& c, int pagePx) { return std::max(pagePx, c.h / 32); }
 inline void TCentred(Canvas& c, int cx, int y, const std::string& s, int px, uint32_t col, bool bold = false)
 {
     T(c, cx - W(s, px, bold) / 2, y, s, px, col, bold);
@@ -2601,7 +2604,7 @@ inline void Menu::DrawSettings(Canvas& c, const std::string& title, const std::s
     { const double t = MenuProfNow(); MenuProf()[4] += t - profT; profT = t; }
     // The buttons' hint under the panel, if there is room.
     if (!hint.empty() && c.h - (py0 + H0) > K(30))
-        TCentred(c, c.w / 2, py0 + H0 + K(30), hint, K(15), GlassHint);
+        TCentred(c, c.w / 2, py0 + H0 + K(30), hint, HintPx(c, K(15)), GlassHint);
     if (solid && !haveFrame) Glass::Opaque(c); // (the copied panel is solid already, and so is all drawn over it)
     { const double t = MenuProfNow(); MenuProf()[5] += t - profT; MenuProf()[6] += 1; }
 }
@@ -2886,7 +2889,7 @@ inline void Menu::DrawDialog(Canvas& c, const std::string& title, const std::str
         T(c, c.w / 2 - W(l, bodyFont, false, false) / 2, y, l, bodyFont, Desc, false, false);
         y += lineHeight;
     }
-    if (!hint.empty()) TCentred(c, c.w / 2, py + ph + K(34), hint, K(15), GlassHint);
+    if (!hint.empty()) TCentred(c, c.w / 2, py + ph + K(34), hint, HintPx(c, K(15)), GlassHint);
     if (solid) Glass::Opaque(c);
     base = c.px; baseKey = key; baseSolid = solid; basePy = py; basePh = ph;
     DrawDialogButtons(c, py, ph, k, solid);

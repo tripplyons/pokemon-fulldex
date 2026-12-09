@@ -1,6 +1,7 @@
 // The Pokémon hub (pokemon_hub.h) on PKSM-Core.
 #include "pokemon_hub.h"
 
+#include "personal/personal.hpp"
 #include "pkx/PKX.hpp"
 #include "sav/Sav.hpp"
 #include "utils/i18n.hpp"
@@ -706,4 +707,21 @@ bool Remove(Save& save, int box, int slot, std::string& error)
     return true;
 }
 
+}
+
+PokemonHub::DexSpecies PokemonHub::DexSpeciesInfo(int n)
+{
+    DexSpecies d;
+    if (n <= 0 || n > 807) return d;
+    d.name = SpeciesName(n);
+    const u16 sp = (u16)n;
+    d.type1 = (int)pksm::PersonalSMUSUM::type1(sp);
+    d.type2 = (int)pksm::PersonalSMUSUM::type2(sp);
+    d.stats[0] = pksm::PersonalSMUSUM::baseHP(sp);
+    d.stats[1] = pksm::PersonalSMUSUM::baseAtk(sp);
+    d.stats[2] = pksm::PersonalSMUSUM::baseDef(sp);
+    d.stats[3] = pksm::PersonalSMUSUM::baseSpa(sp);
+    d.stats[4] = pksm::PersonalSMUSUM::baseSpd(sp);
+    d.stats[5] = pksm::PersonalSMUSUM::baseSpe(sp);
+    return d;
 }

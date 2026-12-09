@@ -1,5 +1,6 @@
 // Updates for the all-games program. See updater.h.
 #include "updater.h"
+#include "version.h"
 #include "sha256.h" // (a download is checked against the release's SHA256SUMS.txt)
 
 #include <algorithm>
@@ -417,7 +418,11 @@ void RunCheck(bool quiet)
     std::string sha;
     long long time = 0;
     Installed(sha,time);
-    const bool newer=IsNewerBuild(remoteBuild,(long long)SSR_BUILT_AT,digest,sha,r.updated,time);
+    bool newer=IsNewerBuild(remoteBuild,(long long)SSR_BUILT_AT,digest,sha,r.updated,time);
+        // A release that names no build for this file, with nothing installed by FullDex itself and no
+        // higher version than this one: not an update. Its upload time always comes after this build's,
+        // so 1.9 kept offering itself to Android, Mac and fresh installs.
+        if(newer && remoteBuild<=0 && sha.empty() && !IsNewerVersion(r.tag,FULLDEX_VERSION))newer=false;
     bool canInstall = false;
     const Kind kind = KindOf();
     if (newer && !digest.empty())
@@ -740,6 +745,27 @@ std::map<std::string, long long> ParseBuilds(const std::string& text)
     }
     return builds;
 }
+bool IsNewerVersion(const std::string& tag,const std::string& current)
+{
+    auto parts=[](const std::string& v){
+        std::vector<long> out; long n=-1;
+        for(char ch:v){
+            if(ch>='0'&&ch<='9'){n=(n<0?0:n)*10+(ch-'0');}
+            else if(ch=='.'){out.push_back(n<0?0:n);n=-1;}
+            else if(!out.empty()||n>=0)break;
+        }
+        if(n>=0)out.push_back(n);
+        return out;
+    };
+    std::vector<long> a=parts(tag),b=parts(current);
+    if(a.empty()||b.empty())return true;
+    for(size_t i=0;i<a.size()||i<b.size();i++){
+        long x=i<a.size()?a[i]:0,y=i<b.size()?b[i]:0;
+        if(x!=y)return x>y;
+    }
+    return false;
+}
+
 bool IsNewerBuild(long long remoteBuild,long long currentBuild,const std::string& digest,
                   const std::string& installedDigest,long long uploaded,long long installedUpload)
 {

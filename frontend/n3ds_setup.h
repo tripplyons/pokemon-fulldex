@@ -28,13 +28,14 @@
 #include <functional>
 #include <fstream>
 #include "n3ds_texpacks.h" // (HD texture packs dropped on the dialog)
+#include "n3ds_ios_files.h" // (Put On My iPhone's headers and runtime, shared with Linux)
 
-inline const char* kBuilderToolsUrl = "https://github.com/mamesj/fulldex/releases/download/fulldex-builder-1.9/FullDex-Builder-1.9.zip";
+inline const char* kBuilderToolsUrl = "https://github.com/mamesj/fulldex/releases/download/fulldex-builder-1.9.1/FullDex-Builder-1.9.1.zip";
 
 // Put On This PC (kind 6; 5 is HD Texture Pack): the native DS programs for this PC, built from the player's ROM with the Windows kit
 // (llvm-mingw, libntr built for Windows, SDL2 and SDL3, eidos's Windows host objects and the Windows builders),
 // downloaded once over the Native Builder's tools (into ds\builder\tools: windows-kit, plat, hgss, win). PC_NATIVE
-inline const char* kNativeWinKitUrl = "https://github.com/mamesj/fulldex/releases/download/fulldex-native-builder-1.9/FullDex-Native-WinKit-1.9.zip";
+inline const char* kNativeWinKitUrl = "https://github.com/mamesj/fulldex/releases/download/fulldex-native-builder-1.9.1/FullDex-Native-WinKit-1.9.1.zip";   // (1.9.1: with Put On My iPhone and Put On My Phone; a new address fetches it again over 1.9's)
 inline const char* kNativeToolsUrl = "https://github.com/mamesj/fulldex/releases/download/fulldex-native-builder-1.9/FullDex-Native-Builder-1.9.zip";
 // (switch_platform.cpp's natives: /switch/<it>/<it>.nro)
 inline std::string NativeFolder(const std::string& code)
@@ -285,6 +286,34 @@ inline const char* kNativeNtrAndroidBat =
     "rem (the laid-out game and its objects go; the downloaded source archives stay for next time)\r\n"
     "for %%d in (tree pokeheartgold-pc obj_android obj_android_heartgold obj_android_soulsilver out-android) do if exist \"%FD_WORK%\\%%d\" rmdir /s /q \"%FD_WORK%\\%%d\"\r\n"
     "echo done\r\n";
+// Put On My Phone for Black and White (kind 8): eidos's game code built on this PC from the player's ROM with the
+// Windows kit's clang for Android's arm64 (android-ntr's cut-down NDK) as a library that names FullDex for Android's
+// own libmain.so (eidos's host is in it), in the folder fulldex-native-<game> the player copies beside the ROM.
+inline const char* kNativeBlackAndroidBat =
+    "@echo off\r\n"
+    "rem Written by FullDex (Put On My Phone): Pokemon Black or White played natively on Android, its code built from the player's ROM.\r\n"
+    "setlocal\r\n"
+    "cd /d \"%FD_NTOOLS%\" || (echo error: tools & exit /b 1)\r\n"
+    "if not exist \"windows-kit\\eidos\\fulldex\\native_build.py\" (echo error: tools & exit /b 1)\r\n"
+    "set \"NDK=%FD_NTOOLS%\\windows-kit\\android-ntr\\ndk\"\r\n"
+    "if not exist \"%NDK%\\sysroot\\usr\\lib\\aarch64-linux-android\\24\\crtbegin_so.o\" (echo error: tools & exit /b 1)\r\n"
+    "set \"PATH=%FD_NTOOLS%\\cmake\\bin;%FD_NTOOLS%\\ninja;%PATH%\"\r\n"
+    "set \"LM=%FD_NTOOLS%\\windows-kit\\llvm-mingw\\bin\"\r\n"
+    "set \"LLD=%LM%\\ld.lld.exe\"\r\n"
+    "if not exist \"%LLD%\" set \"LLD=%LM%\\lld.exe\"\r\n"
+    "if exist \"%FD_OUT%\\%FD_NAME%\" rmdir /s /q \"%FD_OUT%\\%FD_NAME%\"\r\n"
+    "mkdir \"%FD_OUT%\\%FD_NAME%\"\r\n"
+    "\"python\\python.exe\" -u \"windows-kit\\eidos\\fulldex\\native_build.py\" --rom \"%FD_GAME%\" --work \"%FD_WORK%\" --target android ^\r\n"
+    "  --sdl-prefix \"%FD_NTOOLS%\\windows-kit\\black\" --wasm2c \"%FD_NTOOLS%\\wasm2c.exe\" --ndk \"%NDK%\" ^\r\n"
+    "  --clang \"%LM%\\clang.exe\" --lld \"%LLD%\" --jobs %NUMBER_OF_PROCESSORS% --out \"%FD_OUT%\\%FD_NAME%\\%FD_NAME%.so\"\r\n"
+    "if errorlevel 1 exit /b 1\r\n"
+    "if not exist \"%FD_OUT%\\%FD_NAME%\\%FD_NAME%.so\" (echo error: build & exit /b 1)\r\n"
+    "echo step: copy\r\n"
+    "rem (the ROM's code fingerprint, as FullDex for Android reads it: roms.txt)\r\n"
+    "move /y \"%FD_OUT%\\%FD_NAME%\\%FD_NAME%.roms.txt\" \"%FD_OUT%\\%FD_NAME%\\roms.txt\" >nul || (echo error: copy & exit /b 1)\r\n"
+    "rem (the generated game code and its objects go; the downloads in work\\cache stay for next time)\r\n"
+    "for %%d in (gen aletheia module android) do if exist \"%FD_WORK%\\%%d\" rmdir /s /q \"%FD_WORK%\\%%d\"\r\n"
+    "echo done\r\n";
 // (ipa.ps1's second half for kind 7: FD_IPA_STEP loader, the program out of the best .ipa; add, the framework in)
 inline const char* kNativeIosIpaTail =
     "$name = $env:FD_NAME\r\n"
@@ -459,76 +488,6 @@ inline const char* kIosBat =
     "if errorlevel 1 (echo error: ipa & exit /b 1)\r\n"
     "rmdir /s /q \"work-ios\"\r\n"
     "echo done\r\n";
-inline const char* kIosStringH =
-    "/* omega-nx, Put On My iPhone: string.h for the game's code built for iOS on a PC (no Apple SDK).\r\n"
-    " * Only what the recompiled code uses; the functions are in ios_rt.c, inside the game's library. */\r\n"
-    "#pragma once\r\n"
-    "#include <stddef.h>\r\n"
-    "void *memcpy(void *restrict, const void *restrict, size_t);\r\n"
-    "void *memmove(void *, const void *, size_t);\r\n"
-    "void *memset(void *, int, size_t);\r\n"
-    "int memcmp(const void *, const void *, size_t);\r\n";
-inline const char* kIosMathH =
-    "/* omega-nx, Put On My iPhone: math.h for the game's code built for iOS on a PC (no Apple SDK).\r\n"
-    " * The compiler's own builtins: each is one arm64 instruction, no library call. */\r\n"
-    "#pragma once\r\n"
-    "#define sqrtf(x) __builtin_sqrtf(x)\r\n"
-    "#define sqrt(x) __builtin_sqrt(x)\r\n"
-    "#define fabsf(x) __builtin_fabsf(x)\r\n"
-    "#define fabs(x) __builtin_fabs(x)\r\n"
-    "#define floorf(x) __builtin_floorf(x)\r\n"
-    "#define floor(x) __builtin_floor(x)\r\n"
-    "#define ceilf(x) __builtin_ceilf(x)\r\n"
-    "#define ceil(x) __builtin_ceil(x)\r\n"
-    "#define truncf(x) __builtin_truncf(x)\r\n"
-    "#define trunc(x) __builtin_trunc(x)\r\n"
-    "#define fmaf(x, y, z) __builtin_fmaf(x, y, z)\r\n"
-    "#define fma(x, y, z) __builtin_fma(x, y, z)\r\n"
-    "#define isnan(x) __builtin_isnan(x)\r\n"
-    "#define isinf(x) __builtin_isinf(x)\r\n"
-    "#define signbit(x) __builtin_signbit(x)\r\n"
-    "#define copysignf(x, y) __builtin_copysignf(x, y)\r\n"
-    "#define copysign(x, y) __builtin_copysign(x, y)\r\n"
-    "#define NAN __builtin_nanf(\"\")\r\n"
-    "#define INFINITY __builtin_inff()\r\n";
-inline const char* kIosRtC =
-    "/* omega-nx, Put On My iPhone: the few C library functions a compiler may call from the game's code,\r\n"
-    " * inside the game's library itself, so it needs nothing from iOS (no SDK on the PC that builds it).\r\n"
-    " * Built with -fno-builtin, so these loops are not turned back into calls to themselves. */\r\n"
-    "#include <stddef.h>\r\n"
-    "#include <stdint.h>\r\n"
-    "#define HIDDEN __attribute__((visibility(\"hidden\")))\r\n"
-    "\r\n"
-    "HIDDEN void *memcpy(void *restrict d, const void *restrict s, size_t n)\r\n"
-    "{\r\n"
-    "    unsigned char *dp = d; const unsigned char *sp = s;\r\n"
-    "    while (n >= 8) { uint64_t v; __builtin_memcpy_inline(&v, sp, 8); __builtin_memcpy_inline(dp, &v, 8); dp += 8; sp += 8; n -= 8; }\r\n"
-    "    while (n--) *dp++ = *sp++;\r\n"
-    "    return d;\r\n"
-    "}\r\n"
-    "HIDDEN void *memmove(void *d, const void *s, size_t n)\r\n"
-    "{\r\n"
-    "    unsigned char *dp = d; const unsigned char *sp = s;\r\n"
-    "    if (dp == sp || n == 0) return d;\r\n"
-    "    if (dp < sp || dp >= sp + n) return memcpy(d, s, n);\r\n"
-    "    dp += n; sp += n;\r\n"
-    "    while (n--) *--dp = *--sp;\r\n"
-    "    return d;\r\n"
-    "}\r\n"
-    "HIDDEN void *memset(void *d, int c, size_t n)\r\n"
-    "{\r\n"
-    "    unsigned char *dp = d; const uint64_t v = 0x0101010101010101ull * (unsigned char)c;\r\n"
-    "    while (n >= 8) { __builtin_memcpy_inline(dp, &v, 8); dp += 8; n -= 8; }\r\n"
-    "    while (n--) *dp++ = (unsigned char)c;\r\n"
-    "    return d;\r\n"
-    "}\r\n"
-    "HIDDEN void bzero(void *d, size_t n) { memset(d, 0, n); }\r\n"
-    "HIDDEN int memcmp(const void *a, const void *b, size_t n)\r\n"
-    "{\r\n"
-    "    const unsigned char *x = a, *y = b;\r\n"
-    "    for (; n; n--, x++, y++) if (*x != *y) return *x - *y;\r\n"
-    "    return 0;\r\n"
-    "}\r\n";
 inline const char* kIosIpaPs1 =
     "# Written by FullDex (Put On My iPhone): the game's code put into a copy of FullDex for iPhone (an .ipa).\r\n"
     "# The .ipa's own files are copied byte for byte (their Unix permissions kept: the app's program must stay\r\n"
@@ -628,24 +587,6 @@ inline std::string NativeIosIpaPs1()
 {
     const std::string all = kIosIpaPs1;
     return all.substr(0, all.find("$name = \"omega_")) + kNativeIosIpaTail;
-}
-inline std::string IosFrameworkPlist(const std::string& id)
-{
-    const std::string n = "omega_" + id;
-    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-           "<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n"
-           "<plist version=\"1.0\"><dict>\n"
-           "<key>CFBundleDevelopmentRegion</key><string>en</string>\n"
-           "<key>CFBundleExecutable</key><string>" + n + "</string>\n"
-           "<key>CFBundleIdentifier</key><string>io.github.mamesj.pokemonds.omega-" + id + "</string>\n"
-           "<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n"
-           "<key>CFBundleName</key><string>" + n + "</string>\n"
-           "<key>CFBundlePackageType</key><string>FMWK</string>\n"
-           "<key>CFBundleShortVersionString</key><string>1.0</string>\n"
-           "<key>CFBundleVersion</key><string>1</string>\n"
-           "<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array>\n"
-           "<key>MinimumOSVersion</key><string>14.0</string>\n"
-           "</dict></plist>\n";
 }
 // The copies of FullDex for iPhone it could add the game to, best first: the one it made before (so a second game
 // is added beside the first), then any .ipa of FullDex's in this PC's Downloads folder or FullDex's own, newest first.
@@ -934,7 +875,7 @@ inline void SetupOpen(const std::string& appDir, const Launcher::Game& g, int ki
         j.out = g.folder + "/data/hd-textures";
         j.installed = -1;
         const std::string dir = j.out;
-        std::thread([dir]() { int n = 0; unsigned long long b = 0; TexFolderScan(dir, n, b, nullptr); SJ().installed = n; }).detach();
+        RunInBackground([dir]() { int n = 0; unsigned long long b = 0; TexFolderScan(dir, n, b, nullptr); SJ().installed = n; });
     }
 }
 inline void SetupStart(const std::string& drive, bool toFolder);
@@ -1039,7 +980,7 @@ inline void SetupStart(const std::string& drive, bool toFolder)
         {
             const std::string bat = kind == 8 ? appDir + "/ds/builder/android.bat" : kind == 7 ? appDir + "/ds/builder/ios.bat" : kind == 6 ? appDir + "/ds/builder/pc.bat" : kind == 4 ? appDir + "/ds/builder/switch.bat" : appDir + "/3ds/builder/" + (kind == 1 ? "switch.bat" : kind == 3 ? "ios.bat" : "android.bat");
             fs::create_directories(W(appDir + (kind == 4 || kind == 6 || kind == 7 || kind == 8 ? "/ds/builder" : "/3ds/builder")), ec);
-            if (FILE* f = _wfopen(W(bat).c_str(), L"wb")) { fputs(kind == 8 ? kNativeNtrAndroidBat : kind == 7 ? (NativeIsHgss(code) || NativeIsPlat(code) ? kNativeNtrIosBat : kNativeBlackIosBat) : kind == 6 ? (NativeIsHgss(code) ? kNativeHgssPcBat : NativeIsPlat(code) ? kNativePlatPcBat : kNativeBlackPcBat) : kind == 4 ? (NativeIsHgss(code) ? kNativeHgssSwitchBat : NativeIsPlat(code) ? kNativePlatSwitchBat : kNativeSwitchBat) : kind == 1 ? kSwitchBat : kind == 3 ? kIosBat : kAndroidBat, f); fclose(f); }
+            if (FILE* f = _wfopen(W(bat).c_str(), L"wb")) { fputs(kind == 8 ? (NativeIsHgss(code) || NativeIsPlat(code) ? kNativeNtrAndroidBat : kNativeBlackAndroidBat) : kind == 7 ? (NativeIsHgss(code) || NativeIsPlat(code) ? kNativeNtrIosBat : kNativeBlackIosBat) : kind == 6 ? (NativeIsHgss(code) ? kNativeHgssPcBat : NativeIsPlat(code) ? kNativePlatPcBat : kNativeBlackPcBat) : kind == 4 ? (NativeIsHgss(code) ? kNativeHgssSwitchBat : NativeIsPlat(code) ? kNativePlatSwitchBat : kNativeSwitchBat) : kind == 1 ? kSwitchBat : kind == 3 ? kIosBat : kAndroidBat, f); fclose(f); }
             if (kind == 4 || kind == 6 || kind == 7 || kind == 8)
             {
                 SetEnvironmentVariableW(L"FD_NTOOLS", W(Slashes(NativeToolsDir(appDir))).c_str());
@@ -1304,7 +1245,7 @@ inline bool SetupDrop(const std::string& path)
         for (const auto& o : j.packs) if (o->name == p->name) p->name += " (" + std::to_string(j.packs.size() + 1) + ")";
         j.packs.push_back(p);
     }
-    std::thread([p]() { TexCheck(p); }).detach();
+    RunInBackground([p]() { TexCheck(p); });
     return true;
 }
 
@@ -1551,6 +1492,12 @@ inline void SetupFill(Launcher::GlassFocus& F)
             F.dMsg = "It is in the folder that opens: FullDex for iPhone (3DS games built in).ipa, FullDex for iPhone and iPad with the game built in."
                      "  Install it on your iPhone or iPad the way you installed FullDex, over the one you have: your games and saves stay."
                      "  Then " + n + " runs at full speed.";
+            F.dItems = { "Open The Folder", "Done" }; F.dPaths = { "#open", "#close" };
+        }
+        else if (j.kind == 8)
+        {
+            F.dTitle = n + " For Your Phone Is Ready";
+            F.dMsg = "Copy the folder " + NativeFolder(j.code) + " to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).  FullDex on your phone finds it by itself and the game runs at full speed.";
             F.dItems = { "Open The Folder", "Done" }; F.dPaths = { "#open", "#close" };
         }
         else

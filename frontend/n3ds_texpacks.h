@@ -7,12 +7,42 @@
 // Only Citra's picture names are taken from a folder (tex1_<w>x<h>_<hash>_<format>.png, its subfolders kept);
 // an archive is unpacked as it is with Windows' own tar.exe, as the Builder's tools are. Each pack is checked as
 // it is dropped, on a thread of its own: how many pictures it has, so a folder of something else says so at once.
-// Included by n3ds_setup.h, inside namespace N3ds.
+// Included by n3ds_setup.h (Windows) and native_pc_linux.h (Linux: the HD Texture Pack dialog only, archives
+// unpacked with bsdtar, unzip, 7z or python3), inside namespace N3ds.
 #pragma once
 #include <memory>
 
+#ifdef _WIN32
 // (n3ds_setup.h: a command run hidden, its output line by line)
 inline int SetupRun(const std::wstring& cmd, const std::string& dir, const std::function<void(const std::string&)>& take, HANDLE job);
+using TexJob = HANDLE;
+#else
+// (Linux, native_pc_linux.h: an archive listed and unpacked by whichever of bsdtar, unzip, 7z or Python's zipfile
+// the PC has, as the Steam Deck has bsdtar and python3 and most desktops unzip or 7z; a command's output line by line)
+using TexJob = void*;
+inline std::string TexQ(const std::string& s)
+{
+    std::string q = "'";
+    for (char ch : s) { if (ch == '\'') q += "'\\''"; else q += ch; }
+    return q + "'";
+}
+inline int TexShell(const std::string& cmd, const std::function<void(const std::string&)>& take)
+{
+    FILE* p = popen(cmd.c_str(), "r");
+    if (!p) return -1;
+    char line[4096];
+    while (fgets(line, sizeof line, p))
+    {
+        std::string l = line;
+        while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+        take(l);
+    }
+    const int st = pclose(p);
+    return st == -1 ? -1 : WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+inline bool TexHave(const char* tool) { return TexShell(std::string("command -v ") + tool + " >/dev/null 2>&1", [](const std::string&) {}) == 0; }
+inline bool TexIsZip(const std::string& path) { const size_t n = path.size(); return n > 4 && !strcasecmp(path.c_str() + n - 4, ".zip"); }
+#endif
 
 struct TexPack
 {
@@ -39,10 +69,23 @@ inline bool IsTexArchive(const std::string& path)
 inline int TexArchivePictures(const std::string& archive)
 {
     int n = 0;
+#ifdef _WIN32
     SetupRun(L"tar.exe -tf \"" + W(archive) + L"\"", "", [&](const std::string& l) {
         const size_t s = l.find_last_of("/\\");
         if (IsTexPicture(s == std::string::npos ? l : l.substr(s + 1))) n++;
     }, nullptr);
+#else
+    auto count = [&](const std::string& l) {
+        const size_t s = l.find_last_of("/\\ ");
+        if (IsTexPicture(s == std::string::npos ? l : l.substr(s + 1))) n++;
+    };
+    const std::string a = TexQ(archive);
+    if (TexHave("bsdtar")) TexShell("bsdtar -tf " + a + " 2>/dev/null", count);
+    else if (TexIsZip(archive) && TexHave("unzip")) TexShell("unzip -Z1 " + a + " 2>/dev/null", count);
+    else if (TexHave("7z")) TexShell("7z l -ba -slt " + a + " 2>/dev/null | sed -n 's/^Path = //p'", count);
+    else if (TexIsZip(archive) && TexHave("python3")) TexShell("python3 -c 'import sys,zipfile;print(\"\\n\".join(zipfile.ZipFile(sys.argv[1]).namelist()))' " + a + " 2>/dev/null", count);
+    else fprintf(stderr, "[3ds setup] texture pack %s: no bsdtar, unzip, 7z or python3 here to read it\n", archive.c_str());
+#endif
     return n;
 }
 // A folder's pictures, and any archives in it (as a pack is often shared: XY.7z beside a .zip).
@@ -95,7 +138,7 @@ inline std::string TexDest(int kind, const std::string& out, const std::string& 
 }
 // One pack copied in (its pictures, as they are laid out) or unpacked; done counts the pictures so far.
 // false: something could not be written.
-inline bool TexCopy(const TexPack& p, const std::string& dest, const std::function<void(int)>& done, HANDLE job)
+inline bool TexCopy(const TexPack& p, const std::string& dest, const std::function<void(int)>& done, TexJob job)
 {
     namespace fs = std::filesystem;
     std::error_code ec;
@@ -105,7 +148,18 @@ inline bool TexCopy(const TexPack& p, const std::string& dest, const std::functi
     int n = 0;
     auto unpack = [&](const std::string& archive, const std::string& into) {
         fs::create_directories(W(into), ec);
+#ifdef _WIN32
         const int rc = SetupRun(L"tar.exe -xf \"" + W(archive) + L"\" -C \"" + W(into) + L"\"", "", [](const std::string& l) { fprintf(stderr, "[3ds setup] %s\n", l.c_str()); }, job);
+#else
+        (void)job;
+        const std::string a = TexQ(archive), d = TexQ(into);
+        auto say = [](const std::string& l) { fprintf(stderr, "[3ds setup] %s\n", l.c_str()); };
+        const int rc = TexHave("bsdtar") ? TexShell("bsdtar -xf " + a + " -C " + d + " 2>&1", say)
+                     : TexIsZip(archive) && TexHave("unzip") ? TexShell("unzip -o -q " + a + " -d " + d + " 2>&1", say)
+                     : TexHave("7z") ? TexShell("7z x -y -o" + d + " " + a + " 2>&1 >/dev/null", say)
+                     : TexIsZip(archive) && TexHave("python3") ? TexShell("python3 -m zipfile -e " + a + " " + d + " 2>&1", say)
+                     : -1;
+#endif
         if (rc != 0) return false;
         int got = 0; unsigned long long b = 0;
         TexFolderScan(into, got, b, nullptr);

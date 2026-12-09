@@ -12,6 +12,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -32,6 +33,13 @@
 #include <mgba-util/audio-resampler.h>
 #include <mgba-util/vfs.h>
 #include "pokedaisy/pk_call_lite.h"
+#if defined(__SWITCH__)
+#include <switch.h>
+#elif defined(__linux__) || defined(__ANDROID__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
 
 namespace GbaFfMusic
 {
@@ -563,8 +571,22 @@ private:
         }
         return 0;
     }
+    // The second copy never stands in the game's way: below the game in priority, and on the Switch off the game's
+    // core. (A thread starts on the program's own core there, so the copy recording songs ahead shared the core the
+    // game runs on: the game fell behind and its sound crackled at normal speed, though fast forward, playing the
+    // recorded clips, sounded right. #296)
+    static void GiveWay()
+    {
+#if defined(__SWITCH__)
+        svcSetThreadCoreMask(CUR_THREAD_HANDLE, 1, 1u << 1);
+        svcSetThreadPriority(CUR_THREAD_HANDLE, 0x3F);
+#elif defined(__linux__) || defined(__ANDROID__)
+        setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 15);
+#endif
+    }
     void Run()
     {
+        GiveWay();
         std::unique_ptr<Core> core;
         std::vector<int16_t> buf;
         for (;;)
@@ -612,6 +634,9 @@ private:
                     if (got) { std::lock_guard<std::mutex> l(m); clips.erase(key); } // (on disk; in memory when heard)
                     buf.clear();
                     buf.shrink_to_fit();
+                    // (a breath between songs recorded ahead: a slow phone or the Switch keeps a core for the game)
+                    std::unique_lock<std::mutex> l(m);
+                    cv.wait_for(l, std::chrono::milliseconds(250), [&] { return stop || !queue.empty(); });
                 }
                 bool done;
                 {

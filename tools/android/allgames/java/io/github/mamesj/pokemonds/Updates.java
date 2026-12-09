@@ -45,7 +45,7 @@ final class Updates {
     private Updates() {}
 
     private static final class Release {
-        String url, sumsUrl, page;
+        String url, sumsUrl, page, tag = "";
         long updated, built;
     }
 
@@ -170,9 +170,20 @@ final class Updates {
             }
             if (r.url == null || (best != null && r.updated <= best.updated)) continue;
             r.page = release.optString("html_url", PAGE);
+            r.tag = release.optString("tag_name", "");
             best = r;
         }
         return best;
+    }
+
+    // (as updater.cpp's IsNewerVersion: a tag such as v1.9.1 against this version, number by number)
+    static boolean newerVersion(String tag, String current) {
+        String[] a = tag.replaceAll("^[^0-9]*", "").split("[^0-9]+"), b = current.replaceAll("^[^0-9]*", "").split("[^0-9]+");
+        for (int i = 0; i < Math.max(a.length, b.length); i++) {
+            long x = i < a.length && !a[i].isEmpty() ? Long.parseLong(a[i]) : 0, y = i < b.length && !b[i].isEmpty() ? Long.parseLong(b[i]) : 0;
+            if (x != y) return x > y;
+        }
+        return false;
     }
 
     private static SharedPreferences prefs(Context c) {
@@ -219,7 +230,10 @@ final class Updates {
                             : installed != null && digest != null ? !digest.equals(installed)
                             : r.updated > BuildInfo.BUILT_AT;
                 }
-                Log.i(TAG, "update check: " + (r == null ? "no APK" : r.url + " sha256 " + digest + (newer ? " (newer)" : " (installed)")));
+                // (1.9.1: a release that names no build is offered only when its version is newer than this one: a phone
+                // that installed this by hand still has the checksum of the one before, which any release differs from)
+                if (newer && r.built <= 0 && !newerVersion(r.tag, BuildInfo.VERSION)) newer = false;
+                Log.i(TAG, "update check: " + (r == null ? "no APK" : r.url + " " + r.tag + " sha256 " + digest + (newer ? " (newer)" : " (installed)")));
                 final Release release = r;
                 final String sha = digest;
                 final boolean isNewer = newer;

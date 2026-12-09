@@ -654,6 +654,8 @@ Copy To Your Phone	Copiar para o seu celular
 Put {} On Your Switch	Colocar {} no seu Switch
 Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	Tire o cartão SD do seu Switch e coloque-o neste PC: o FullDex o encontra e faz o resto. Ele usa o seu próprio dump e leva de 5 a 10 minutos.
 The first time, FullDex also downloads the Switch tools (about 90 MB).	Na primeira vez, o FullDex também baixa as ferramentas do Switch (cerca de 90 MB).
+The first time, FullDex also downloads the Switch tools (about 110 MB).	Na primeira vez, o FullDex também baixa as ferramentas do Switch (cerca de 110 MB).
+The first time, FullDex also downloads the Switch tools (about 35 MB).	Na primeira vez, o FullDex também baixa as ferramentas do Switch (cerca de 35 MB).
 No SD card found yet: put it in and it shows up here.	Nenhum cartão SD encontrado ainda: coloque-o e ele aparece aqui.
 SD Card ({})	Cartão SD ({})
 Save To A Folder Instead	Salvar em uma pasta
@@ -732,6 +734,7 @@ Get {} Ready On A Windows PC	Deixar {} pronto em um PC com Windows
 2. Copy the file it makes into your ROMs folder here.	2. Copie o arquivo que ele cria para a sua pasta de ROMs aqui.
 3. FullDex finds it by itself and {} runs at full speed.	3. O FullDex o encontra sozinho e {} roda em velocidade total.
 Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	Copie {}.so para o seu celular, na mesma pasta das suas ROMs (cabo USB, Google Drive, qualquer meio).
+Copy the folder {} to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	Copie a pasta {} para o seu celular, na mesma pasta das suas ROMs (cabo USB, Google Drive, qualquer meio).
 FullDex on your phone finds it by itself and the game runs at full speed.	O FullDex do seu celular o encontra sozinho e o jogo roda em velocidade total.
 ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	ADICIONANDO {} AO FULLDEX (UMA VEZ, CERCA DE 2 GB): DEPOIS ELE COMPILA
 {}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: NÃO É UM JOGO DE 3DS QUE O FULLDEX EXECUTA (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)
@@ -741,6 +744,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): IT STARTS WHEN READY	ADICIONANDO {}
 ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	ADICIONANDO {} AO FULLDEX (UMA VEZ, CERCA DE 4 GB): INICIA QUANDO ESTIVER PRONTO
 Add ROM	Adicionar ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: ADICIONE SEU DUMP .3DS À SUA PASTA DE ROMS
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: ADICIONE SUA ROM DE DS À SUA PASTA DE ROMS
 ROMS FOLDER	PASTA DE ROMS
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	ONDE O FULLDEX PROCURA SUAS ROMS, E NAS PASTAS DENTRO DELA.
 CHOOSE TO PICK ANOTHER FOLDER.	ESCOLHA PARA SELECIONAR OUTRA PASTA.
@@ -916,3 +920,56 @@ Christmas Snow	Neve de Natal
 Snow on the game list in December, with a snowflake button beside Search	Neve na lista de jogos em dezembro, com um botão de floco de neve ao lado de Buscar
 In December, snow falls on the game list's background and slowly builds up behind the cards.	Em dezembro, a neve cai no fundo da lista de jogos e vai-se acumulando atrás dos cartões.
 On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	Ligado: um botão de floco de neve ao lado de Buscar para a neve e volta a pô-la a cair. Desligado: sem neve e sem botão, o ano todo. Escolha-o para mudar.
+Saves	Saves
+Regions	Regiões
+View	Visualização
+Unseen	Não vistos
+Seen	Vistos
+Caught	Capturados
+Grid	Grade
+List	Lista
+Counted	Conta
+Not Counted	Não conta
+A ROM hack	Um ROM hack
+Can't be read	Não pode ser lido
+None to show	Nada para mostrar
+Not seen yet	Ainda não visto
+Caught in	Capturado em
+Seen in	Visto em
+HP	PS
+Attack	Ataque
+Defense	Defesa
+Sp. Atk	At. Esp.
+Sp. Def	Def. Esp.
+Speed	Velocidade
+type:Normal	Normal
+type:Fighting	Lutador
+type:Flying	Voador
+type:Poison	Venenoso
+type:Ground	Terrestre
+type:Rock	Pedra
+type:Bug	Inseto
+type:Ghost	Fantasma
+type:Steel	Aço
+type:Fire	Fogo
+type:Water	Água
+type:Grass	Planta
+type:Electric	Elétrico
+type:Psychic	Psíquico
+type:Ice	Gelo
+type:Dragon	Dragão
+type:Dark	Sombrio
+type:Fairy	Fada
+dex:caught	capturados
+dex:seen	vistos
+dex:in all	no total
+Partial	Parcial
+From:	De:
+Left out:	Excluídos:
+Combined Pokédex ideas (PR #169)	Ideias para a Pokédex combinada (PR #169)
+No saves found yet	Ainda não há saves
+Choose which saves count in the Pokédex. A save that isn't yours, or a test, can be left out.	Escolha quais saves contam na Pokédex. Um save que não é seu, ou de teste, pode ficar de fora.
+A save found later counts until you say otherwise.	Um save encontrado depois conta até você dizer o contrário.
+A counted save can't be read, so the counts are partial.	Um save que conta não pode ser lido, então os totais são parciais.
+Choose which regions count in the National total. A region left out is still shown on its own.	Escolha quais regiões contam no total nacional. Uma região excluída continua aparecendo sozinha.
+None caught yet	Nenhum capturado ainda

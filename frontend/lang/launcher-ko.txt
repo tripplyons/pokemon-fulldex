@@ -678,6 +678,8 @@ Copy To Your Phone	휴대폰에 복사
 Put {} On Your Switch	{}을(를) Switch에 넣기
 Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	Switch에서 SD 카드를 빼서 이 PC에 넣으세요. FullDex가 찾아서 나머지를 합니다. 내 덤프를 쓰며 5~10분 걸립니다.
 The first time, FullDex also downloads the Switch tools (about 90 MB).	처음에는 Switch용 도구(약 90 MB)도 내려받습니다.
+The first time, FullDex also downloads the Switch tools (about 110 MB).	처음에는 Switch용 도구(약 110 MB)도 내려받습니다.
+The first time, FullDex also downloads the Switch tools (about 35 MB).	처음에는 Switch용 도구(약 35 MB)도 내려받습니다.
 No SD card found yet: put it in and it shows up here.	아직 SD 카드가 없습니다. 넣으면 여기에 나타납니다.
 SD Card ({})	SD 카드({})
 Save To A Folder Instead	대신 폴더에 저장
@@ -758,6 +760,7 @@ Get {} Ready On A Windows PC	Windows PC에서 {} 준비하기
 2. Copy the file it makes into your ROMs folder here.	2. 만들어진 파일을 여기 ROM 폴더에 복사하세요.
 3. FullDex finds it by itself and {} runs at full speed.	3. FullDex가 알아서 찾고 {}이(가) 최고 속도로 돌아갑니다.
 Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	{}.so를 휴대폰의 ROM과 같은 폴더에 복사하세요(USB 케이블, Google 드라이브 등 무엇이든).
+Copy the folder {} to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	{} 폴더를 휴대폰의 ROM과 같은 폴더에 복사하세요(USB 케이블, Google 드라이브 등 무엇이든).
 FullDex on your phone finds it by itself and the game runs at full speed.	휴대폰의 FullDex가 알아서 찾고 게임이 최고 속도로 돌아갑니다.
 ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	{}을(를) FULLDEX에 추가하는 중(한 번만, 약 2 GB): 그다음 만듭니다
 {}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: FULLDEX에서 플레이할 수 있는 3DS 게임이 아닙니다 (X, Y, 오메가루비, 알파사파이어, 울트라썬, 울트라문)
@@ -768,6 +771,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	{}을(를) FUL
 Add ROM	ROM 추가
 ADD ROM	ROM 추가
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: 내 .3DS 덤프를 ROM 폴더에 넣으세요
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: 내 DS ROM을 ROM 폴더에 넣으세요
 ROMS FOLDER	ROM 폴더
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEX가 ROM을 찾는 곳(안의 폴더 포함).
 CHOOSE TO PICK ANOTHER FOLDER.	선택하면 다른 폴더로 바꿀 수 있습니다.
@@ -931,3 +935,56 @@ Christmas Snow	크리스마스 눈
 Snow on the game list in December, with a snowflake button beside Search	12월에 게임 목록에 눈이 내리고, 검색 옆에 눈송이 버튼이 생깁니다
 In December, snow falls on the game list's background and slowly builds up behind the cards.	12월에는 게임 목록 배경에 눈이 내려 카드 뒤에 조금씩 쌓입니다.
 On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	켬: 검색 옆의 눈송이 버튼으로 눈을 멈추거나 다시 내리게 합니다. 끔: 일 년 내내 눈도 버튼도 없습니다. 고르면 바뀝니다.
+Saves	세이브
+Regions	지방
+View	보기
+Unseen	미발견
+Seen	발견
+Caught	잡음
+Grid	격자
+List	목록
+Counted	포함
+Not Counted	제외
+A ROM hack	롬 핵
+Can't be read	읽을 수 없음
+None to show	표시할 항목 없음
+Not seen yet	아직 발견하지 못함
+Caught in	잡은 게임
+Seen in	발견한 게임
+HP	HP
+Attack	공격
+Defense	방어
+Sp. Atk	특수공격
+Sp. Def	특수방어
+Speed	스피드
+type:Normal	노말
+type:Fighting	격투
+type:Flying	비행
+type:Poison	독
+type:Ground	땅
+type:Rock	바위
+type:Bug	벌레
+type:Ghost	고스트
+type:Steel	강철
+type:Fire	불꽃
+type:Water	물
+type:Grass	풀
+type:Electric	전기
+type:Psychic	에스퍼
+type:Ice	얼음
+type:Dragon	드래곤
+type:Dark	악
+type:Fairy	페어리
+dex:caught	마리 잡음
+dex:seen	마리 발견
+dex:in all	마리 중
+Partial	일부만
+From:	대상:
+Left out:	제외:
+Combined Pokédex ideas (PR #169)	통합 도감 아이디어 (PR #169)
+No saves found yet	아직 세이브가 없습니다
+Choose which saves count in the Pokédex. A save that isn't yours, or a test, can be left out.	도감에 포함할 세이브를 고르세요. 내 것이 아니거나 테스트용인 세이브는 뺄 수 있습니다.
+A save found later counts until you say otherwise.	나중에 찾은 세이브는 따로 빼기 전까지 포함됩니다.
+A counted save can't be read, so the counts are partial.	포함된 세이브를 읽을 수 없어 수치가 일부만 반영됩니다.
+Choose which regions count in the National total. A region left out is still shown on its own.	전국 합계에 포함할 지방을 고르세요. 뺀 지방도 따로 계속 표시됩니다.
+None caught yet	아직 잡은 포켓몬 없음

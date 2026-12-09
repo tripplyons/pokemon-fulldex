@@ -25,6 +25,8 @@ std::map<std::string, std::string> ParseSums(const std::string& text);
 std::map<std::string, long long> ParseBuilds(const std::string& text);
 bool IsNewerBuild(long long remoteBuild, long long currentBuild, const std::string& digest,
                   const std::string& installedDigest, long long uploaded, long long installedUpload);
+// True when the release tag (e.g. "v1.9.1") names a higher version than current ("1.9" or "1.9.1").
+bool IsNewerVersion(const std::string& tag,const std::string& current);
 std::string BuildLabel(long long build);
 // "2026-11-01T16:07:00Z" -> seconds since 1970 (0 when it is not one).
 long long ParseTime(const std::string& iso);

@@ -678,6 +678,8 @@ Copy To Your Phone	复制到你的手机
 Put {} On Your Switch	把 {} 放到你的 Switch 上
 Take the SD card out of your Switch and put it in this PC: FullDex finds it and does the rest. It uses your own dump and takes 5 to 10 minutes.	把 SD 卡从 Switch 中取出，插入这台电脑: FullDex 会找到它并完成其余步骤。它使用你自己的转储，需要 5 到 10 分钟。
 The first time, FullDex also downloads the Switch tools (about 90 MB).	第一次时，FullDex 还会下载 Switch 工具(约 90 MB)。
+The first time, FullDex also downloads the Switch tools (about 110 MB).	第一次时，FullDex 还会下载 Switch 工具(约 110 MB)。
+The first time, FullDex also downloads the Switch tools (about 35 MB).	第一次时，FullDex 还会下载 Switch 工具(约 35 MB)。
 No SD card found yet: put it in and it shows up here.	还没有找到 SD 卡: 插入后就会显示在这里。
 SD Card ({})	SD 卡({})
 Save To A Folder Instead	改为保存到文件夹
@@ -758,6 +760,7 @@ Get {} Ready On A Windows PC	在 Windows 电脑上准备 {}
 2. Copy the file it makes into your ROMs folder here.	2. 把它生成的文件复制到这里的 ROM 文件夹中。
 3. FullDex finds it by itself and {} runs at full speed.	3. FullDex 会自动找到它，{} 就能全速运行。
 Copy {}.so to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	把 {}.so 复制到你的手机上 ROM 所在的同一个文件夹(USB 数据线、Google Drive，任何方式都可以)。
+Copy the folder {} to your phone, into the same folder as your ROMs (USB cable, Google Drive, anything).	把 文件夹 {} 复制到你的手机上 ROM 所在的同一个文件夹(USB 数据线、Google Drive，任何方式都可以)。
 FullDex on your phone finds it by itself and the game runs at full speed.	手机上的 FullDex 会自动找到它，游戏就能全速运行。
 ADDING {} TO FULLDEX (ONE TIME, ABOUT 2 GB): THEN IT BUILDS	正在把 {} 添加到 FULLDEX(仅一次，约 2 GB): 然后开始构建
 {}: NOT A 3DS GAME FULLDEX PLAYS (X, Y, OMEGA RUBY, ALPHA SAPPHIRE, ULTRA SUN, ULTRA MOON)	{}: 不是 FULLDEX 支持的 3DS 游戏(X、Y、终极红宝石、始源蓝宝石、究极之日、究极之月)
@@ -768,6 +771,7 @@ ADDING {} TO FULLDEX (ONE TIME, ABOUT 4 GB): IT STARTS WHEN READY	正在把 {} �
 Add ROM	添加 ROM
 ADD ROM	添加 ROM
 {}: ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER	{}: 请把你的 .3DS 转储放进 ROM 文件夹
+{}: ADD YOUR DS ROM TO YOUR ROMS FOLDER	{}: 请把你的 DS ROM 放进 ROM 文件夹
 ROMS FOLDER	ROMS 文件夹
 WHERE FULLDEX LOOKS FOR YOUR ROMS, AND IN THE FOLDERS INSIDE IT.	FULLDEX 查找你的 ROM 的位置，包括其中的子文件夹。
 CHOOSE TO PICK ANOTHER FOLDER.	选择即可换一个文件夹。
@@ -931,3 +935,56 @@ Christmas Snow	圣诞飘雪
 Snow on the game list in December, with a snowflake button beside Search	十二月时游戏列表会下雪，搜索旁边有一个雪花按钮
 In December, snow falls on the game list's background and slowly builds up behind the cards.	十二月时，游戏列表的背景会下雪，并在卡片后面慢慢积起来。
 On: a snowflake button sits beside Search to stop the snow and start it again. Off: no snow and no button, all year. Choose it to switch.	开: 搜索旁边的雪花按钮可以让雪停下或再次飘落。关: 全年没有雪，也没有按钮。选择它即可切换。
+Saves	存档
+Regions	地区
+View	视图
+Unseen	未见过
+Seen	见过
+Caught	捕获
+Grid	网格
+List	列表
+Counted	计入
+Not Counted	不计入
+A ROM hack	改版 ROM
+Can't be read	无法读取
+None to show	没有可显示的
+Not seen yet	尚未见过
+Caught in	捕获于
+Seen in	见过于
+HP	HP
+Attack	攻击
+Defense	防御
+Sp. Atk	特攻
+Sp. Def	特防
+Speed	速度
+type:Normal	一般
+type:Fighting	格斗
+type:Flying	飞行
+type:Poison	毒
+type:Ground	地面
+type:Rock	岩石
+type:Bug	虫
+type:Ghost	幽灵
+type:Steel	钢
+type:Fire	火
+type:Water	水
+type:Grass	草
+type:Electric	电
+type:Psychic	超能力
+type:Ice	冰
+type:Dragon	龙
+type:Dark	恶
+type:Fairy	妖精
+dex:caught	只已捕获
+dex:seen	只见过
+dex:in all	只中
+Partial	不完整
+From:	来自:
+Left out:	未计入:
+Combined Pokédex ideas (PR #169)	合并图鉴的点子 (PR #169)
+No saves found yet	尚未找到存档
+Choose which saves count in the Pokédex. A save that isn't yours, or a test, can be left out.	选择哪些存档计入图鉴。不是你的存档或测试存档可以排除。
+A save found later counts until you say otherwise.	之后找到的存档会计入，除非你另行选择。
+A counted save can't be read, so the counts are partial.	有一个计入的存档无法读取，因此统计不完整。
+Choose which regions count in the National total. A region left out is still shown on its own.	选择哪些地区计入全国总数。未计入的地区仍会单独显示。
+None caught yet	尚未捕获

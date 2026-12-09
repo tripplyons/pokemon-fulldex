@@ -585,6 +585,19 @@ std::vector<Launcher::Game> FindGames(const Folders& fo, std::map<std::string, s
     {
         static std::set<std::string> zipsTried;
         std::error_code zec;
+        const std::string doneFile = (std::filesystem::u8path(fo.cfg).parent_path() / "zips-unpacked.txt").u8string();
+        std::set<std::string> zipsDone;
+        if (FILE* df = fopen(doneFile.c_str(), "rb"))
+        {
+            char line[4096];
+            while (fgets(line, sizeof line, df))
+            {
+                std::string l = line;
+                while (!l.empty() && (l.back() == '\n' || l.back() == '\r')) l.pop_back();
+                if (!l.empty()) zipsDone.insert(l);
+            }
+            fclose(df);
+        }
         for (const std::string& d : libraryDirs)
             for (const auto& e : std::filesystem::directory_iterator(std::filesystem::u8path(d), std::filesystem::directory_options::skip_permission_denied, zec))
             {
@@ -593,9 +606,21 @@ std::vector<Launcher::Game> FindGames(const Folders& fo, std::map<std::string, s
                 if (low.size() < 5 || low.compare(low.size() - 4, 4, ".zip") != 0) continue;
                 const std::string zp = e.path().u8string();
                 if (!zipsTried.insert(zp).second) continue;
+                // (Once ever: a zip whose ROMs were all unpacked is noted with its size beside the settings, so a
+                // ROM the player deletes from the list stays deleted while the zip is kept.)
+                std::error_code sec;
+                const std::string mark = zp + "\t" + std::to_string((unsigned long long)std::filesystem::file_size(std::filesystem::u8path(zp), sec));
+                if (!zipsDone.count(mark))
+                {
                 std::string made, why;
                 if (ThemePack::ZipRomUnpack(zp, made, why)) fprintf(stderr, "[launcher] zip %s: %s%s%s\n", n.c_str(), made.c_str(), why.empty() ? "" : "; not all: ", why.c_str());
                 else if (why != "no .nds or .gba in it") fprintf(stderr, "[launcher] zip %s: not unpacked: %s\n", n.c_str(), why.c_str());
+                if (why.empty() || why == "no .nds or .gba in it")
+                {
+                    zipsDone.insert(mark);
+                    if (FILE* df = fopen(doneFile.c_str(), "ab")) { fprintf(df, "%s\n", mark.c_str()); fclose(df); }
+                }
+                }
             }
     }
     std::vector<std::string> romDirs = libraryDirs;
@@ -695,7 +720,9 @@ std::vector<Launcher::Game> FindGames(const Folders& fo, std::map<std::string, s
             g.hasSave = N3ds::IsFile(fo.saves + "/" + g.saveName);
         }
     Launcher::AddComingSoon(games);
+    Launcher::ShowMissingGames() = Launcher::ConfigValue(fo.cfg, "list_show_missing") == "1"; // (read here: the first list is made before the list's look is)
     N3ds::DropPlaceholders(games);
+    Launcher::AddMissingDs(games);
     for (Launcher::Game& g : games)
     {
         // (Games on their way, and the 3DS games: their art by their code, as for any game when the
@@ -900,9 +927,91 @@ static bool KeyDirMove()
     g_keyDirAt = t;
     return true;
 }
+#if !defined(SSR_PHONE) && !defined(__SWITCH__)
+// One press on a Steam Deck under Steam Input can come twice: as the controller's button and as a
+// key (A as Return, B as Escape, the D-pad as the arrows), or from two controllers (Steam's own and
+// the Deck's). The list, its menus and the QUIT question took both (#328: every button acted more
+// than once; #324: B opened QUIT and its Escape closed it again). While the list is up, the first
+// of a press acts and the same press from another source within 150 ms is dropped.
+static int LauncherPressOf(const SDL_Event& e, long& source)
+{
+    enum { P_A, P_B, P_X, P_Y, P_L, P_R, P_UP, P_DOWN, P_LEFT, P_RIGHT, P_START, P_BACK };
+    if (e.type == SDL_KEYDOWN)
+    {
+        if (e.key.repeat) return -1;
+        source = -1;
+        switch (e.key.keysym.sym)
+        {
+        case SDLK_RETURN: case SDLK_KP_ENTER: return P_A;
+        case SDLK_ESCAPE: return P_B;
+        case SDLK_UP: return P_UP;
+        case SDLK_DOWN: return P_DOWN;
+        case SDLK_LEFT: return P_LEFT;
+        case SDLK_RIGHT: return P_RIGHT;
+        case SDLK_PAGEUP: return P_L;
+        case SDLK_PAGEDOWN: return P_R;
+        default: return -1;
+        }
+    }
+    if (e.type == SDL_CONTROLLERBUTTONDOWN)
+    {
+        source = (long)e.cbutton.which;
+        switch (e.cbutton.button)
+        {
+        case SDL_CONTROLLER_BUTTON_A: return P_A;
+        case SDL_CONTROLLER_BUTTON_B: return P_B;
+        case SDL_CONTROLLER_BUTTON_X: return P_X;
+        case SDL_CONTROLLER_BUTTON_Y: return P_Y;
+        case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return P_L;
+        case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return P_R;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP: return P_UP;
+        case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return P_DOWN;
+        case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return P_LEFT;
+        case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return P_RIGHT;
+        case SDL_CONTROLLER_BUTTON_START: return P_START;
+        case SDL_CONTROLLER_BUTTON_BACK: return P_BACK;
+        default: return -1;
+        }
+    }
+    return -1;
+}
+static int SDLCALL LauncherPressFilter(void*, SDL_Event* e)
+{
+    long source = 0;
+    const int p = LauncherPressOf(*e, source);
+    if (p < 0) return 1;
+    static Uint32 at[16] = {};
+    static long from[16] = {};
+    const Uint32 t = SDL_GetTicks();
+    if (at[p] && t - at[p] < 150 && from[p] != source)
+    {
+        static unsigned dropped = 0;
+        if (dropped++ < 5) fprintf(stderr, "[launcher] a press that came twice (a key and a controller, or two controllers): the second dropped\n");
+        return 0;
+    }
+    at[p] = t;
+    from[p] = source;
+    return 1;
+}
+// (Put back as it was when the list closes: a game reads its own input.)
+struct LauncherPressFilterScope
+{
+    SDL_EventFilter was = nullptr;
+    void* wasData = nullptr;
+    LauncherPressFilterScope()
+    {
+        if (!SDL_GetEventFilter(&was, &wasData)) { was = nullptr; wasData = nullptr; }
+        SDL_SetEventFilter(LauncherPressFilter, nullptr);
+    }
+    ~LauncherPressFilterScope() { SDL_SetEventFilter(was, wasData); }
+};
+#endif
 int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool& fullscreen, int winW, int winH)
 {
-    Launcher::SnowReset(); // (CHRISTMAS SNOW: the pile starts again each time the list opens, after a game too)
+    Launcher::SnowReset();
+#if !defined(SSR_PHONE) && !defined(__SWITCH__)
+    LauncherPressFilterScope pressFilter; // (#328, #324)
+#endif // (CHRISTMAS SNOW: the pile starts again each time the list opens, after a game too)
 #if !defined(SSR_PHONE) && !defined(__SWITCH__)
     // The Steam account/shortcuts path is found once at load and kept in settings.cfg; the
     // game menu's label is drawn every frame and must not touch Steam's folders there.
@@ -1280,6 +1389,15 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         Launcher::HubMode() = !strncmp(hb, "trade", 5) ? 2 : !strncmp(hb, "move", 4) || !strcmp(hb, "top") || !strcmp(hb, "dextop") ? 0 : 1;
         // (dex[:row]: COMBINED POKEDEX open on a region; dextop: the Hub's first page on its row.)
         if (!strncmp(hb, "dex", 3)) { Launcher::HubMode() = strcmp(hb, "dextop") ? 4 : 0; Launcher::Focus().prow = strcmp(hb, "dextop") ? (strchr(hb, ':') ? atoi(strchr(hb, ':') + 1) : 0) : 4; }
+#ifdef SSR_POKEMON_HUB
+        // (dex:row:page:item: that row's page opened (SAVES, REGIONS, a region) on its item; SSR_LIST_DEXLOOK=show,view:
+        // SHOW and VIEW as given, not kept.)
+        if (!strncmp(hb, "dex:", 4))
+        {
+            if (const char* dl = getenv("SSR_LIST_DEXLOOK")) { Launcher::DexChosen().show = atoi(dl); if (strchr(dl, ',')) Launcher::DexChosen().view = atoi(strchr(dl, ',') + 1); }
+            if (const char* sub = strchr(hb + 4, ':')) { Launcher::DexOpen(); Launcher::DexEnter(Launcher::Focus().prow); Launcher::Focus().prow = atoi(sub + 1); }
+        }
+#endif
         if (!strcmp(hb, "tradehost")) Launcher::TradeDo(2, 0);
         if (!strcmp(hb, "tradejoin")) Launcher::TradeDo(2, 1);
         if (!strcmp(hb, "tradeguide")) Launcher::TradeDo(2, 4);
@@ -1819,7 +1937,7 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             quit = true;
         }
         else
-            note = games[selected].comingSoon ? games[selected].name + (games[selected].addRom ? ": ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER" : ": COMING SOON")
+            note = games[selected].comingSoon ? games[selected].name + (games[selected].addRom ? (games[selected].platform == Launcher::DS ? ": ADD YOUR DS ROM TO YOUR ROMS FOLDER" : ": ADD YOUR .3DS DUMP TO YOUR ROMS FOLDER") : ": COMING SOON")
                  : !games[selected].problem.empty() ? "PATCH: " + games[selected].problem
                  : games[selected].known ? "THIS DOWNLOAD DOES NOT HAVE THIS GAME" : "THIS GAME IS NOT ONE THAT THIS PLAYS";
     };
@@ -1962,8 +2080,9 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                     Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]); Launcher::PopupNativeIos() = Launcher::NativeDsIosBuildable(games[selected]); Launcher::PopupNativePhone() = Launcher::NativeDsPhoneBuildable(games[selected]);
 #elif defined(FULLDEX_NATIVE_PC_LINUX)
                     Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+                    Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack; // (HD Texture Pack, #266)
 #elif defined(FULLDEX_NATIVE_PC_MAC)
-                    Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
+                if (selected >= 0 && selected < (int)games.size()) Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
 #endif
 #ifdef __ANDROID__
                     Launcher::PopupGl() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && JavaBool("threeDsCanForceOpenGl");
@@ -1987,10 +2106,49 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 if (item == 1) { toggleFavourite(); return; }
                 const bool valid = selected >= 0 && selected < (int)games.size();
 #if defined(SSR_N3DS_PC) && defined(FULLDEX_NATIVE_PC_LINUX)
+                // (Put On My Switch on Linux: the native Switch program built from the player's ROM, the same dialog as Windows'; 1.9.1)
+                if (item == 8 && valid && Launcher::NativeDsBuildable(games[selected]))
+                {
+                    N3ds::SetupOpenAndGo(fo.dir, games[selected], 4);
+                    F.dialog = 21; F.drow = 0;
+                    N3ds::SetupFill(F);
+                    return;
+                }
                 // (Put On This PC on Linux: the native Linux program built from the player's ROM, the same dialog; native_pc_linux.h, PC_NATIVE)
                 if (item == 9 && valid && Launcher::NativeDsBuildable(games[selected]))
                 {
                     N3ds::SetupOpenAndGo(fo.dir, games[selected], 6);
+                    F.dialog = 21; F.drow = 0;
+                    N3ds::SetupFill(F);
+                    return;
+                }
+                // (A native DS game: Put On My iPhone and Put On My Phone, as on Windows; 1.9.1)
+                if (item == 10 && valid && Launcher::NativeDsIosBuildable(games[selected]))
+                {
+                    N3ds::SetupOpenAndGo(fo.dir, games[selected], 7);
+                    F.dialog = 21; F.drow = 0;
+                    N3ds::SetupFill(F);
+                    return;
+                }
+                if (item == 11 && valid && games[selected].platform == Launcher::DS && Launcher::NativeDsPhoneBuildable(games[selected]))
+                {
+                    N3ds::SetupOpenAndGo(fo.dir, games[selected], 8);
+                    F.dialog = 21; F.drow = 0;
+                    N3ds::SetupFill(F);
+                    return;
+                }
+                // (A 3DS game: Put On My Switch, Put On My Phone, Put On My iPhone, as on Windows; 1.9.1)
+                if ((item == 8 || item == 9 || item == 10) && valid && games[selected].platform == Launcher::N3DS && !games[selected].hack)
+                {
+                    N3ds::SetupOpenAndGo(fo.dir, games[selected], item == 8 ? 1 : item == 9 ? 2 : 3);
+                    F.dialog = 21; F.drow = 0;
+                    N3ds::SetupFill(F);
+                    return;
+                }
+                // (A 3DS game: HD Texture Pack, the same dialog as Windows': a pack for playing it here, kind 5; #266)
+                if (item == 11 && valid && games[selected].platform == Launcher::N3DS && !games[selected].hack)
+                {
+                    N3ds::SetupOpen(fo.dir, games[selected], 5);
                     F.dialog = 21; F.drow = 0;
                     N3ds::SetupFill(F);
                     return;
@@ -2147,11 +2305,12 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 F.popup = 0; // (A on a game: its menu, Play first)
 #ifdef _WIN32
                 Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack; // (its rows before it is drawn)
-                Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]); Launcher::PopupNativeIos() = Launcher::NativeDsIosBuildable(games[selected]); Launcher::PopupNativePhone() = Launcher::NativeDsPhoneBuildable(games[selected]);
+                    Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]); Launcher::PopupNativeIos() = Launcher::NativeDsIosBuildable(games[selected]); Launcher::PopupNativePhone() = Launcher::NativeDsPhoneBuildable(games[selected]);
 #elif defined(FULLDEX_NATIVE_PC_LINUX)
-                Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+                    Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+                    Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack; // (HD Texture Pack, #266)
 #elif defined(FULLDEX_NATIVE_PC_MAC)
-                Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
+                if (selected >= 0 && selected < (int)games.size()) Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
 #endif
 #ifdef __ANDROID__
                 Launcher::PopupGl() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && JavaBool("threeDsCanForceOpenGl");
@@ -3958,9 +4117,9 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]); Launcher::PopupNativeIos() = Launcher::NativeDsIosBuildable(games[selected]); Launcher::PopupNativePhone() = Launcher::NativeDsPhoneBuildable(games[selected]);
             }
 #elif defined(FULLDEX_NATIVE_PC_LINUX)
-            if (selected < (int)games.size()) Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]);
+            if (selected < (int)games.size()) { Launcher::PopupNativeDs() = Launcher::NativeDsBuildable(games[selected]); Launcher::Popup3ds() = games[selected].platform == Launcher::N3DS && !games[selected].comingSoon && !games[selected].hack; }
 #elif defined(FULLDEX_NATIVE_PC_MAC)
-            if (selected >= 0 && selected < (int)games.size()) Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
+                if (selected >= 0 && selected < (int)games.size()) Launcher::PopupNativeDs() = Launcher::NativeDsMacBuildable(games[selected]);
 #endif
             Launcher::Focus().popup = atoi(testItem); testItem = nullptr; choose();
         }
@@ -4202,11 +4361,9 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             }
         }
         // (The glass list says it itself, in its own place: this older text is for the plain list.)
-#ifdef __ANDROID__
-        const bool plainEmpty = !Launcher::Glassy(canvas) || needFolder; // (choosing the folder is still told here)
-#else
+        // (Android too: the glass list's Add Your Games card says where ROMs go and its Add ROMs button chooses the
+        // folder. This older text was drawn across that card, and across Welcome To FullDex, on a new phone.)
         const bool plainEmpty = !Launcher::Glassy(canvas);
-#endif
         if (games.empty() && !guide && plainEmpty)
         {
             const int s = std::max(1, std::min(canvas.w, canvas.h) / 240);
@@ -4539,8 +4696,8 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
             if (ls.state == HubLink::State::Linked && !ls.mine.any && !autoOffered) { Launcher::TradeDo(Launcher::TRADE_FIRST, 0); autoOffered = true; }
             if (ls.state == HubLink::State::Linked && ls.mine.any && ls.theirs.any && ls.theyCanTake && !ls.iAccepted && !autoAccepted) { HubLink::Accept(true); autoAccepted = true; }
         }
-#if defined(SSR_N3DS_PC) && defined(_WIN32)
-        // (Tests of the HD texture packs: SSR_SETUP_OPEN=a 3DS title id opens Put On My Switch's dialog for that game
+#if defined(SSR_N3DS_PC) && (defined(_WIN32) || defined(FULLDEX_NATIVE_PC_LINUX))
+        // (Tests of the HD texture packs, Windows and Linux: SSR_SETUP_OPEN=a 3DS title id opens Put On My Switch's dialog for that game
         // once (SSR_SETUP_KIND=2: Put On My Phone); SSR_SETUP_DROP=path|path drops those on the window once the dialog
         // is up, as a player drags a pack's folder or zip onto it.)
         if (const char* so = getenv("SSR_SETUP_OPEN"))
@@ -4551,16 +4708,17 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
                 soDone = true;
                 const char* sk = getenv("SSR_SETUP_KIND");
                 for (int gi = 0; gi < (int)games.size(); gi++)
-                    if (const Launcher::Game& g = games[gi]; g.platform == Launcher::N3DS && !g.hack && N3ds::IdOf(g) == so && sk && !strcmp(sk, "menu"))
+                    // (a DS game by its code, Linux's Put On My Switch: SSR_SETUP_OPEN=CPUE SSR_SETUP_KIND=4 or menu)
+                    if (const Launcher::Game& g = games[gi]; ((g.platform == Launcher::N3DS && !g.hack && N3ds::IdOf(g) == so) || (g.platform == Launcher::DS && g.code == so)) && sk && !strcmp(sk, "menu"))
                     {
                         // (SSR_SETUP_KIND=menu: the game's options, as Game Options opens them, for a picture of its rows)
                         selected = gi; Launcher::Focus().banner = 2; Launcher::Focus().popup = 0;
-                        Launcher::Popup3ds() = true; Launcher::PopupNativeDs() = false; Launcher::PopupNativeIos() = false; Launcher::PopupNativePhone() = false;
+                        Launcher::Popup3ds() = g.platform == Launcher::N3DS; Launcher::PopupNativeDs() = g.platform == Launcher::DS; Launcher::PopupNativeIos() = false; Launcher::PopupNativePhone() = false;
                         keysAge = 0;
                         fprintf(stderr, "[launcher] test: the game options for %s\n", so);
                         break;
                     }
-                    else if (g.platform == Launcher::N3DS && !g.hack && N3ds::IdOf(g) == so)
+                    else if ((g.platform == Launcher::N3DS && !g.hack && N3ds::IdOf(g) == so) || (g.platform == Launcher::DS && g.code == so))
                     {
                         N3ds::SetupOpenAndGo(fo.dir, g, sk ? atoi(sk) : 1);
                         Launcher::Focus().dialog = 21; Launcher::Focus().drow = 0; N3ds::SetupFill(Launcher::Focus());
@@ -4592,6 +4750,9 @@ int PickGame(Folders& fo, std::vector<Launcher::Game>& games, int selected, bool
         if (const char* st = getenv("SSR_SETUP_TEST"))
         {
             static bool stDone = false;
+            // (SSR_SETUP_TEST=card: the first SD card the dialog lists)
+            if (!stDone && Launcher::Focus().dialog == 21 && keysAge >= 3 && !strcmp(st, "card"))
+                for (const std::string& dp : Launcher::Focus().dPaths) if (dp.rfind("#card:", 0) == 0) { stDone = true; fprintf(stderr, "[launcher] test: %s\n", dp.c_str()); N3ds::SetupPick(dp); Launcher::Focus().drow = 0; break; }
             if (!stDone && Launcher::Focus().dialog == 21 && keysAge >= 3) { stDone = true; if (!strcmp(st, "folder")) { N3ds::SetupPick("#folder"); Launcher::Focus().drow = 0; } else if (!strcmp(st, "texadd") || !strcmp(st, "texremove")) { N3ds::SetupPick(std::string("#") + st); Launcher::Focus().drow = 0; } else if (!strcmp(st, "card")) { const auto paths = Launcher::Focus().dPaths; for (const std::string& dp : paths) if (dp.rfind("#card:", 0) == 0) { N3ds::SetupPick(dp); Launcher::Focus().drow = 0; break; } } }
         }
         if (const char* sp = getenv("SSR_SETUP_SHOTS"))
@@ -4763,9 +4924,12 @@ void ResolveFolders(Folders& fo, bool atStart)
     // (Cloud saves: the Hub syncs the save the game reads, in the saves folder, not the one beside
     // the settings. Refreshed here so a change of saves folder is followed.)
     Launcher::PlatformSavePath() = [saves = fo.saves](const Launcher::Game& g) { return saves + "/" + g.saveName; };
-    fprintf(stderr, "[folders] %s: saves %s, states %s, cheats %s, settings %s\n", layout.empty() ? "classic (for now)" : layout.c_str(),
-            fo.saves.c_str(), fo.states.empty() ? "(beside the saves)" : fo.states.c_str(),
-            fo.cheats.empty() ? "(beside the saves folder)" : fo.cheats.c_str(), fo.settings.c_str());
+    // (said when it changes: Android looks at the folders again every second while it waits for one to be chosen)
+    static std::string said;
+    const std::string line = (layout.empty() ? std::string("classic (for now)") : layout) + ": saves " + fo.saves + ", states " +
+        (fo.states.empty() ? std::string("(beside the saves)") : fo.states) + ", cheats " +
+        (fo.cheats.empty() ? std::string("(beside the saves folder)") : fo.cheats) + ", settings " + fo.settings;
+    if (line != said) { said = line; fprintf(stderr, "[folders] %s\n", line.c_str()); }
 }
 
 // FOLDERS (the option): what it says, and a choice of it: TIDY to AS BEFORE (UNDO) or back, every file
@@ -5291,7 +5455,15 @@ bool Start(int& argc, char**& argv)
 #ifdef SSR_N3DS_IOS
             MobileOrientation::Game(false); // (the 3DS games sideways, as the DS games' wide view)
 #endif
+            // (FPS COUNTER and SMOOTH SCALING as the DS and GBA games have them, and back if changed there.)
+#ifdef SSR_N3DS_PC
+            const std::string n3dsToml = N3ds::ProgramDir(fo.dir) + "/config/settings.toml";
+            const auto n3dsWritten = Launcher::Sync3dsSettings(fo.cfg, n3dsToml);
             N3ds::Play(fo.dir, games[chosen]);
+            Launcher::Sync3dsSettingsBack(fo.cfg, n3dsToml, n3dsWritten);
+#else // (iOS: the engine linked in keeps its settings itself, no 3DS program folder)
+            N3ds::Play(fo.dir, games[chosen]);
+#endif
             PlayTime::Add(fo.settings, (long long)std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count(), games[chosen].rom);
             DiscordPresence::InLauncher();
             if (g_direct) return false;

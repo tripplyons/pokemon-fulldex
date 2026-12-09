@@ -35,6 +35,7 @@
 #include "achievements.h"
 #include "exclusives.h"
 #include "hm_anywhere.h"
+#include "exp_all.h"
 #include "bb2_mega_camera_nds.h"
 #include "game_music.h"
 #include "now_playing.h"
@@ -119,6 +120,7 @@
 #endif
 #include "ff_music.h"
 #include "boundless_presentation.h"
+#include "thread_release.h"
 #include "menu_drag.h"
 #include "companion_tabs.h"
 #include "fulldex_nav.h"
@@ -1914,6 +1916,7 @@ struct Settings : OptionalFeatures
     bool smartFast = false, turboA = false;
     bool zoom = true, zoomText = true; // ZOOM AND LOOK AROUND, AUTO ZOOM IN (ds_zoom.h)
     int zoomLevel = 0; // ZOOM's step last chosen (the map zoom), kept between launches (#298)
+    int battleZoom = 0; // BATTLE ZOOM (Black, White, Black 2, White 2): 0 off, 1 1.25x, 2 1.5x
     bool layoutChosen = false; // SCREEN LAYOUT changed in the menu (the Switch keeps a saved layout only then)
     bool fastButtonToggle = false;
     bool fastLock = false; // pause-menu FAST FORWARD, retained for the next launch
@@ -1997,6 +2000,8 @@ struct Settings : OptionalFeatures
     // versions. Off to start.
     bool bothVersions = false;
     bool hmAnywhere = false; // HMS WITHOUT TEACHING (hm_anywhere.h)
+    bool expAll = false; // EXP. ALL (exp_all.h)
+    bool perfectIvs = false, noEvs = false; // PERFECT IVS, NO EVS (the party kept so: keepPartyStats)
 
     void Load(const std::string& path)
     {
@@ -2093,6 +2098,7 @@ struct Settings : OptionalFeatures
             else if (k == "music_through_jingles") musicThroughJingles = v=="1";
             else if (k == "zoom") zoom = v=="1";
             else if (k == "zoom_text") zoomText = v=="1";
+            else if (k == "battle_zoom") battleZoom = std::clamp(atoi(v.c_str()), 0, 2);
             else if (k == "zoom_level") zoomLevel = std::clamp(atoi(v.c_str()), 0, 15);
             else if (k == "layout_chosen") layoutChosen = v == "1";
             else if (k == "turbo_a") turboA = v=="1";
@@ -2110,6 +2116,9 @@ struct Settings : OptionalFeatures
             else if (k == "ra") ra.on = v == "1";
             else if (k == "both_versions") bothVersions = v == "1";
             else if (k == "hm_anywhere") hmAnywhere = v == "1";
+            else if (k == "exp_all") expAll = v == "1";
+            else if (k == "perfect_ivs") perfectIvs = v == "1";
+            else if (k == "no_evs") noEvs = v == "1";
             else if (k == "ra_user") ra.user = v;
             else if (k == "ra_token") ra.token = v;
             else if (k == "battle_buttons") battleButtons = v == "corner" ? 0 : v == "panel" ? 2 : v == "classic" ? 3 : v == "sunmoon" ? 4 : 1;
@@ -2246,6 +2255,7 @@ struct Settings : OptionalFeatures
         f << "music_through_jingles=" << musicThroughJingles << "\n";
         f << "zoom=" << zoom << "\n";
         f << "zoom_text=" << zoomText << "\n";
+        f << "battle_zoom=" << battleZoom << "\n";
         f << "zoom_level=" << zoomLevel << "\n";
         f << "layout_chosen=" << (layoutChosen ? 1 : 0) << "\n";
         f << "turbo_a=" << turboA << "\n";
@@ -2275,6 +2285,9 @@ struct Settings : OptionalFeatures
         controls.Save(f);
         f << "both_versions=" << (bothVersions ? 1 : 0) << "\n";
         f << "hm_anywhere=" << (hmAnywhere ? 1 : 0) << "\n";
+        f << "exp_all=" << (expAll ? 1 : 0) << "\n";
+        f << "perfect_ivs=" << (perfectIvs ? 1 : 0) << "\n";
+        f << "no_evs=" << (noEvs ? 1 : 0) << "\n";
         f << "ra=" << (ra.on ? 1 : 0) << "\n";
         if (!ra.user.empty()) f << "ra_user=" << ra.user << "\n";
         if (!ra.token.empty()) f << "ra_token=" << ra.token << "\n";
@@ -2794,6 +2807,10 @@ int main(int argc, char** argv)
     // HMS WITHOUT TEACHING (hm_anywhere.h): the gen 4 games' party move check. Not for a ROM hack (its code may differ).
     static HmAnywhere hmAnywhere;
     hmAnywhere.Init(opt.romHack ? std::string() : gameCode);
+    // EXP. ALL (exp_all.h): the battle's Exp. Points code, found in the ROM by its instructions (a hack's too,
+    // where its code is the same; only written where memory holds those instructions).
+    static ExpAll expAll;
+    expAll.Init(opt.rom, gameCode);
     // Boundless Black 2's Mega Evolution in a double or triple battle: the camera on the Pokemon before its sphere
     // is placed, and kept there until its new form has been shown (bb2_mega_camera.h).
     static NdsBb2Memory bb2Memory;
@@ -3032,7 +3049,14 @@ int main(int argc, char** argv)
     }
     exclusives.on = cfg.bothVersions && exclusives.Supported();
     hmAnywhere.on = cfg.hmAnywhere;
-    if (hmAnywhere.on && hmAnywhere.Supported()) Achievements::SetCheats(true); // (as a cheat: achievements not followed)
+    expAll.on = cfg.expAll;
+    // (What changes the game as a cheat does, so achievements are not followed: the codes, OTHER VERSION POKEMON,
+    // HMS WITHOUT TEACHING, EXP. ALL, PERFECT IVS and NO EVS where they work.)
+    auto cheatsInUse = [&]() {
+        return cheats.On() > 0 || exclusives.on || (hmAnywhere.on && hmAnywhere.Supported()) || (expAll.on && expAll.Supported()) ||
+               ((cfg.perfectIvs || cfg.noEvs) && companionProfile.supported);
+    };
+    if (cheatsInUse()) Achievements::SetCheats(true);
 #ifdef __SWITCH__
     // (No CPU BOOST any more: the system kept taking its boost mode away and the game dropped
     // frames. sys-clk sets the clocks; see README. A boost a saved setting asks for is ignored.)
@@ -6924,6 +6948,11 @@ int main(int argc, char** argv)
     uint32_t scriptClock = frame; // equals frame unless --battle-mash holds it during battles
 
     PokeDsActions pokeActions(nds.get(),gameCode,companionRevision);
+#ifdef FULLDEX_NO_MELONDS
+    // (the native build: EXP ALL changes the game's code under melonDS, so it is not here; cheats in use are its codes)
+    static struct { bool Supported() const { return false; } bool on = false; } expAll;
+    static auto cheatsInUse = [] { return cheats.On() > 0; };
+#endif
     int pokeActionJob=0;
     // FLY (pokedaisy_fly.h): the check's job, then the flight's; the towns the check found open, the
     // Pokemon that flies (its slot and personality: the party can change before a town is chosen) and
@@ -7047,7 +7076,7 @@ int main(int argc, char** argv)
     std::vector<uint32_t> splitPx;
     unsigned splitDrawnVersion = ~0u;
     int splitDrawnTab = -1, splitBarFor = -1, splitTabRects[6][4] = {};
-    auto liveCompanionWanted = [&]() {return cfg.liveCompanion||cfg.webCompanion||WebCompanion::On()||cfg.companionOverlay||cfg.partyHud||cfg.statusBar||nuzlocke.Enabled()||shinyHunt.Enabled()||cfg.levelCapWarn||DsDisplayState::Mode(secondDisplay.State())==4
+    auto liveCompanionWanted = [&]() {return cfg.perfectIvs||cfg.noEvs||cfg.liveCompanion||cfg.webCompanion||WebCompanion::On()||cfg.companionOverlay||cfg.partyHud||cfg.statusBar||nuzlocke.Enabled()||shinyHunt.Enabled()||cfg.levelCapWarn||DsDisplayState::Mode(secondDisplay.State())==4
                                              ||(splitCompanion&&DsDisplayState::Mode(secondDisplay.State())==2);};
     // The live companion (COMPANION WINDOW, HUD, STATUS BAR): its picture from the latest read, the
     // window's tab (Battle while a battle runs, then back) and where it was drawn, for taps.
@@ -7517,7 +7546,7 @@ int main(int argc, char** argv)
         M_WIDELINES, M_AUTODETAIL, M_WIDEGPU, M_GPU3D, M_SHOWFPS, M_FPS_SIZE, M_FPS_STYLE, M_FPS_COLOUR, M_FPS_RESET, M_COMPANION_RESET, M_HUD_RESET, M_BUTTONS, M_PADTOUCH, M_SELECTCOMBOS, M_EMULATION,
         M_CONTROLS, M_TOUCHLAYOUT, M_TOUCHFADE, M_TOUCHBUZZ, M_TOUCHLOOK, M_PCENTER, M_STARTBTN, M_FAST, M_FFLOWRES, M_SAVESTATE, M_LOADSTATE, M_RESET, M_QUIT, M_DIAGNOSTICS,
         M_DISPLAY, M_LANGUAGE, M_SOUND, M_GRAPHICS, M_CONTROLMENU, M_BACK, M_CHEATS, M_NOTHING, M_PER_GAME,
-        M_VOLUME, M_MUSIC, M_EFFECTS, M_MUSICQUIET, M_SONGNAMES, M_FFMUTE, M_FFMUSIC, M_ASPECT, M_RA, M_RA_ON, M_RA_ACCOUNT, M_RA_GAME, M_RA_LOGIN, M_RA_TYPED, M_RA_CANCEL, M_RA_BANNER, M_BOTHVER, M_HMANYWHERE,
+        M_VOLUME, M_MUSIC, M_EFFECTS, M_MUSICQUIET, M_SONGNAMES, M_FFMUTE, M_FFMUSIC, M_ASPECT, M_RA, M_RA_ON, M_RA_ACCOUNT, M_RA_GAME, M_RA_LOGIN, M_RA_TYPED, M_RA_CANCEL, M_RA_BANNER, M_BOTHVER, M_HMANYWHERE, M_EXPALL, M_PERFECTIVS, M_NOEVS,
         M_RA_LIST, M_ACH_POINTS, M_ACH_STATUS, M_ACH_RARITY,
         M_CSEARCH, M_SEARCH_LETTER, M_SEARCH_DELETE, M_SEARCH_SPACE, M_SEARCH_CLEAR, M_SEARCH_DONE,
         M_CDETAIL_TOGGLE, M_CINFO, M_BACKUPS, M_RESTORE_CONFIRM, M_LOAD_CONFIRM,
@@ -7525,7 +7554,7 @@ int main(int argc, char** argv)
         M_COMPANION, M_CPARTY, M_CBAG, M_CDEX, M_CLOCATION, M_CMAP, M_CMAP_AREA, M_CENCOUNTERS, M_REFERENCE, M_REFERENCE_KIND, M_REFERENCE_QUERY, M_CPOCKET, M_CDEX_FILTER, M_CDEX_TYPE, M_CDEX_SEARCH, M_CBATTLE, M_CGUIDE, M_CGUIDE_REVEAL, M_CGUIDE_NEXT, M_CGUIDE_HERE, M_NUZLOCKE, M_RUN_ENABLED, M_RUN_RESET, M_RUN_RESET_CONFIRM, M_SHINY, M_SHINY_ON, M_SHINY_ADD, M_SHINY_TARGET, M_SHINY_RESET, M_SPOILERS, M_QUICK_ACTIONS, M_OPEN_PC, M_FLY, M_HUB_SAVE, M_HUB_LOAD, M_HUB_CHEATS, M_HUB_FAST, M_HUB_SETTINGS, M_HUB_QUIT,
         M_QUIT_YES, M_RESET_YES, // (QUIT GAME / RESET GAME asked first: PAGE_QUIT_CONFIRM)
         M_SHORTCUTS, // (CONTROLS: Fulldex's own four shortcuts, opening KEYS AND BUTTONS at them)
-        M_EXTRAS, M_EXTRA0=92000, M_EXTRA_END=92007, M_PLAYBACK=93000, M_FAST_SPEED, M_SMART_FAST, M_SLOW_MOTION, M_CLOCK_SHIFT, M_REWIND_MB, M_REWIND, M_TURBO_A, M_SCREEN_FILTER, M_COMPANION_OVERLAY, M_PARTY_HUD, M_STATUS_BAR, M_WEB_COMPANION, M_LIVE_GLASS, M_FAST_BUTTON, M_ZOOM, M_ZOOM_TEXT,
+        M_EXTRAS, M_EXTRA0=92000, M_EXTRA_END=92007, M_PLAYBACK=93000, M_FAST_SPEED, M_SMART_FAST, M_SLOW_MOTION, M_CLOCK_SHIFT, M_REWIND_MB, M_REWIND, M_TURBO_A, M_SCREEN_FILTER, M_COMPANION_OVERLAY, M_PARTY_HUD, M_STATUS_BAR, M_WEB_COMPANION, M_LIVE_GLASS, M_FAST_BUTTON, M_ZOOM, M_ZOOM_TEXT, M_BATTLEZOOM,
         M_STATES, M_SLOT_SAVE, M_SLOT_LOAD, M_SLOT_PREVIOUS, M_UNDO_LOAD, M_RETRY_BATTLE, M_AUTO_STATE, M_AUTO_RESUME, M_BUSY_FAST, M_MUSIC_JINGLES, M_UNDO_TURN, M_CBOXES, M_HUD_LAYOUT,
         M_KEY0=94000, M_KEY_LAYER=94900, M_KEY_SPACE, M_KEY_DEL, M_KEY_DONE, M_KEY_SYMBOLS, // (the keyboard's keys, Menu::keyGrid: SEARCH, the log in)
         M_FLY0=96000, M_FREEFLIGHT=95990, M_CFORM0=97000, M_RELEARN0=99500, M_FORGET0=99600, M_EDIT0=99700, M_ITEMCOUNT=99780, M_MONEY=99781, M_CPARTY0=80000, M_CDEX0=81000, M_CITEM0=83000, M_RRESULT0=86000, M_SLOT0=90000, M_GUIDE0=91000, M_CGUIDE_GYM0=91100,
@@ -8172,6 +8201,12 @@ int main(int argc, char** argv)
                    "Text, menus and battles come back close by themselves.");
             toggle(M_ZOOM_TEXT, "AUTO ZOOM IN", Glass::I_SPARKLE, Menu::P_NONE, cfg.zoomText,
                    "A text box brings a zoomed-out view back close while you read it.", "Menus and battles always do.");
+#ifndef FULLDEX_NO_MELONDS // (BATTLE ZOOM: melonDS's renderer, not the native build's)
+            if (funcWatchOn && !pt.on && bw2.battle >= 0)
+                picker(M_BATTLEZOOM, "BATTLE ZOOM", Glass::I_SPARKLE, Menu::P_NONE, { "OFF", "1.25X", "1.5X" }, std::clamp(cfg.battleZoom, 0, 2),
+                       "Battles are drawn further out, so the Pokémon look smaller and sharper and more of the field shows.",
+                       "Black, White, Black 2 and White 2, in widescreen. The battle's boxes and menus stay the same size.");
+#endif
             toggle(M_SHOWFPS, "FPS COUNTER", Glass::I_GAUGE, Menu::P_FPS, cfg.showFps,
                    "Show the frames per second in a corner of the screen.", "Shows 60 when the game runs at full speed.");
             if (cfg.showFps)
@@ -9986,6 +10021,18 @@ int main(int argc, char** argv)
                    "Cut, Surf, Strength, Rock Smash and the other field moves work without a Pokémon that knows them. The first Pokémon in your party uses the move.",
                    "You still need the badge the game asks for.");
             if (!hmAnywhere.Supported()) notHere();
+            toggle(M_EXPALL, "EXP ALL", Glass::I_POKEBALL, Menu::P_NONE, expAll.Supported() && expAll.on,
+                   "Every Pokémon in your party gets all the Exp. Points and EVs from a win, as if it had battled. Eggs and fainted Pokémon get none.",
+                   "Turn it off to share Exp. Points the usual way.");
+            if (!expAll.Supported()) notHere();
+            toggle(M_PERFECTIVS, "PERFECT IVS", Glass::I_SPARKLE, Menu::P_NONE, companionProfile.supported && cfg.perfectIvs,
+                   "Every Pokémon in your party has the highest IV, 31, in every stat. Its stats go up to match.",
+                   "A new Pokémon gets them a moment after it joins your party. Turning it off keeps the IVs it has.");
+            if (!companionProfile.supported) notHere();
+            toggle(M_NOEVS, "NO EVS", Glass::I_INFO, Menu::P_NONE, companionProfile.supported && cfg.noEvs,
+                   "Pokémon in your party have no EVs: the ones they have now and any they gain later are taken away, so their stats come from level, IVs and nature alone.",
+                   "Turning it off does not give back EVs already taken away.");
+            if (!companionProfile.supported) notHere();
             if (cheatWhere == -4)
             {
                 section(UiLang::F("RESULTS: {0}", { Cheats::Fit(cheatQuery, 24) }).c_str(), Glass::I_GLOBE);
@@ -10497,6 +10544,33 @@ int main(int argc, char** argv)
         fprintf(stderr,"[save editor] party %d change %d: %s\n",index,k,Companion::EditMessage(result));
         readCompanion(true);
         return result;
+    };
+    // PERFECT IVS and NO EVS (off to start): the party's Pokemon kept at 31 in every IV and at no EVs, a
+    // moment after any change (a new Pokemon, a battle's EVs, a vitamin), their stats worked out again as the
+    // save editor does (EditMon). Eggs wait until they hatch; one whose stats Fulldex can't work out (a form or
+    // hack it doesn't know) is left as it is, and said once. Not while a battle that can be told runs: the
+    // battle has its own copy and puts it back afterwards.
+    std::vector<uint32_t> keepRefused;
+    auto keepPartyStats=[&](){
+        if(!(cfg.perfectIvs||cfg.noEvs)||!companionProfile.supported||!companionSnapshot.ready||inBattle())return;
+        bool changed=false;
+        for(const Companion::Mon& mon:companionSnapshot.party)
+        {
+            if(mon.egg||mon.species<=0||mon.slot<0)continue;
+            bool want=false;
+            for(int i=0;i<6;i++)if((cfg.perfectIvs&&mon.iv[i]<31)||(cfg.noEvs&&mon.ev[i]>0))want=true;
+            if(!want||std::find(keepRefused.begin(),keepRefused.end(),mon.personality)!=keepRefused.end())continue;
+            Companion::MonEdit e;e.maxIvs=cfg.perfectIvs;e.zeroEvs=cfg.noEvs;
+            const auto bases=Companion::BasesFor(companionMetadata.personal,companionMetadata.gen5,mon.species,mon.form);
+            const int growth=companionMetadata.Stats(mon.species).growth;
+            int result=Companion::EDIT_BAD;
+            Companion::EditPartyMon(companionProfile,companionSnapshot.heartGoldSave,companionSnapshot.saveBase,ramRead,ramWrite,mon.slot,
+                [&](uint8_t* raw,size_t n){result=Companion::EditMon(raw,n,companionMetadata.gen5,bases,growth,e);return result==Companion::EDIT_OK;});
+            if(result==Companion::EDIT_OK)changed=true;
+            else if(result==Companion::EDIT_STATS||result==Companion::EDIT_EGG)
+            {keepRefused.push_back(mon.personality);fprintf(stderr,"[keep stats] party %d left as it is: %s\n",mon.slot,Companion::EditMessage(result));}
+        }
+        if(changed){fprintf(stderr,"[keep stats] party kept at%s%s\n",cfg.perfectIvs?" perfect IVs":"",cfg.noEvs?" no EVs":"");readCompanion(true);}
     };
     // The money a step either way through 0, 1,000, 5,000 ... 999,999; a bag item's count a step (1 to
     // 9 by one, then tens, then 999).
@@ -11503,6 +11577,7 @@ int main(int argc, char** argv)
             Achievements::DoFrame(); // (on this thread: it reads the game's memory)
             exclusives.DoFrame();
             hmAnywhere.DoFrame(*nds);
+            expAll.DoFrame(*nds);
             bb2MegaCamera.DoFrame();
             const int avail = nds->SPU.GetOutputSize();
             if (avail > 0)
@@ -13725,7 +13800,7 @@ int main(int argc, char** argv)
                 {
                     cheats.Toggle((size_t)(id-M_CHEAT0));
                     cheats.Apply(nds->AREngine);
-                    Achievements::SetCheats(cheats.On()>0 || exclusives.on);
+                    Achievements::SetCheats(cheatsInUse());
                 }
             }
             else if(id >= M_BACKUP0 && id-M_BACKUP0 < (int)saveBackups.size())
@@ -13754,7 +13829,7 @@ int main(int argc, char** argv)
             case M_CINFO: goPage(PAGE_CINFO,-1);hit=-1;break;
             case M_CDETAIL_TOGGLE:
                 if(cheatDetail>=0 && cheatDetail<(int)cheats.items.size())
-                {cheats.Toggle((size_t)cheatDetail);cheats.Apply(nds->AREngine);Achievements::SetCheats(cheats.On()>0 || exclusives.on);}
+                {cheats.Toggle((size_t)cheatDetail);cheats.Apply(nds->AREngine);Achievements::SetCheats(cheatsInUse());}
                 break;
             case M_BACKUPS:
                 saveBackups=SaveBackups::List(opt.save);restoreChoice=-1;goPage(PAGE_BACKUPS,-1);hit=-1;break;
@@ -13781,13 +13856,28 @@ int main(int argc, char** argv)
             case M_HMANYWHERE:
                 hmAnywhere.on = cfg.hmAnywhere = !hmAnywhere.on;
                 cfg.Save(opt.config);
-                Achievements::SetCheats(cheats.On() > 0 || exclusives.on || hmAnywhere.on);
+                Achievements::SetCheats(cheatsInUse());
+                break;
+            case M_EXPALL:
+                expAll.on = cfg.expAll = !expAll.on;
+                cfg.Save(opt.config);
+                Achievements::SetCheats(cheatsInUse());
+                break;
+            case M_PERFECTIVS:
+                cfg.perfectIvs = !cfg.perfectIvs;
+                cfg.Save(opt.config);
+                Achievements::SetCheats(cheatsInUse());
+                break;
+            case M_NOEVS:
+                cfg.noEvs = !cfg.noEvs;
+                cfg.Save(opt.config);
+                Achievements::SetCheats(cheatsInUse());
                 break;
             case M_BOTHVER:
                 // (Achievements are not followed while it is on, as with a cheat: the other
                 // version's Pokemon are for the other version's players.)
                 exclusives.on = cfg.bothVersions = !exclusives.on;
-                Achievements::SetCheats(cheats.On() > 0 || exclusives.on);
+                Achievements::SetCheats(cheatsInUse());
                 break;
             case M_EXTRAS:goPage(PAGE_EXTRAS,M_EXTRA0);hit=-1;break;
             case M_QUICK_ACTIONS:goPage(PAGE_QUICK_ACTIONS,M_OPEN_PC);hit=-1;break;
@@ -13854,6 +13944,7 @@ int main(int argc, char** argv)
             case M_SPOILERS: cfg.spoilersShown = !cfg.spoilersShown; cfg.Save(opt.config); break;
             case M_ZOOM:cfg.zoom=!cfg.zoom;cfg.Save(opt.config);break;
             case M_ZOOM_TEXT:cfg.zoomText=!cfg.zoomText;cfg.Save(opt.config);break;
+            case M_BATTLEZOOM:cfg.battleZoom=((cfg.battleZoom+(dir<0?-1:1))%3+3)%3;cfg.Save(opt.config);break;
             case M_CLOCK_SHIFT:
                 cfg.clockShift=(cfg.clockShift+(dir<0?kClockShiftCount-1:1))%kClockShiftCount;
                 g_clockShift=cfg.clockShift;SetClock(*nds,false);cfg.Save(opt.config);break;
@@ -15108,6 +15199,20 @@ int main(int argc, char** argv)
                 freeFlight.zoom += ((freeFlight.on && onField ? 1.7f : 1.0f) - freeFlight.zoom) * 0.06f;
                 if (std::fabs(freeFlight.zoom - 1.0f) < 0.005f) freeFlight.zoom = 1.0f;
                 melonDS::Wide.Zoom = testZoom > 1 ? (onField ? testZoom : 1.0f) : std::max(dsZoom.zoom, freeFlight.zoom);
+                // BATTLE ZOOM (Black, White, Black 2, White 2: their battle's main function, BtlMain_ProcMain, running): the
+                // battle drawn further out, eased in as it starts, straight back to 1x as it ends (the screen is dark then).
+                // (Tests: SSR_TEST_BATTLE_ZOOM=1.3 for that step.)
+                {
+                    static const float testBattleZoom = getenv("SSR_TEST_BATTLE_ZOOM") ? std::max(1.0f, (float)atof(getenv("SSR_TEST_BATTLE_ZOOM"))) : 1.0f;
+                    static float battleZoomNow = 1.0f;
+                    static const float steps[3] = { 1.0f, 1.25f, 1.5f };
+                    const bool inBattle = wantWide && funcWatchOn && !pt.on && funcWatch.Ran(bw2.battle, 2);
+                    const float target = !inBattle ? 1.0f : testBattleZoom > 1 ? testBattleZoom : steps[std::clamp(cfg.battleZoom, 0, 2)];
+                    if (!inBattle) battleZoomNow = 1.0f;
+                    else if (!paused) battleZoomNow += (target - battleZoomNow) * 0.12f;
+                    if (std::fabs(battleZoomNow - target) < 0.003f) battleZoomNow = target;
+                    if (battleZoomNow > 1.0f) melonDS::Wide.Zoom = std::max(melonDS::Wide.Zoom, battleZoomNow);
+                }
                 melonDS::Wide.LookX = dsZoom.lookX;
                 melonDS::Wide.LookY = dsZoom.lookY;
             }
@@ -15167,14 +15272,14 @@ int main(int argc, char** argv)
                     return;
                 }
             }
-            // (Not while a battle goes on under the Bag, party, summary, or naming screens, nor in
-            // Platinum on the blank frames of the fades to and from them ("one-screen"): coming
-            // back, the foe stood in the middle of the screen for 300 frames and then glided out to
-            // its place again, as if the battle had just opened. The overworld after a battle resets it.)
-            else if ((!scene.name || (strcmp(scene.name, "battle-submenu") != 0 && strcmp(scene.name, "summary") != 0 &&
-                                      strcmp(scene.name, "naming") != 0)) &&
-                     !(pt.on && scene.name && (!strcmp(scene.name, "one-screen") ||
-                                               (funcWatchOn && funcWatch.Ran(pt.battle, 2)))))
+            // (Not in Platinum while its battle goes on under the Bag or the party ("battle-submenu"),
+            // nor on the blank frames of the fades to and from them ("one-screen"): coming back, the
+            // foe stood in the middle of the screen for 300 frames and then glided out to its place
+            // again, as if the battle had just opened. The overworld after a battle resets it.)
+            else if (!(pt.on && scene.name && (!strcmp(scene.name, "battle-submenu") || !strcmp(scene.name, "one-screen") ||
+                                                (funcWatchOn && funcWatch.Ran(pt.battle, 2)))) &&
+                     // (PR #320: nor under the Bag, the summary or a naming screen in HeartGold and SoulSilver.)
+                     !(scene.name && (!strcmp(scene.name, "battle-submenu") || !strcmp(scene.name, "summary") || !strcmp(scene.name, "naming"))))
                 battleWide.Reset();
             // (Not while the screen shows no 3D at all: its display off, or the 3D layer not
             // shown. Black 2 has that for a frame between CONTINUE and the season's screen, with
@@ -16366,6 +16471,64 @@ int main(int argc, char** argv)
             else if(st<0 || (!menu.open && ++flyWait>30)){flyJob=0;flySay("FLY CANCELLED - GAME SCENE CHANGED");}
         }
         if(!paused && companionProfile.supported && liveCompanionWanted() && frame%30==0)readCompanion();
+        if(!paused && frame%30==0)keepPartyStats(); // (PERFECT IVS, NO EVS)
+        // (SSR_TEST_PARTY: the party as read, each time it changes: EXP. ALL, PERFECT IVS and NO EVS tests.)
+        static const bool testParty=getenv("SSR_TEST_PARTY")!=nullptr;
+        if(testParty && !paused && frame%60==0 && companionProfile.supported)
+        {
+            static std::string lastParty;
+            readCompanion(true);
+            // (SSR_TEST_CLONE_PARTY=n: the first Pokemon copied into slots 2 to n once, for a party to share Exp. with.)
+            static const int clone=getenv("SSR_TEST_CLONE_PARTY")?atoi(getenv("SSR_TEST_CLONE_PARTY")):0;
+            static bool cloned=false;
+            static const unsigned cloneAt=getenv("SSR_TEST_CLONE_AT")?(unsigned)atoi(getenv("SSR_TEST_CLONE_AT")):0;
+            static const unsigned firstSeen=frame;
+            // (SSR_TEST_CLONE_AT=-1: once the first Pokemon's Exp. has gone up, a battle won.)
+            static uint32_t firstExp=0;if(!firstExp&&!companionSnapshot.party.empty())firstExp=companionSnapshot.party[0].experience;
+            const bool afterExp=getenv("SSR_TEST_CLONE_AT")&&atoi(getenv("SSR_TEST_CLONE_AT"))<0;
+            const bool cloneNow=afterExp?(!companionSnapshot.party.empty()&&companionSnapshot.party[0].experience!=firstExp):frame-firstSeen>=cloneAt;
+            if(clone>1&&clone<=6&&!cloned&&cloneNow&&companionSnapshot.saveBase&&!companionSnapshot.party.empty()&&!companionSnapshot.heartGoldSave)
+            {
+                const int stride=companionProfile.gen5?0xDC:0xEC;
+                const uint32_t at=companionSnapshot.saveBase+companionProfile.party;
+                std::vector<uint8_t> first(stride);
+                if(ramRead(at+8,first.data(),stride))
+                {
+                    for(int i=1;i<clone;i++)ramWrite(at+8+(uint32_t)i*stride,first.data(),stride);
+                    const uint32_t n=(uint32_t)clone;ramWrite(at+4,&n,4);
+                    fprintf(stderr,"[test party] the first Pokemon copied: %d in the party\n",clone);
+                    // (SSR_TEST_EGG_SLOT=k: that copy made an egg: block B's IV word, bit 30, its checksum again.)
+                    const int eggSlot=getenv("SSR_TEST_EGG_SLOT")?atoi(getenv("SSR_TEST_EGG_SLOT")):-1;
+                    std::vector<uint8_t> raw(stride);
+                    const uint32_t ea=at+8+(uint32_t)eggSlot*stride;
+                    if(eggSlot>0&&eggSlot<clone&&ramRead(ea,raw.data(),stride))
+                    {
+                        static const char* orders[]={"ABCD","ABDC","ACBD","ACDB","ADBC","ADCB","BACD","BADC","BCAD","BCDA","BDAC","BDCA",
+                            "CABD","CADB","CBAD","CBDA","CDAB","CDBA","DABC","DACB","DBAC","DBCA","DCAB","DCBA"};
+                        const uint32_t pid=Companion::U32(raw.data());
+                        Companion::Bytes blocks=Companion::Crypt(raw.data()+8,128,Companion::U16(raw.data()+6));
+                        const char* o=orders[((pid>>13)&31)%24];int bp=0;for(int i=0;i<4;i++)if(o[i]=='B')bp=i;
+                        uint8_t* B=blocks.data()+bp*32;const uint32_t iv=Companion::U32(B+16)|0x40000000u;
+                        B[16]=(uint8_t)iv;B[17]=(uint8_t)(iv>>8);B[18]=(uint8_t)(iv>>16);B[19]=(uint8_t)(iv>>24);
+                        uint16_t sum=0;for(int i=0;i<128;i+=2)sum+=Companion::U16(blocks.data()+i);
+                        raw[6]=(uint8_t)sum;raw[7]=(uint8_t)(sum>>8);
+                        const Companion::Bytes enc=Companion::Crypt(blocks.data(),128,sum);
+                        memcpy(raw.data()+8,enc.data(),128);
+                        ramWrite(ea,raw.data(),stride);
+                        fprintf(stderr,"[test party] slot %d made an egg\n",eggSlot);
+                    }
+                }
+                cloned=true;readCompanion(true);
+            }
+            std::string s;
+            for(const Companion::Mon& m:companionSnapshot.party)
+            {
+                int ivMin=31,evSum=0;for(int i=0;i<6;i++){ivMin=std::min(ivMin,m.iv[i]);evSum+=m.ev[i];}
+                char b[200];snprintf(b,sizeof b," [%d #%d L%d exp %u hp %d/%d%s ivmin %d evs %d atk %d]",m.slot,m.species,m.level,(unsigned)m.experience,m.hp,m.maxHp,m.egg?" EGG":"",ivMin,evSum,m.stats[1]);
+                s+=b;
+            }
+            if(s!=lastParty){fprintf(stderr,"[test party] frame %u:%s\n",frame,s.c_str());lastParty=s;}
+        }
         if(!paused && cfg.rewindMb && !opt.lockstep && frame%60==0)
         {
             try
@@ -16941,7 +17104,7 @@ int main(int argc, char** argv)
                     memcpy(blob->data(), &frame, 4);
                     memcpy(blob->data() + 4, st.Buffer(), st.Length());
                     writing = true;
-                    std::thread([blob, path = battleRetryState, at = frame]() {
+                    RunInBackground([blob, path = battleRetryState, at = frame]() {
                         const bool kept = StateSlots::Save(path, [&](const std::string& temporary) {
                             FILE* f = fopen(temporary.c_str(), "wb");
                             if (!f) return false;
@@ -16951,7 +17114,7 @@ int main(int argc, char** argv)
                         });
                         fprintf(stderr, "[battle-retry] %s frame=%u\n", kept ? "kept" : "failed", at);
                         writing = false;
-                    }).detach();
+                    });
                 }
             }
         }

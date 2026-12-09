@@ -4,6 +4,9 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <system_error>
+#include <vector>
 #include "thirdparty/stb_image.h" // (its inflate, built where the list's pictures are read)
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #define STB_IMAGE_WRITE_STATIC
@@ -159,6 +162,28 @@ bool ZipRomUnpack(const std::string& zip, std::string& made, std::string& why)
         const size_t slash = name.find_last_of("/\\");
         const std::string target = dir + "/" + (slash == std::string::npos ? name : name.substr(slash + 1));
         if (FILE* there = fopen(target.c_str(), "rb")) { fclose(there); add(target); continue; }
+        // (The same ROM under another name in that folder, e.g. "LeafGreen.gba" beside "Pokemon - LeafGreen (USA).zip":
+        // that one counts, and no second copy is made, which listed the game twice.)
+        {
+            std::string same;
+            std::error_code ec;
+            const std::string ext = low.substr(low.size() - 4);
+            for (const auto& o : std::filesystem::directory_iterator(std::filesystem::u8path(dir), std::filesystem::directory_options::skip_permission_denied, ec))
+            {
+                std::error_code fec;
+                if (!o.is_regular_file(fec) || o.file_size(fec) != usize || fec) continue;
+                std::string on = o.path().filename().u8string();
+                for (char& c : on) c = (char)tolower((unsigned char)c);
+                if (on.size() < 5 || on.compare(on.size() - 4, 4, ext) != 0) continue;
+                FILE* of = fopen(o.path().u8string().c_str(), "rb");
+                if (!of) continue;
+                std::vector<unsigned char> other(usize);
+                const bool got = fread(other.data(), 1, other.size(), of) == other.size();
+                fclose(of);
+                if (got && Crc(other.data(), other.size()) == crc) { same = o.path().u8string(); break; }
+            }
+            if (!same.empty()) { add(same); continue; }
+        }
         if (method != 0 && method != 8) { why = "squeezed in a way this cannot unpack (not deflate)"; continue; }
         if (usize == 0 || usize > (1u << 30) || csize > (1u << 30)) { why = "a ROM in it is too large"; continue; }
         unsigned char lh[30];

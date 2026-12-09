@@ -40,6 +40,22 @@ inline std::string Folder(const std::string& code)
          : c == "IRA" ? "fulldex-native-white" : "fulldex-native-black";
 }
 
+// The game's library as it can be loaded: on Android a copy in the app's own internal storage (Android loads code
+// only from there), elsewhere where it is.
+inline std::string LoadPath(const std::string& lib)
+{
+#ifdef SSR_ANDROID_NATIVE_DS
+    std::error_code ec;
+    if (const char* in = SDL_AndroidGetInternalStoragePath())
+    {
+        const std::filesystem::path to = std::filesystem::path(in) / "native" / std::filesystem::path(lib).filename();
+        std::filesystem::create_directories(to.parent_path(), ec);
+        if (std::filesystem::copy_file(lib, to, std::filesystem::copy_options::overwrite_existing, ec)) return to.string();
+    }
+#endif
+    return lib;
+}
+
 // Platinum, HeartGold, SoulSilver: libntr's games, played through ntr_main (an iPhone's)
 inline bool Ntr(const std::string& code)
 {
@@ -93,8 +109,10 @@ inline std::string Lib(const std::string& appDir, const Launcher::Game& g)
     // (Black and White: eidos's host is the one in this program; an iPhone's Platinum, HeartGold and SoulSilver too:
     // their frameworks hold all of the game. A Mac's run as programs of their own, native_pc_mac.h)
     if (g.platform != Launcher::DS || g.code.size() != 4) return "";
-#if defined(SSR_ANDROID_NATIVE_DS)
-    if (!Ntr(g.code)) return "";   // (Black and White: not yet on Android)
+#if defined(SSR_ANDROID_NATIVE_DS) && defined(SSR_ANDROID_NATIVE_BW)
+    if (g.code.compare(0, 3, "IRB") && g.code.compare(0, 3, "IRA") && !Ntr(g.code)) return "";
+#elif defined(SSR_ANDROID_NATIVE_DS)
+    if (!Ntr(g.code)) return "";   // (Black and White: eidos's host not in this FullDex for Android)
 #elif defined(SSR_IOS_NATIVE_DS)
     if (g.code.compare(0, 3, "IRB") && g.code.compare(0, 3, "IRA") && !Ntr(g.code)) return "";
 #else
@@ -194,8 +212,8 @@ inline bool Play(const std::string& appDir, const std::string& lib, const Launch
 #if defined(SSR_IOS_NATIVE_DS) || defined(SSR_ANDROID_NATIVE_DS)
     if (Ntr(g.code)) return PlayNtr(dir, lib, g, save, lang);
 #endif
-#ifdef SSR_ANDROID_NATIVE_DS
-    return false;   // (Black and White: eidos's host is not in FullDex for Android yet)
+#if defined(SSR_ANDROID_NATIVE_DS) && !defined(SSR_ANDROID_NATIVE_BW)
+    return false;   // (Black and White: eidos's host is not in this FullDex for Android)
 #else
 #ifdef SSR_MAC_NATIVE_DS
     // (a Mac: a window as the emulator's, which the green button makes full screen; OpenGL 3.3 core, as the game asks)
@@ -211,7 +229,7 @@ inline bool Play(const std::string& appDir, const std::string& lib, const Launch
 #endif
     if (!w) { fprintf(stderr, "[native] no window for %s: %s\n", g.name.c_str(), SDL_GetError()); return false; }
     fprintf(stderr, "[native] %s: playing with %s\n", g.name.c_str(), lib.c_str());
-    const int code = eidos_fulldex_start(w, lib.c_str(), dir.c_str(), g.rom.c_str(), save.c_str(), lang, (dir + "/native.log").c_str());
+    const int code = eidos_fulldex_start(w, LoadPath(lib).c_str(), dir.c_str(), g.rom.c_str(), save.c_str(), lang, (dir + "/native.log").c_str());
     SDL_DestroyWindow(w);
     fprintf(stderr, "[native] %s ended (%d)%s\n", g.name.c_str(), code, code ? ": see ds/native/.../native.log" : "");
     return true;

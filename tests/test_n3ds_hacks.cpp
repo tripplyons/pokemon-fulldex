@@ -134,8 +134,17 @@ int main(int argc, char** argv)
     assert(gx->folder == (root / "3ds/0004000000055D00").string() && gl->folder == (root / "3ds/000400000E4C3100").string());
     assert(N3ds::SaveName(*gx) == "pokemonx.sav" && N3ds::SaveName(*gl) == "hack-pokemon-x-legacy.sav");
     assert(N3ds::IdOf(*gl) == "0004000000055D00" && N3ds::GameSave(*gl) == gl->folder + "/data/user/savedata/0004000000055D00/main");
-    // (A hack does not take its game's tile: Pokemon X's stays until its own dump is found.)
+    // (SHOW GAMES NOT INSTALLED off, the default: no tile for a game whose dump is not here, a hack's game too.)
     {
+        Launcher::ShowMissingGames() = false;
+        std::vector<Launcher::Game> onlyHack = { *gl };
+        Launcher::AddComingSoon(onlyHack);
+        N3ds::DropPlaceholders(onlyHack);
+        for (const Launcher::Game& g : onlyHack) assert(!g.comingSoon);
+    }
+    // (A hack does not take its game's tile: with SHOW GAMES NOT INSTALLED on, Pokemon X's stays until its own dump is found.)
+    {
+        Launcher::ShowMissingGames() = true;
         std::vector<Launcher::Game> onlyHack = { *gl };
         Launcher::AddComingSoon(onlyHack);
         N3ds::DropPlaceholders(onlyHack);
@@ -146,6 +155,7 @@ int main(int argc, char** argv)
         Launcher::AddComingSoon(both);
         N3ds::DropPlaceholders(both);
         for (const Launcher::Game& g : both) assert(!(g.comingSoon && g.code == "EKJA"));
+        Launcher::ShowMissingGames() = false;
     }
     const Launcher::Game hack = *gl;
     const fs::path folder = hack.folder;
