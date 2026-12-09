@@ -58,8 +58,19 @@ def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
           flush=True)
     srcs = [l.strip() for l in open(os.path.join(HGSS_DATA, "hgss_sources_%s.txt" % game)) if l.strip()]
     fl = flags(tree, pin, K, game, ndk); log = os.path.join(work, "compile_android_%s.log" % game)
-    # (The objects of other flags or another watch are kept apart: a source's time alone would not tell.)
-    key = hashlib.sha1(("\0".join(fl) + "\0" + "\0".join(names) + hgss_watch.HOOK_H).encode()).hexdigest()[:10]
+    # (The objects of other flags, another watch or other kit headers are kept apart: a source's time alone would not
+    # tell. The kit's headers hold code too, such as backup.h's save writes.)
+    kh = hashlib.sha1()
+    inc = os.path.join(K, "inc")
+    for d, dirs, files in sorted(os.walk(inc)):
+        dirs.sort()
+        for n in sorted(files):
+            p = os.path.join(d, n)
+            kh.update(os.path.relpath(p, inc).encode() + b"\0")
+            with open(p, "rb") as fh:
+                kh.update(fh.read())
+    key = hashlib.sha1(("\0".join(fl) + "\0" + "\0".join(names) + hgss_watch.HOOK_H + kh.hexdigest()).encode()
+                       ).hexdigest()[:10]
     out = os.path.join(work, "obj_android_%s_%s" % (game, key)); os.makedirs(out, exist_ok=True)
     def one(rel):
         src = os.path.join(tree, rel); obj = os.path.join(out, rel.replace("/", "_") + ".o")

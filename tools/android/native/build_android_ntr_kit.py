@@ -153,6 +153,20 @@ static inline FILE *FD_SaveOpenRw(void) {
     fclose(f);
   }
   return fopen(SAVE_BIN_FILE_PATH, "rb+");
+}
+#include <errno.h>
+/* FULLDEX_SAVE_RESULT: a save write that fails is the card's failure (card_common.c), and the game shows its save
+   error, not a crash on a null FILE */
+void FD_CardWriteResult(const char *path, int err);
+static inline BOOL FD_SaveWrite(u32 dst, const void *src, u32 len) {
+  FILE *f = FD_SaveOpenRw();
+  int err = f ? 0 : (errno ? errno : EIO);
+  if (f) {
+    if (fseek(f, (long)dst, SEEK_SET) != 0 || fwrite(src, 1, len, f) != len) err = errno ? errno : EIO;
+    if (fclose(f) != 0 && !err) err = errno ? errno : EIO;
+  }
+  FD_CardWriteResult(SAVE_BIN_FILE_PATH, err);
+  return err == 0;
 }""",
         "FULLDEX_LAZYSAVE",
     )
@@ -183,13 +197,59 @@ static inline FILE *FD_SaveOpenRw(void) {
       free(buf);""",
         "no save yet reads as a blank flash",
     )
+    # CARDi_WriteBackup returns TRUE, CARDi_WriteAndVerifyBackup CARD_RESULT_SUCCESS (0, which as a BOOL is failure)
     s = rd(p)
-    if "backupFilePtr = fopen(SAVE_BIN_FILE_PATH, \"rb+\");" in s:
-        s = s.replace(
-            'backupFilePtr = fopen(SAVE_BIN_FILE_PATH, "rb+");',
-            "backupFilePtr = FD_SaveOpenRw();",
-        )
+    if "FD_SaveWrite(dst" not in s:
+        for ret in ("TRUE", "CARD_RESULT_SUCCESS"):
+            old = (
+                "    FILE * backupFilePtr;\n"
+                '    backupFilePtr = fopen(SAVE_BIN_FILE_PATH, "rb+");\n'
+                "    fseek(backupFilePtr, dst, SEEK_SET);\n"
+                "    fwrite(src, 1, len, backupFilePtr);\n"
+                "    fclose(backupFilePtr);\n"
+                "    if( callback != NULL )\n    {\n      callback(arg);\n    }\n"
+                f"    return {ret};\n"
+            )
+            if s.count(old) != 1:
+                sys.exit(f"{p}: expected 1 save write returning {ret}, found {s.count(old)}")
+            s = s.replace(
+                old,
+                "    BOOL fdOk = FD_SaveWrite(dst, src, len); /* FULLDEX_SAVE_RESULT */\n"
+                "    if( callback != NULL )\n    {\n      callback(arg);\n    }\n"
+                "    return fdOk;\n",
+            )
         wr(p, s)
+    p = os.path.join(libntr_dir, "libraries", "card", "src", "card_common.c")
+    s = rd(p)
+    if "FULLDEX_SAVE_RESULT" not in s:
+        wr(p, s.rstrip("\n") + "\n" + CARD_WRITE_RESULT)
+
+
+CARD_WRITE_RESULT = r"""
+#ifdef SDK_PORT
+/* FULLDEX_SAVE_RESULT: the port writes the save file itself (nitro/card/backup.h). A write that fails sets the card's
+   result as a card that does not answer would, so the game shows its save error ("The save data could not be
+   accessed" in HeartGold and SoulSilver). */
+#include <stdio.h>
+#include <string.h>
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
+void FD_CardWriteResult(const char *path, int err)
+{
+	CARDiCommon *const p = &cardi_common;
+	if (err)
+	{
+		fprintf(stderr, "[native] save write failed: %s: %s\n", path, strerror(err));
+#ifdef __ANDROID__
+		__android_log_print(ANDROID_LOG_ERROR, "fdnative", "save write failed: %s: %s", path, strerror(err));
+#endif
+	}
+	if (p->cmd)
+		p->cmd->result = err ? CARD_RESULT_NO_RESPONSE : CARD_RESULT_SUCCESS;
+}
+#endif
+"""
 
 
 FD_ROM_FS_C = r'''
