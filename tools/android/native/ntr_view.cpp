@@ -223,49 +223,113 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
     const bool windows = (dispcnt & 0x6000) || ((dispcnt & 0x8000) && e.objWin);
     const int brightMode = (e.masterBright >> 14) & 3;
     const uint32_t brightFactor = std::min(16, e.masterBright & 0x1F);
-    uint8_t lineMask[256];
-    for (int y = 0; y < 192; y++)
+    // The colour effect reads only the front layer, except when that is the 3D and the layer behind it is one
+    // the blend reaches (Composite's first test, Blend5). Only the front two can show either way, so the loop
+    // below stops as soon as it has what it needs. The layers to try, front to back, for each sprite priority
+    // (none, or 0-3): the four BGs in `order` with the sprite where its priority puts it, in front of every
+    // layer of the same or a larger priority number.
+    const bool backToo = fx.effect != 0 || (bg3d && (e.bldcnt & 0x3F00));
+    // The layers that can be put at all: off or hidden ones are left out of the sequence below (with the 3D standing
+    // in for BG0 where it is the one shown).
+    bool on[4];
+    for (int b = 0; b < 4; b++) on[b] = (b == 0 && bg3d) || bg[b];
+    int8_t seq[5][6];
+    for (int j = 0; j < 5; j++)
     {
-        const int row = e.topScreen ? 383 - y : 191 - y;
-        if (windows)
-            for (int x = 0; x < 256; x++) lineMask[x] = (uint8_t)WindowMask(e, x, y, ((size_t)row * 256 + x) * 4);
-        for (int x = 0; x < 256; x++)
+        const int op = j - 1;
+        int n = 0;
+        bool placed = op < 0;
+        for (int i = 3; i >= 0; i--)
         {
-            const size_t o = ((size_t)row * 256 + x) * 4;
-            const uint32_t mask = windows ? lineMask[x] : 0x3F;
-            // The sprite in front (one a pixel, as the DS's sprite line has), at its priority.
-            int objPrio = -1, front = 4;
-            uint32_t objColour = 0;
-            for (int j = 0; j < 4; j++)
-                if (obj[j] && obj[j][o + 3] > 25) { front = j; break; }
-            objPrioOut[y * 256 + x] = (uint8_t)front;
-            if (front < 4 && objOn && (mask & 0x10)) { objPrio = front; objColour = C6(obj[front] + o); }
-            uint32_t v1 = backdrop, v2 = backdrop;
-            uint8_t f1 = 0x20, f2 = 0x20;
-            auto put = [&](uint32_t c, uint8_t f) { v2 = v1; f2 = f1; v1 = c; f1 = f; };
-            for (int i = 0; i < 4; i++)
-            {
-                const int b = order[i];
-                if (objPrio > prio[b] && (i == 0 || objPrio <= prio[order[i - 1]]))
-                    put(objColour, 0x10);
-                if (!(mask & (1 << b))) continue;
-                if (b == 0 && bg3d)
-                {
-                    const uint32_t w = w3d[y * 256 + x], a8 = w >> 24;
-                    if (a8 > 25) put(w & 0xFFFFFF, (uint8_t)(0x40 | ((a8 * 31 + 127) / 255)));
-                }
-                else if (bg[b] && bg[b][o + 3] > 25)
-                    put(C6(bg[b] + o), (uint8_t)(1 << b));
-            }
-            if (objPrio >= 0 && objPrio <= prio[order[3]]) put(objColour, 0x10);
-            const uint32_t c = fx.Composite(mask, v1, f1, v2, f2);
-            if (preBright) preBright[y * 256 + x] = c;
-            // (MasterBright)
-            const uint32_t shown =
-                brightMode == 1 ? BrightUp(c, brightFactor, 0x0) : brightMode == 2 ? BrightDown(c, brightFactor, 0xF) : c;
-            out[y * 256 + x] = ToXrgb(shown);
-            flags[y * 256 + x] = f1;
+            if (!placed && prio[order[i]] >= op) { seq[j][n++] = -1; placed = true; }
+            if (on[order[i]]) seq[j][n++] = (int8_t)order[i];
         }
+        if (!placed) seq[j][n++] = -1;
+        while (n < 6) seq[j][n++] = -2;
+    }
+    // Two row loops: with a window, the mask a pixel at a time, and without, where every layer passes. Without, the
+    // test is out of the pixel loop and the mask the colour effect gets is 0x3F, so it never drops a layer either.
+    // Inside each, the layers behind the front one are only looked for when the effect can read them.
+    auto rows = [&]<bool kWin, bool kTwo, int kBright>()
+    {
+        constexpr int need = kTwo ? 2 : 1;
+        uint8_t lineMask[256];
+        for (int y = 0; y < 192; y++)
+        {
+            const int row = e.topScreen ? 383 - y : 191 - y;
+            if constexpr (kWin)
+                for (int x = 0; x < 256; x++) lineMask[x] = (uint8_t)WindowMask(e, x, y, ((size_t)row * 256 + x) * 4);
+            const size_t rowo = (size_t)row * 1024;
+            const uint32_t* wrow = w3d ? w3d + (size_t)y * 256 : nullptr; // read only while bg3d (w3d set)
+            const size_t outo = (size_t)y * 256;
+            for (int x = 0; x < 256; x++)
+            {
+                const size_t o = rowo + (size_t)x * 4;
+                const uint32_t mask = kWin ? lineMask[x] : 0x3F;
+                // The sprite in front (one a pixel, as the DS's sprite line has), at its priority.
+                int front = 4;
+                for (int j = 0; j < 4; j++)
+                    if (obj[j] && obj[j][o + 3] > 25) { front = j; break; }
+                objPrioOut[outo + x] = (uint8_t)front;
+                const bool sprite = front < 4 && objOn && (!kWin || (mask & 0x10));
+                uint32_t v1 = backdrop, v2 = backdrop;
+                uint8_t f1 = 0x20, f2 = 0x20;
+                int got = 0;
+                for (const int8_t* s = seq[sprite ? front + 1 : 0]; got < need; s++)
+                {
+                    const int b = *s;
+                    if (b == -2) break;
+                    if (b < 0)
+                    {
+                        if (!got) { v1 = C6(obj[front] + o); f1 = 0x10; }
+                        else { v2 = C6(obj[front] + o); f2 = 0x10; }
+                        got++;
+                    }
+                    else if (!kWin || (mask & (1u << b)))
+                    {
+                        if (b == 0 && bg3d)
+                        {
+                            const uint32_t w = wrow[x], a8 = w >> 24;
+                            if (a8 > 25)
+                            {
+                                if (!got) { v1 = w & 0xFFFFFF; f1 = (uint8_t)(0x40 | ((a8 * 31 + 127) / 255)); }
+                                else { v2 = w & 0xFFFFFF; f2 = (uint8_t)(0x40 | ((a8 * 31 + 127) / 255)); }
+                                got++;
+                            }
+                        }
+                        else if (bg[b][o + 3] > 25)
+                        {
+                            if (!got) { v1 = C6(bg[b] + o); f1 = (uint8_t)(1 << b); }
+                            else { v2 = C6(bg[b] + o); f2 = (uint8_t)(1 << b); }
+                            got++;
+                        }
+                    }
+                }
+                const uint32_t c = backToo ? fx.Composite(mask, v1, f1, v2, f2) : v1;
+                if (preBright) preBright[outo + x] = c;
+                // (MasterBright)
+                const uint32_t shown = kBright == 1 ? BrightUp(c, brightFactor, 0x0)
+                                     : kBright == 2 ? BrightDown(c, brightFactor, 0xF) : c;
+                out[outo + x] = ToXrgb(shown);
+                flags[outo + x] = f1;
+            }
+        }
+    };
+    // The master brightness is the same for every pixel: three pixel loops rather than one that tests it each time.
+    if (brightMode == 1)
+    {
+        if (windows) { if (backToo) rows.template operator()<true, true, 1>(); else rows.template operator()<true, false, 1>(); }
+        else { if (backToo) rows.template operator()<false, true, 1>(); else rows.template operator()<false, false, 1>(); }
+    }
+    else if (brightMode == 2)
+    {
+        if (windows) { if (backToo) rows.template operator()<true, true, 2>(); else rows.template operator()<true, false, 2>(); }
+        else { if (backToo) rows.template operator()<false, true, 2>(); else rows.template operator()<false, false, 2>(); }
+    }
+    else
+    {
+        if (windows) { if (backToo) rows.template operator()<true, true, 0>(); else rows.template operator()<true, false, 0>(); }
+        else { if (backToo) rows.template operator()<false, true, 0>(); else rows.template operator()<false, false, 0>(); }
     }
 }
 
