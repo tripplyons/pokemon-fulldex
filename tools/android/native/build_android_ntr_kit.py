@@ -1408,6 +1408,70 @@ def patch_sim_g3_lighting(libntr_dir):
     wr(p, s)
 
 
+# The DS shows a swapped 3D picture until the next swap. libsim draws the 3D straight into its framebuffer and cleared
+# it after each vblank that followed a swap, which is right only for a game that draws every vblank. HeartGold and
+# SoulSilver wait for two vblanks a frame; the field and battles swap through the swap request between them, but
+# screens that swap the 3D themselves (the Battle Factory's rentals, the move relearner, the Hall of Fame) swap
+# before the first, so their 3D was gone every other vblank. The clear now waits for the next 3D drawn, or for
+# the next swap's vblank when nothing was drawn.
+G3_KEEP = """/* FULLDEX_G3_KEEP: the 3D picture last swapped stays until the game draws the next */
+static bool s_fdG3Stale = false;
+extern "C" void FD_G3ClearStale(void) {
+  if (!s_fdG3Stale) return;
+  s_fdG3Stale = false;
+  glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+  glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+}
+
+void SIM_PostRenderVBlank() {
+  if (G3SIM_SwapBuffersCalledThisFrame()) {
+    s_fdG3Stale = true;
+    G3SIM_ResetSwapBuffersCall();
+  }"""
+
+
+def patch_g3_keep(libntr_dir):
+    src = os.path.join(libntr_dir, "libraries", "sim", "src")
+    p = os.path.join(src, "sim_main.cpp")
+    patch_once(
+        p,
+        """void SIM_PostRenderVBlank() {
+  if (G3SIM_SwapBuffersCalledThisFrame()) {
+    glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    G3SIM_ResetSwapBuffersCall();
+  }""",
+        G3_KEEP,
+        "FULLDEX_G3_KEEP:",
+    )
+    patch_once(
+        p,
+        "void *SIM_Render(void *arg) {\n",
+        "extern \"C\" void FD_G3ClearStale(void); /* FULLDEX_G3_KEEP_DECL */\n\nvoid *SIM_Render(void *arg) {\n",
+        "FULLDEX_G3_KEEP_DECL",
+    )
+    patch_once(
+        p,
+        "  g3State.FlushDrawCall();\n  g3State.DrawTransparentItems();\n",
+        "  g3State.FlushDrawCall();\n  g3State.DrawTransparentItems();\n"
+        "  if (G3SIM_SwapBuffersCalledThisFrame()) FD_G3ClearStale(); /* FULLDEX_G3_KEEP_EMPTY: a swap with no 3D */\n",
+        "FULLDEX_G3_KEEP_EMPTY",
+    )
+    patch_once(
+        os.path.join(src, "sim_g3_GlRenderer.cpp"),
+        "    size_t vertsCount = drawCall->GetRenderVertsCount();\n    if( vertsCount != 0 )\n    {\n",
+        "    size_t vertsCount = drawCall->GetRenderVertsCount();\n    if( vertsCount != 0 )\n    {\n"
+        "        FD_G3ClearStale(); /* FULLDEX_G3_KEEP_DRAW (sim_main.cpp) */\n",
+        "FULLDEX_G3_KEEP_DRAW",
+    )
+    patch_once(
+        os.path.join(src, "sim_g3_GlRenderer.cpp"),
+        "namespace SIM::G3 {\n",
+        "extern \"C\" void FD_G3ClearStale(void); /* FULLDEX_G3_KEEP_DECL (sim_main.cpp) */\n\nnamespace SIM::G3 {\n",
+        "FULLDEX_G3_KEEP_DECL",
+    )
+
+
 def patch_gx_bgcnt_c(libntr_dir):
     """The main engine's BG0, BG1 and BG2 tiles where the game puts them, all of BG VRAM's 512 KB.
 
@@ -1954,6 +2018,7 @@ def main():
     patch_fs_file_c(libntr_dir)
     patch_widescreen_single(libntr_dir)
     patch_sim_main_cpp(libntr_dir)
+    patch_g3_keep(libntr_dir)
     patch_sim_gui_cpp(libntr_dir)
     patch_sim_g3_lighting(libntr_dir)
     patch_gx_bgcnt_c(libntr_dir)
