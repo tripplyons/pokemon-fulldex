@@ -1527,6 +1527,61 @@ def patch_g2d_ncl_load_c(sub_root):
     )
 
 
+# A ring of pointers that frees each one 256 frees later (FULLDEX_DEFER_FREE).
+G2D_DEFER_FREE = """/* FULLDEX_DEFER_FREE */
+#include <stdlib.h>
+#define FD_DEFER_FREES 256
+static void *s_fdDeferredFrees[FD_DEFER_FREES];
+static unsigned s_fdDeferredNext;
+static void FdDeferFree (void *p)
+{
+    free(s_fdDeferredFrees[s_fdDeferredNext]);
+    s_fdDeferredFrees[s_fdDeferredNext] = p;
+    s_fdDeferredNext = (s_fdDeferredNext + 1) % FD_DEFER_FREES;
+}
+
+"""
+
+
+def patch_g2d_deferred_frees(sub_root):
+    """Unpacked cell banks, animation banks and character data freed 256 frees late.
+
+    libntrsystem's port unpacks each NCER, NANR and NCGR into its own malloc'd structures (64-bit pointers) and
+    free()s them as soon as the game frees the file's heap block (NNS_FndFreeToExpHeap). On the DS, freed heap data
+    stays readable until the heap hands the space out again, and the games draw from freed graphics: the Fly cut-in
+    frees its Pokémon's cell bank (FieldMoveCutIn_FreeMonResources) while that Pokémon's sprite, parked off the
+    screen, is still drawn each frame. Here the sprite read memory malloc had reused, and the game crashed in
+    DrawCellImpl_. Keeping the last 256 freed structures alive gives stale sprites their old, intact data.
+    """
+    load = os.path.join(sub_root, "libntrsystem", "libraries", "g2d", "src", "load")
+    for name, old, new in (
+        (
+            "g2d_NOB_load.c",
+            "static void WIN_FreeCellBank(NNSG2dCellDataBank * pCellBank)\n{\n"
+            "    free(pCellBank->pCellDataArrayHead);\n    free(pCellBank);\n",
+            "static void WIN_FreeCellBank(NNSG2dCellDataBank * pCellBank)\n{\n"
+            "    FdDeferFree(pCellBank->pCellDataArrayHead);\n    FdDeferFree(pCellBank);\n",
+        ),
+        (
+            "g2d_NAN_load.c",
+            "static void WIN_FreeAnimBank(NNSG2dAnimBankData * pAnimBank)\n{\n"
+            "    free(pAnimBank->pSequenceArrayHead);\n    free(pAnimBank->pFrameArrayHead);\n    free(pAnimBank);\n",
+            "static void WIN_FreeAnimBank(NNSG2dAnimBankData * pAnimBank)\n{\n"
+            "    FdDeferFree(pAnimBank->pSequenceArrayHead);\n    FdDeferFree(pAnimBank->pFrameArrayHead);\n"
+            "    FdDeferFree(pAnimBank);\n",
+        ),
+        (
+            "g2d_NCG_load.c",
+            "static void WIN_FreeCharData(NNSG2dCharacterData * pCharData)\n{\n    free(pCharData);\n",
+            "static void WIN_FreeCharData(NNSG2dCharacterData * pCharData)\n{\n    FdDeferFree(pCharData);\n",
+        ),
+    ):
+        p = os.path.join(load, name)
+        func = old.split("\n", 1)[0] + "\n"
+        patch_once(p, func, G2D_DEFER_FREE + func, "FULLDEX_DEFER_FREE")
+        patch_once(p, old, new, "FdDeferFree(p")
+
+
 def patch_sim_gui_cpp(libntr_dir):
     p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_gui.cpp")
     s = rd(p)
@@ -1872,6 +1927,7 @@ def main():
     patch_gx_vramcnt_c(libntr_dir)
     patch_sim_g2_direct_color(libntr_dir)
     patch_g2d_ncl_load_c(sub_root)
+    patch_g2d_deferred_frees(sub_root)
     patch_meson_android(sub_root)
 
     # Apply upstream's OpenGL ES 3.0 and iOS/Android touchpad + ntr_main patches
