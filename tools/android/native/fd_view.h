@@ -26,6 +26,12 @@ typedef struct FdEngineLayers {
   const uint8_t *bg[4];         /* null: the background is off */
   const uint8_t *obj[4];        /* sprites by priority */
   const uint8_t *objWin;        /* the sprite window */
+  /* For battles (battlewide.h): the scroll (libsim draws every line with the frame's), the engine's memory. */
+  uint16_t hofs[4], vofs[4];
+  const uint8_t *bgVram, *objVram; /* as the engine sees them: 512 / 256 KB for the main engine, 128 KB for the sub */
+  uint32_t bgVramSize, objVramSize;
+  const uint8_t *bgPltt, *objPltt; /* 0x200 bytes each */
+  const uint8_t *oam;              /* 0x400 bytes */
 } FdEngineLayers;
 
 /* The 3D world's width over the DS screen's (libsim widens its 3D projection and framebuffer by it). */

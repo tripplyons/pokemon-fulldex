@@ -4,7 +4,8 @@
  *
  * The layouts are FullDex's own code, as in upstream's native Black and White (eidos host/fdx_view.cpp):
  * frontend/scene_gen4.h (main.cpp's pickScene for SoulSilver and HeartGold, written by tools/native/make_scene_gen4.py),
- * merged.h (the picture made from the pieces) and gpucompose.h (drawn by the graphics chip). What main.cpp reads from
+ * merged.h (the picture made from the pieces), gpucompose.h (drawn by the graphics chip) and battlewide.h (the battle
+ * drawn out to the view's edges from the engine's own layers). What main.cpp reads from
  * melonDS comes from libsim instead:
  *   - the two screens with each pixel's layer: libsim's layer buffers composed here with melonDS's rules and colours
  *     (its 6-bit blending, its widening of the DS's 5-bit colours), as FullDex's layouts look for exact colours;
@@ -17,14 +18,17 @@
 #include "SDL.h" // fdx_sdl/, first on the include path: the part of SDL's renderer gpucompose.h draws with
 #include "scene_gen4.h"
 #include "gpucompose.h"
+#include "battlewide.h"
 #include "fd_view.h"
 
 #include <android/log.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <memory>
 #include <string>
@@ -126,8 +130,10 @@ inline uint32_t ToXrgb(uint32_t v)
 // of each pixel, by priority, inside the windows; their colour effect (ColorComposite); the master brightness. The
 // pixel's flag is melonDS's (merged.h, LayerClass): BG n 1 << n, sprites 0x10, the backdrop 0x20, 3D 0x40 | alpha.
 // mainEngine: engine A, whose BG0 can be the 3D. w3d: the 3D under this screen (6-bit colour, its 8-bit alpha in the
-// top byte), null for none. hide: layers left out (bit n BG n, 0x10 sprites: main.cpp's rc_hide_layers).
-void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint8_t hide, uint32_t* out, uint8_t* flags)
+// top byte), null for none. hide: layers left out (bit n BG n, 0x10 sprites: main.cpp's rc_hide_layers). objPrioOut:
+// the front sprite's priority at each pixel, 4 for none, windows aside (melonDS's ObjPrio, for battlewide.h).
+void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint8_t hide, uint32_t* out, uint8_t* flags,
+             uint8_t* objPrioOut)
 {
     const uint32_t dispcnt = e.dispcnt;
     const bool is3d = mainEngine && (dispcnt & 0x8);
@@ -180,11 +186,13 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
                 else mask = e.winout & 0x3F;
             }
             // The sprite in front (one a pixel, as the DS's sprite line has), at its priority.
-            int objPrio = -1;
+            int objPrio = -1, front = 4;
             uint32_t objColour = 0;
-            if (objOn && (mask & 0x10))
+            if (dispcnt & 0x1000)
                 for (int j = 0; j < 4; j++)
-                    if (e.obj[j] && e.obj[j][o + 3] > 25) { objPrio = j; objColour = C6(e.obj[j] + o); break; }
+                    if (e.obj[j] && e.obj[j][o + 3] > 25) { front = j; break; }
+            objPrioOut[y * 256 + x] = (uint8_t)front;
+            if (front < 4 && objOn && (mask & 0x10)) { objPrio = front; objColour = C6(e.obj[front] + o); }
             uint32_t v1 = backdrop, v2 = backdrop;
             uint8_t f1 = 0x20, f2 = 0x20;
             auto put = [&](uint32_t c, uint8_t f) { v2 = v1; f2 = f1; v1 = c; f1 = f; };
@@ -298,14 +306,21 @@ struct View
     FdEngineLayers eng[2] = {};
     bool engSet[2] = {};
     std::vector<uint32_t> px[2], wide, w3d;
-    std::vector<uint8_t> fl[2];
+    std::vector<uint8_t> fl[2], op[2];
     World world;
+    // Battles drawn out to the view's edges (main.cpp's takeWideImageNow): the top screen's engine as it drew this frame.
+    BattleWide battleWide;
+    WideImage battleImage;
+    uint16_t lineScroll[192][4][2] = {};
+    uint16_t lineBlend[192][3] = {};
+    uint8_t pal[0x400] = {};
     SDL_Renderer renderer;
     GpuCompositor* compositor = nullptr;
     SDL_Texture* worldTexture = nullptr;
     int outW = 0, outH = 0;
     uint32_t pictureFrame = 0;
     std::string dumpDir, lastName;
+    bool lastBattle = false;
     double tGrab = 0, tCompose = 0, tDraw = 0, tStart = 0;
     int timed = 0;
 
@@ -448,7 +463,9 @@ struct View
             const int s = l.topScreen ? 0 : 1;
             px[s].resize(256 * 192);
             fl[s].resize(256 * 192);
-            Compose(l, e == 0, e == 0 && haveWorld ? w3d.data() : nullptr, s == 0 ? picker->hideTop : 0, px[s].data(), fl[s].data());
+            op[e].resize(256 * 192);
+            Compose(l, e == 0, e == 0 && haveWorld ? w3d.data() : nullptr, s == 0 ? picker->hideTop : 0, px[s].data(),
+                    fl[s].data(), op[e].data());
         }
         for (int s = 0; s < 2; s++)
         {
@@ -481,6 +498,61 @@ struct View
             }
         }
 
+        // A battle drawn out to the view's edges from its own layers, in place of the edges smeared (main.cpp,
+        // takeWideImageNow). libsim draws a frame with one scroll and one blend for all its lines.
+        const WideImage* drawn = haveWorld ? &wi : nullptr;
+        bool battle = false;
+        if (scene.edgeFill && view.width >= 300)
+        {
+            const int tu = eng[0].topScreen ? 0 : 1;
+            const FdEngineLayers& t = eng[tu];
+            for (int y = 0; y < 192; y++)
+            {
+                for (int b = 0; b < 4; b++)
+                {
+                    lineScroll[y][b][0] = t.hofs[b];
+                    lineScroll[y][b][1] = t.vofs[b];
+                }
+                lineBlend[y][0] = t.bldcnt;
+                lineBlend[y][1] = t.bldy & 0x1F;
+                lineBlend[y][2] = t.masterBright;
+            }
+            if (t.bgPltt && t.objPltt)
+            {
+                memcpy(pal, t.bgPltt, 0x200);
+                memcpy(pal + 0x200, t.objPltt, 0x200);
+            }
+            BattleWide::Engine be;
+            be.frame = frame;
+            be.dispcnt = t.dispcnt;
+            for (int b = 0; b < 4; b++) be.bgcnt[b] = t.bgcnt[b];
+            be.winOut = (uint8_t)(t.winout & 0xFF);
+            be.bgVram = t.bgVram;
+            be.objVram = t.objVram;
+            be.bgVramSize = t.bgVramSize;
+            be.objVramSize = t.objVramSize;
+            be.objPrio = op[tu].data();
+            be.lineScroll = lineScroll;
+            be.lineBlend = lineBlend;
+            be.pal = t.bgPltt && t.objPltt ? pal : nullptr;
+            be.oam = t.oam;
+            const int extend = (int)std::ceil((view.width - 256.0f) / 2.0f);
+            if (battleWide.GrabEngine(be, screens[0], extend, drawn, view.width, tu))
+            {
+                battleWide.Render(battleImage);
+                scene.wide = true;
+                drawn = &battleImage;
+                battle = true;
+            }
+        }
+        else if (strcmp(scene.name, "battle-submenu") && strcmp(scene.name, "summary") && strcmp(scene.name, "naming"))
+            battleWide.Reset();
+        if (battle != lastBattle)
+        {
+            lastBattle = battle;
+            Log("frame %u: battle drawn to the edges %s", frame, battle ? "on" : "off");
+        }
+
         const double t2 = Now();
         // Drawn by the graphics chip, the world from its own texture.
         renderer.outW = winW;
@@ -503,7 +575,7 @@ struct View
         g.ColorMask(1, 1, 1, 1);
         g.BindFramebuffer(fdxgl::FRAMEBUFFER, 0);
         g.Viewport(0, 0, winW, winH);
-        compositor->Draw(scene, screens, winW, winH, false, haveWorld ? &wi : nullptr);
+        compositor->Draw(scene, screens, winW, winH, false, drawn);
         saved.Load();
         const double t3 = Now();
         // Where the view's time goes, every 600 of the game's frames (milliseconds a frame, and the frames a second).
@@ -531,6 +603,11 @@ struct View
             {
                 snprintf(path, sizeof path, "%s/world_%06u.ppm", dumpDir.c_str(), frame);
                 WritePpm(path, wide.data(), ww, 192);
+            }
+            if (battle && battleImage.pixels)
+            {
+                snprintf(path, sizeof path, "%s/battle_%06u.ppm", dumpDir.c_str(), frame);
+                WritePpm(path, battleImage.pixels, battleImage.w, battleImage.h);
             }
         }
     }

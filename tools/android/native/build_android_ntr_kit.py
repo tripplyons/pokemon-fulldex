@@ -1005,6 +1005,16 @@ extern "C" int FD_IsSingleLayout(void) { return s_SIM_config.screenLayout == SIM
     fe.obj[2] = isSub ? oam2sTex : oam2Tex;
     fe.obj[3] = isSub ? oam3sTex : oam3Tex;
     fe.objWin = isSub ? objWindowsTex : objWindowTex;
+    const u32 fdOfs[4] = { isSub ? s_reg_G2S_DB_BG0OFS : s_reg_G2_BG0OFS, isSub ? s_reg_G2S_DB_BG1OFS : s_reg_G2_BG1OFS,
+                           isSub ? s_reg_G2S_DB_BG2OFS : s_reg_G2_BG2OFS, isSub ? s_reg_G2S_DB_BG3OFS : s_reg_G2_BG3OFS };
+    for (int b = 0; b < 4; b++) { fe.hofs[b] = fdOfs[b] & 0x1FF; fe.vofs[b] = (fdOfs[b] >> 16) & 0x1FF; }
+    fe.bgVram = isSub ? s_HW_DB_BG_VRAM : s_HW_BG_VRAM;
+    fe.bgVramSize = isSub ? sizeof(s_HW_DB_BG_VRAM) : sizeof(s_HW_BG_VRAM);
+    fe.objVram = isSub ? s_HW_DB_OBJ_VRAM : s_HW_OBJ_VRAM;
+    fe.objVramSize = isSub ? sizeof(s_HW_DB_OBJ_VRAM) : sizeof(s_HW_OBJ_VRAM);
+    fe.bgPltt = isSub ? s_HW_DB_BG_PLTT : s_HW_BG_PLTT;
+    fe.objPltt = isSub ? s_HW_DB_OBJ_PLTT : s_HW_OBJ_PLTT;
+    fe.oam = isSub ? s_HW_DB_OAM : s_HW_OAM;
     FD_ViewEngine(isSub, &fe);
 #ifdef SDK_TRACY_ENABLE
     TracyCZoneEnd(ctx);
