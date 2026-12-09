@@ -844,6 +844,18 @@ static int FD_MapControllerBtn(Uint8 btn) {
   default: return -1;
   }
 }
+// FULLDEX_FF_INPUT: fast forward while the pad's right trigger (FullDex's FAST default, frontend/controls.h) or
+// left Shift (FullDex's keyboard default) is held. libsim's own frame cap key does the same with the swap interval
+// left off while held, so the swap no longer waits for the display: the game runs as fast as it can.
+static int s_fdFastForwardHeld = 0;
+extern "C" void FD_FastForwardHeld(int held) {
+  held = held ? 1 : 0;
+  if (held == s_fdFastForwardHeld) return;
+  s_fdFastForwardHeld = held;
+  SIM_SetFastForward(held);
+  SDL_GL_SetSwapInterval(held ? 0 : SIM_GetConfigPtr()->vsyncInterval);
+  fprintf(stderr, "[fdinput] fast forward %s\\n", held ? "on" : "off");
+}
 #endif
 """,
         "s_fdPads",
@@ -863,7 +875,7 @@ static int FD_MapControllerBtn(Uint8 btn) {
         lost = true;
       }
     }
-    if (lost) FD_ApplyControllerMask();
+    if (lost) { FD_FastForwardHeld(0); FD_ApplyControllerMask(); } /* (a pad removed while its trigger held) */
     const int joys = SDL_NumJoysticks();
     if (joys != s_fdJoyCount || lost) {
       s_fdJoyCount = joys;
@@ -936,6 +948,10 @@ static int FD_MapControllerBtn(Uint8 btn) {
     if (Event.type == SDL_CONTROLLERAXISMOTION) {
       const int dz = 10000;
       FdPad *pad = FD_PadFor(Event.caxis.which);
+      // (before the pad check: fast forward is not a DS button, and it should work on any pad SDL reports)
+      if (Event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
+        FD_FastForwardHeld(Event.caxis.value > 16383);
+      }
       if (!pad) {
       } else if (Event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
         pad->stick &= ~((1u << 4) | (1u << 5));
@@ -1046,6 +1062,35 @@ static int FD_MapControllerBtn(Uint8 btn) {
         "extern \"C\" void FD_PadBit(int bit, int down) {\n  if (bit < 0 || bit > 11) return;",
         "extern \"C\" void FD_PadBit(int bit, int down) {\n  if (bit < 0 || bit > 11) return;\n  FD_Merged_NoteKey(bit, down);",
         "FD_Merged_NoteKey(bit, down);",
+    )
+    # FULLDEX_FF_INPUT: FullDex's keyboard default for FAST, left Shift, holds fast forward too (adb can hold it with
+    # `input keycombination -t <ms> KEYCODE_SHIFT_LEFT KEYCODE_0`) and the cap key takes the same path, so its held
+    # state stays in one place.
+    patch_once(
+        si,
+        """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
+        SIM_SetFastForward(true);
+        SDL_GL_SetSwapInterval(0);
+      }""",
+        """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
+        FD_FastForwardHeld(1); /* FULLDEX_FF_INPUT */
+      } else if (keyRead == SDLK_LSHIFT) {
+        FD_FastForwardHeld(1);
+      }""",
+        "FULLDEX_FF_INPUT_KEYDOWN",
+    )
+    patch_once(
+        si,
+        """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
+        SIM_SetFastForward(false);
+        SDL_GL_SetSwapInterval(simConfig->vsyncInterval);
+      }""",
+        """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
+        FD_FastForwardHeld(0); /* FULLDEX_FF_INPUT */
+      } else if (keyRead == SDLK_LSHIFT) {
+        FD_FastForwardHeld(0);
+      }""",
+        "FULLDEX_FF_INPUT_KEYUP",
     )
 
 
@@ -1270,14 +1315,109 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
     patch_once(
         p,
         "    memset(bgtex, 0,\n",
-        """    const bool fdRepeat = s_fdRepeatVBlank && !SIM::GUI::IsGameLogicPaused() && /* FULLDEX_REPEAT_VBLANK */
+        """    const bool fdFf = sFastForward; /* FULLDEX_FF_SKIP: fast forward is held */
+    const bool fdViewOn = s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE && FD_ViewOn() &&
+                          !SIM::GUI::IsGameLogicPaused();
+    bool fdFfSkip = false;
+    if (fdFf) {
+      // While fast forward is held the game runs as fast as the device allows and only some pictures are made: one
+      // about every 55 ms (18 a second), on a vblank the game did not mark as the last picture again (a repeat shows
+      // the same picture). A vblank the game asked to capture into a VRAM bank is always made: the game reads that
+      // bank back, so skipping it would change what the game sees.
+      struct timespec fdFfTime;
+      clock_gettime(CLOCK_MONOTONIC, &fdFfTime);
+      const u64 fdFfNow = (u64)fdFfTime.tv_sec * 1000000000ull + (u64)fdFfTime.tv_nsec;
+      if (!s_fdFfWindow) {
+        s_fdFfWindow = fdFfNow;
+        s_fdFfShowDue = fdFfNow;
+      }
+      s_fdFfVBlanks++;
+      const bool fdCapture = (s_reg_GX_DISPCAPCNT & 0x80000000u) != 0;
+      if (fdViewOn && (fdCapture || (!s_fdRepeatVBlank && fdFfNow >= s_fdFfShowDue))) {
+        s_fdFfShowDue = fdFfNow + 55000000ull;
+        s_fdFfPictures++;
+      } else if (fdViewOn) {
+        fdFfSkip = true;
+      }
+    } else if (s_fdFfWindow) {
+      s_fdFfWindow = s_fdFfShowDue = s_fdFfVBlanks = s_fdFfPictures = 0;
+    }
+    const bool fdRepeat = !fdFf && s_fdRepeatVBlank && !SIM::GUI::IsGameLogicPaused() && /* FULLDEX_REPEAT_VBLANK */
                           s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE && FD_ViewOn() &&
                           FD_ViewRepeat(windowWidth, windowHeight);
     s_fdRepeatVBlank = 0;
-    if (!fdRepeat) {
+    if (!fdRepeat && !fdFfSkip) {
     memset(bgtex, 0,
 """,
         "FULLDEX_REPEAT_VBLANK */",
+    )
+    patch_once(
+        p,
+        "extern \"C\" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; s_fdSleptNs = 0; return n; }\n",
+        "extern \"C\" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; s_fdSleptNs = 0; return n; }\n"
+        "/* FULLDEX_FF_STATE: fast forward's picture budget and the vblanks and pictures since its last log line */\n"
+        "extern \"C\" void FD_FastForwardHeld(int held); /* FULLDEX_FF_INPUT: sim_Input.cpp's, with the swap interval */\n"
+        "static u64 s_fdFfWindow = 0;  /* when the log line's window began, 0 while fast forward is not held */\n"
+        "static u64 s_fdFfShowDue = 0; /* the time the next picture may be made */\n"
+        "static u64 s_fdFfVBlanks = 0;\n"
+        "static u64 s_fdFfPictures = 0;\n",
+        "FULLDEX_FF_STATE",
+    )
+    patch_once(
+        p,
+        """    SDL_GL_SwapWindow(window);
+
+    if(sChangeInternalResAfterRender) {""",
+        """    if (!fdFfSkip) SDL_GL_SwapWindow(window); /* FULLDEX_FF_SKIP: no picture made, nothing new to show */
+
+    if(sChangeInternalResAfterRender) {""",
+        "FULLDEX_FF_SKIP_SWAP",
+    )
+    patch_once(
+        p,
+        "    sFullFrameTime = frameNs;\n",
+        """    sFullFrameTime = frameNs;
+    if (s_fdFfWindow) { /* FULLDEX_FF_LOG: what fast forward did, every 2 s */
+      const u64 fdFfLogNow = (u64)curTime.tv_sec * 1000000000ull + (u64)curTime.tv_nsec;
+      const u64 fdFfElapsed = fdFfLogNow - s_fdFfWindow;
+      if (fdFfElapsed >= 2000000000ull) {
+        const double fdFfRate = (double)s_fdFfVBlanks * 1e9 / (double)fdFfElapsed;
+        fprintf(stderr, "ff: %.0f game vblanks a second (%.2fx), %.1f pictures a second\\n",
+                fdFfRate, fdFfRate / 60.0, (double)s_fdFfPictures * 1e9 / (double)fdFfElapsed);
+        s_fdFfWindow = fdFfLogNow;
+        s_fdFfVBlanks = s_fdFfPictures = 0;
+      }
+    }
+""",
+        "FULLDEX_FF_LOG",
+    )
+    # The window's back buffer is cleared twice after every swap, and the view draws the whole window over it: on a
+    # vblank fast forward does not show, neither clear is needed (the next picture drawn covers the window).
+    patch_once(
+        p,
+        """    s_numG3CommandsThisFrame = 0;
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);""",
+        """    s_numG3CommandsThisFrame = 0;
+    if (!fdFfSkip) { /* FULLDEX_FF_SKIP_CLEAR: no picture made */
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+    }""",
+        "FULLDEX_FF_SKIP_CLEAR",
+    )
+    patch_once(
+        p,
+        """    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+
+  } while (SIM::GUI::IsGameLogicPaused());""",
+        """    if (!fdFfSkip) { /* FULLDEX_FF_SKIP_CLEAR: no picture made */
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
+    }
+
+  } while (SIM::GUI::IsGameLogicPaused());""",
+        "FULLDEX_FF_SKIP_CLEAR_2",
     )
     patch_once(
         p,
