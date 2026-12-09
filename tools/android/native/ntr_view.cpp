@@ -126,6 +126,73 @@ inline uint32_t ToXrgb(uint32_t v)
     return ((r << 2) | (r >> 4)) << 16 | ((g << 2) | (g >> 4)) << 8 | ((b << 2) | (b >> 4));
 }
 
+// The parts of melonDS's compositing that Compose and the captured pictures' sides (SideColour) share.
+
+// The BGs back to front as libsim orders them: the larger priority number first, of two alike the larger BG number.
+void BgOrder(const FdEngineLayers& e, int prio[4], int order[4])
+{
+    for (int b = 0; b < 4; b++) prio[b] = e.bgcnt[b] & 3;
+    int left[4] = { prio[0], prio[1], prio[2], prio[3] };
+    for (int i = 0; i < 4; i++)
+    {
+        int best = 0, bestP = -1;
+        for (int b = 0; b < 4; b++)
+            if (left[b] >= 0 && left[b] >= bestP) { best = b; bestP = left[b]; }
+        order[i] = best;
+        left[best] = -1;
+    }
+}
+
+// The window mask at screen pixel (x, y) (melonDS's WindowMask): bits 0-3 the BGs, 4 the sprites, 5 colour effects.
+// o: the pixel's offset in the layer buffers, for the sprite window.
+inline uint32_t WindowMask(const FdEngineLayers& e, int x, int y, size_t o)
+{
+    const uint32_t dispcnt = e.dispcnt;
+    const bool win0 = dispcnt & 0x2000, win1 = dispcnt & 0x4000, winObj = (dispcnt & 0x8000) && e.objWin;
+    if (!win0 && !win1 && !winObj) return 0x3F;
+    auto inside = [x, y](uint16_t h, uint16_t v) {
+        const int x1 = h >> 8, x2 = h & 0xFF, y1 = v >> 8, y2 = v & 0xFF;
+        const bool inX = x1 <= x2 ? x >= x1 && x < x2 : x >= x1 || x < x2;
+        const bool inY = y1 <= y2 ? y >= y1 && y < y2 : y >= y1 || y < y2;
+        return inX && inY;
+    };
+    if (win0 && inside(e.win0h, e.win0v)) return e.winin & 0x3F;
+    if (win1 && inside(e.win1h, e.win1v)) return (e.winin >> 8) & 0x3F;
+    if (winObj && e.objWin[o + 3] > 25) return (e.winout >> 8) & 0x3F;
+    return e.winout & 0x3F;
+}
+
+// The colour effect (melonDS's ColorComposite) of the front layer (v1, flag f1) over the one behind it (v2, f2).
+struct Effects
+{
+    uint32_t bldcnt, effect, eva, evb, evy;
+    explicit Effects(const FdEngineLayers& e)
+        : bldcnt(e.bldcnt), effect((e.bldcnt >> 6) & 3), eva(std::min(16, e.bldalpha & 0x1F)),
+          evb(std::min(16, (e.bldalpha >> 8) & 0x1F)), evy(std::min(16, e.bldy & 0x1F)) {}
+
+    uint32_t Composite(uint32_t mask, uint32_t v1, uint8_t f1, uint32_t v2, uint8_t f2) const
+    {
+        const uint32_t target2 = (f2 & 0x40) ? 0x0100 : (uint32_t)f2 << 8;
+        if ((f1 & 0x40) && (bldcnt & target2)) return Blend5(v1, v2, f1 & 0x1F);
+        const uint32_t t1 = (f1 & 0x40) ? 0x01 : f1;
+        if ((bldcnt & t1) && (mask & 0x20))
+        {
+            if (effect == 1) { if (bldcnt & target2) return Blend4(v1, v2, eva, evb); }
+            else if (effect == 2) return BrightUp(v1, evy, 0x8);
+            else if (effect == 3) return BrightDown(v1, evy, 0x7);
+        }
+        return v1;
+    }
+};
+
+inline uint32_t MasterBright(const FdEngineLayers& e, uint32_t c)
+{
+    const int mode = (e.masterBright >> 14) & 3, factor = std::min(16, e.masterBright & 0x1F);
+    if (mode == 1) return BrightUp(c, factor, 0x0);
+    if (mode == 2) return BrightDown(c, factor, 0xF);
+    return c;
+}
+
 // One screen from an engine's layers, as melonDS's software renderer makes it (GPU2D_Soft.cpp): the two front layers
 // of each pixel, by priority, inside the windows; their colour effect (ColorComposite); the master brightness. The
 // pixel's flag is melonDS's (merged.h, LayerClass): BG n 1 << n, sprites 0x10, the backdrop 0x20, 3D 0x40 | alpha.
@@ -144,48 +211,17 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
         bg[b] = e.bg[b] && ((dispcnt >> (8 + b)) & 1) && !(hide & (1 << b)) ? e.bg[b] : nullptr;
     if (is3d) bg[0] = nullptr;
     const bool objOn = (dispcnt & 0x1000) && !(hide & 0x10);
-    // Back to front as libsim orders them: the larger priority number first, of two alike the larger BG number.
     int prio[4], order[4];
-    for (int b = 0; b < 4; b++) prio[b] = e.bgcnt[b] & 3;
-    {
-        int left[4] = { prio[0], prio[1], prio[2], prio[3] };
-        for (int i = 0; i < 4; i++)
-        {
-            int best = 0, bestP = -1;
-            for (int b = 0; b < 4; b++)
-                if (left[b] >= 0 && left[b] >= bestP) { best = b; bestP = left[b]; }
-            order[i] = best;
-            left[best] = -1;
-        }
-    }
-    const bool win0 = dispcnt & 0x2000, win1 = dispcnt & 0x4000, winObj = (dispcnt & 0x8000) && e.objWin;
-    const bool windows = win0 || win1 || winObj;
-    auto inside = [](uint16_t h, uint16_t v, int x, int y) {
-        const int x1 = h >> 8, x2 = h & 0xFF, y1 = v >> 8, y2 = v & 0xFF;
-        const bool inX = x1 <= x2 ? x >= x1 && x < x2 : x >= x1 || x < x2;
-        const bool inY = y1 <= y2 ? y >= y1 && y < y2 : y >= y1 || y < y2;
-        return inX && inY;
-    };
-    const uint32_t bldcnt = e.bldcnt, effect = (bldcnt >> 6) & 3;
-    const uint32_t eva = std::min(16, e.bldalpha & 0x1F), evb = std::min(16, (e.bldalpha >> 8) & 0x1F),
-                   evy = std::min(16, e.bldy & 0x1F);
+    BgOrder(e, prio, order);
+    const Effects fx(e);
     const uint32_t backdrop = Bgr555(e.backdrop);
-    const int mbMode = (e.masterBright >> 14) & 3, mbFactor = std::min(16, e.masterBright & 0x1F);
     for (int y = 0; y < 192; y++)
     {
         const int row = e.topScreen ? 383 - y : 191 - y;
         for (int x = 0; x < 256; x++)
         {
             const size_t o = ((size_t)row * 256 + x) * 4;
-            // The window mask (melonDS's WindowMask): bits 0-3 the BGs, 4 the sprites, 5 colour effects.
-            uint32_t mask = 0x3F;
-            if (windows)
-            {
-                if (win0 && inside(e.win0h, e.win0v, x, y)) mask = e.winin & 0x3F;
-                else if (win1 && inside(e.win1h, e.win1v, x, y)) mask = (e.winin >> 8) & 0x3F;
-                else if (winObj && e.objWin[o + 3] > 25) mask = (e.winout >> 8) & 0x3F;
-                else mask = e.winout & 0x3F;
-            }
+            const uint32_t mask = WindowMask(e, x, y, o);
             // The sprite in front (one a pixel, as the DS's sprite line has), at its priority.
             int objPrio = -1, front = 4;
             uint32_t objColour = 0;
@@ -212,28 +248,41 @@ void Compose(const FdEngineLayers& e, bool mainEngine, const uint32_t* w3d, uint
                     put(C6(bg[b] + o), (uint8_t)(1 << b));
             }
             if (objPrio >= 0 && objPrio <= prio[order[3]]) put(objColour, 0x10);
-            // melonDS's ColorComposite
-            uint32_t c = v1;
-            const uint32_t target2 = (f2 & 0x40) ? 0x0100 : (uint32_t)f2 << 8;
-            if ((f1 & 0x40) && (bldcnt & target2))
-                c = Blend5(v1, v2, f1 & 0x1F);
-            else
-            {
-                const uint32_t t1 = (f1 & 0x40) ? 0x01 : f1;
-                if ((bldcnt & t1) && (mask & 0x20))
-                {
-                    if (effect == 1) { if (bldcnt & target2) c = Blend4(v1, v2, eva, evb); }
-                    else if (effect == 2) c = BrightUp(v1, evy, 0x8);
-                    else if (effect == 3) c = BrightDown(v1, evy, 0x7);
-                }
-            }
+            const uint32_t c = fx.Composite(mask, v1, f1, v2, f2);
             if (preBright) preBright[y * 256 + x] = c;
-            if (mbMode == 1) c = BrightUp(c, mbFactor, 0x0);
-            else if (mbMode == 2) c = BrightDown(c, mbFactor, 0xF);
-            out[y * 256 + x] = ToXrgb(c);
+            out[y * 256 + x] = ToXrgb(MasterBright(e, c));
             flags[y * 256 + x] = f1;
         }
     }
+}
+
+// Engine A's picture beside the screen, before the master brightness, 6-bit, where only the 3D and pictures captured
+// wide (WideBank) go on: on row y, with the window of the screen's column edgeX beside it. w: the 3D there (6-bit
+// colour, 8-bit alpha in the top byte; 0 for none). bgPix: each BG's pixel there (BGR555, bit 15 set where drawn), 0
+// for a BG that does not go on.
+uint32_t SideColour(const FdEngineLayers& e, uint32_t w, const uint16_t bgPix[4], int edgeX, int y)
+{
+    const uint32_t dispcnt = e.dispcnt;
+    const bool bg3d = (dispcnt & 0x8) && (dispcnt & 0x100);
+    int prio[4], order[4];
+    BgOrder(e, prio, order);
+    const int row = e.topScreen ? 383 - y : 191 - y;
+    const uint32_t mask = WindowMask(e, edgeX, y, ((size_t)row * 256 + edgeX) * 4);
+    uint32_t v1 = Bgr555(e.backdrop), v2 = v1;
+    uint8_t f1 = 0x20, f2 = 0x20;
+    auto put = [&](uint32_t c, uint8_t f) { v2 = v1; f2 = f1; v1 = c; f1 = f; };
+    for (int i = 0; i < 4; i++)
+    {
+        const int b = order[i];
+        if (!(mask & (1 << b)) || !((dispcnt >> (8 + b)) & 1)) continue;
+        if (b == 0 && (dispcnt & 0x8))
+        {
+            if (bg3d && (w >> 24) > 25) put(w & 0xFFFFFF, (uint8_t)(0x40 | (((w >> 24) * 31 + 127) / 255)));
+        }
+        else if (bgPix[b] & 0x8000)
+            put(Bgr555(bgPix[b]), (uint8_t)(1 << b));
+    }
+    return Effects(e).Composite(mask, v1, f1, v2, f2);
 }
 
 // ---- display capture and VRAM display (melonDS's GPU2D_Soft.cpp, DoCapture and DrawScanline's display modes) ----
@@ -252,19 +301,54 @@ void VramDisplay(const FdEngineLayers& a, uint32_t* out)
         return;
     }
     const uint16_t* vram = (const uint16_t*)(a.lcdcVram + bank * 0x20000);
-    const int mbMode = (a.masterBright >> 14) & 3, mbFactor = std::min(16, a.masterBright & 0x1F);
-    for (int i = 0; i < 256 * 192; i++)
+    for (int i = 0; i < 256 * 192; i++) out[i] = ToXrgb(MasterBright(a, Bgr555(vram[i])));
+}
+
+// One pixel of a capture (DISPCAPCNT cap): source A, src (the picture before the master brightness, 6-bit, or with
+// from3D the 3D, its 8-bit alpha in the top byte); source B, vb (BGR555); or the two blended.
+inline uint16_t CapturePixel(uint32_t cap, uint32_t src, uint16_t vb)
+{
+    const int mode = (cap >> 29) & 3;
+    if (mode == 1) return vb;
+    uint32_t v, aA;
+    if (cap & (1u << 24))
     {
-        uint32_t c = Bgr555(vram[i]);
-        if (mbMode == 1) c = BrightUp(c, mbFactor, 0x0);
-        else if (mbMode == 2) c = BrightDown(c, mbFactor, 0xF);
-        out[i] = ToXrgb(c);
+        v = src & 0xFFFFFF;
+        aA = (src >> 24) > 25;
     }
+    else
+    {
+        v = src;
+        aA = 1;
+    }
+    const uint32_t rA = (v >> 1) & 0x1F, gA = (v >> 9) & 0x1F, bA = (v >> 17) & 0x1F;
+    if (mode == 0) return (uint16_t)(rA | gA << 5 | bA << 10 | aA << 15);
+    const uint32_t eva = std::min<uint32_t>(16, cap & 0x1F), evb = std::min<uint32_t>(16, (cap >> 8) & 0x1F);
+    const uint32_t rB = vb & 0x1F, gB = (vb >> 5) & 0x1F, bB = (vb >> 10) & 0x1F, aB = vb >> 15;
+    const uint32_t rD = std::min<uint32_t>(0x1F, (rA * aA * eva + rB * aB * evb + 8) >> 4);
+    const uint32_t gD = std::min<uint32_t>(0x1F, (gA * aA * eva + gB * aB * evb + 8) >> 4);
+    const uint32_t bD = std::min<uint32_t>(0x1F, (bA * aA * eva + bB * aB * evb + 8) >> 4);
+    const uint32_t aD = (eva ? aA : 0) | (evb ? aB : 0);
+    return (uint16_t)(rD | gD << 5 | bD << 10 | aD << 15);
+}
+
+// Where a capture's source B starts in its bank (DISPCAPCNT cap): the capture's own offset unless the screen shows
+// that bank, which it then reads from its start.
+inline uint32_t CaptureSrcBOffset(const FdEngineLayers& a, uint32_t cap)
+{
+    return ((a.dispcnt >> 16) & 3) != 2 ? ((cap >> 26) & 3) << 14 : 0;
+}
+
+// Source B's bank (null for none: the main-memory FIFO is not had, it reads zero).
+inline const uint16_t* CaptureSrcB(const FdEngineLayers& a, uint32_t cap)
+{
+    const int srcBank = (a.dispcnt >> 18) & 3;
+    return !(cap & (1u << 25)) && InLcdc(a, srcBank) ? (const uint16_t*)(a.lcdcVram + srcBank * 0x20000) : nullptr;
 }
 
 // One frame's capture by DISPCAPCNT (cap, its enable bit set) into its bank: source A the engine's picture before the
-// master brightness (pre, 6-bit) or its 3D (w3d, null for none); source B a VRAM bank (the main-memory FIFO is not
-// had: zero); or the two blended. Returns the bank written, -1 for none.
+// master brightness (pre, 6-bit) or its 3D (w3d, null for none); source B a VRAM bank; or the two blended. Returns
+// the bank written, -1 for none.
 int Capture(const FdEngineLayers& a, uint32_t cap, const uint32_t* pre, const uint32_t* w3d)
 {
     static const int kSize[4][2] = { { 128, 128 }, { 256, 64 }, { 256, 128 }, { 256, 192 } };
@@ -272,51 +356,15 @@ int Capture(const FdEngineLayers& a, uint32_t cap, const uint32_t* pre, const ui
     const int dest = (cap >> 16) & 3;
     if (!InLcdc(a, dest)) return -1;
     uint16_t* dst = (uint16_t*)(a.lcdcVram + dest * 0x20000);
-    const int srcBank = (a.dispcnt >> 18) & 3;
-    const uint16_t* srcB =
-        !(cap & (1u << 25)) && InLcdc(a, srcBank) ? (const uint16_t*)(a.lcdcVram + srcBank * 0x20000) : nullptr;
-    // (Source B's offset is the capture's own unless the screen shows that bank, which it then reads from its start.)
-    const uint32_t srcBOfs = ((a.dispcnt >> 16) & 3) != 2 ? ((cap >> 26) & 3) << 14 : 0;
+    const uint16_t* srcB = CaptureSrcB(a, cap);
+    const uint32_t srcBOfs = CaptureSrcBOffset(a, cap);
     const uint32_t dstOfs = ((cap >> 18) & 3) << 14;
-    const int mode = (cap >> 29) & 3;
-    const uint32_t eva = std::min<uint32_t>(16, cap & 0x1F), evb = std::min<uint32_t>(16, (cap >> 8) & 0x1F);
     const bool from3D = cap & (1u << 24);
     for (int y = 0; y < height; y++)
     {
         uint32_t d = (dstOfs + y * width) & 0xFFFF, b = (srcBOfs + y * 256) & 0xFFFF;
         for (int x = 0; x < width; x++, d = (d + 1) & 0xFFFF, b = (b + 1) & 0xFFFF)
-        {
-            const uint16_t vb = srcB ? srcB[b] : 0;
-            if (mode == 1)
-            {
-                dst[d] = vb;
-                continue;
-            }
-            uint32_t v, aA;
-            if (from3D)
-            {
-                const uint32_t w = w3d ? w3d[y * 256 + x] : 0;
-                v = w & 0xFFFFFF;
-                aA = (w >> 24) > 25;
-            }
-            else
-            {
-                v = pre[y * 256 + x];
-                aA = 1;
-            }
-            const uint32_t rA = (v >> 1) & 0x1F, gA = (v >> 9) & 0x1F, bA = (v >> 17) & 0x1F;
-            if (mode == 0)
-            {
-                dst[d] = (uint16_t)(rA | gA << 5 | bA << 10 | aA << 15);
-                continue;
-            }
-            const uint32_t rB = vb & 0x1F, gB = (vb >> 5) & 0x1F, bB = (vb >> 10) & 0x1F, aB = vb >> 15;
-            const uint32_t rD = std::min<uint32_t>(0x1F, (rA * aA * eva + rB * aB * evb + 8) >> 4);
-            const uint32_t gD = std::min<uint32_t>(0x1F, (gA * aA * eva + gB * aB * evb + 8) >> 4);
-            const uint32_t bD = std::min<uint32_t>(0x1F, (bA * aA * eva + bB * aB * evb + 8) >> 4);
-            const uint32_t aD = (eva ? aA : 0) | (evb ? aB : 0);
-            dst[d] = (uint16_t)(rD | gD << 5 | bD << 10 | aD << 15);
-        }
+            dst[d] = CapturePixel(cap, from3D ? (w3d ? w3d[y * 256 + x] : 0) : pre[y * 256 + x], srcB ? srcB[b] : 0);
     }
     return dest;
 }
@@ -394,6 +442,23 @@ struct View
     bool engSet[2] = {};
     std::vector<uint32_t> px[2], wide, w3d, pre;
     int lastCapState = 1 << 4;
+    // Captured pictures widened to the view. A capture takes in only the DS's 256 columns, but the view showed the
+    // picture wider, so with each whole-screen capture the view also keeps what it showed beside them (the 3D, and
+    // pictures captured wide). Where the top screen then shows that bank, as display mode 2 shows it or as a
+    // direct-colour BG2 or BG3 does unmoved, those sides are drawn beside it, not black bars. center: the bank as the
+    // capture left it, to tell whether the game has since written it another way.
+    struct WideBank
+    {
+        bool valid = false;
+        std::vector<uint16_t> side, center; // side: 192 rows of sideExtend columns left, then sideExtend right
+    };
+    WideBank wideBank[4];
+    int sideExtend = 0;                               // the view's columns each side of the screen's 256, 0: none
+    std::vector<uint32_t> w3dSide, preSide, capSides; // beside the screen, as WideBank::side: the 3D; the picture
+                                                      // before the master brightness (6-bit); what is shown there
+    std::vector<uint32_t> capWide;
+    WideImage capImage;
+    bool lastCapWide = false;
     std::vector<uint8_t> fl[2], op[2];
     World world;
     // Battles drawn out to the view's edges (main.cpp's takeWideImageNow): the top screen's engine as it drew this frame.
@@ -450,6 +515,65 @@ struct View
         if (!getcwd(cwd, sizeof cwd)) cwd[0] = 0;
         Log("FullDex's layouts for %s: %zu watched names, %zu applications (folder %s)%s%s", gameCode.c_str(),
             names.size(), Gen4Apps().size(), cwd, dumpDir.empty() ? "" : ", pictures in ", dumpDir.c_str());
+    }
+
+    // Whether bank n's wide copy is the bank as it is now (now: its 256x192 pixels).
+    bool BankCurrent(int n, const uint16_t* now) const
+    {
+        const WideBank& w = wideBank[n];
+        return w.valid && sideExtend && !memcmp(w.center.data(), now, 256 * 192 * 2);
+    }
+
+    // The bank whose wide copy engine A's BG b (2 or 3, a direct-colour bitmap) shows as captured, unmoved: nearly
+    // every pixel it draws is that capture's at the same place. -1 for none.
+    int BgShowsBank(const FdEngineLayers& a, int b) const
+    {
+        const uint32_t mode = a.dispcnt & 7;
+        const bool bitmap = b == 2 ? mode == 5 : mode >= 3 && mode <= 5;
+        if (!a.bg[b] || !((a.dispcnt >> (8 + b)) & 1) || !bitmap || (a.bgcnt[b] & 0x84) != 0x84) return -1;
+        for (int n = 0; n < 4; n++)
+        {
+            const WideBank& w = wideBank[n];
+            if (!w.valid || !sideExtend) continue;
+            int drawn = 0, same = 0;
+            for (int y = 0; y < 192; y += 3)
+            {
+                const int row = a.topScreen ? 383 - y : 191 - y;
+                for (int x = 0; x < 256; x += 5)
+                {
+                    const uint8_t* p = a.bg[b] + ((size_t)row * 256 + x) * 4;
+                    if (p[3] <= 25) continue;
+                    drawn++;
+                    const uint16_t c = w.center[y * 256 + x];
+                    if ((c & 0x8000) && C6(p) == Bgr555(c)) same++;
+                }
+            }
+            if (drawn >= 1000 && same * 100 >= drawn * 98) return n;
+        }
+        return -1;
+    }
+
+    // After a capture into dest: its wide copy, from the sides as the view showed them (preSide, w3dSide) and source
+    // B's sides (srcWide: its wide copy, or null for none; srcEdge: its 2 x 192 edge pixels then, left and right,
+    // which go on beside it where it has no wide copy; null for no source B). Only whole-screen captures are kept.
+    void CaptureSides(uint32_t cap, int dest, const uint16_t* srcWide, const uint16_t* srcEdge)
+    {
+        WideBank& w = wideBank[dest];
+        w.valid = false;
+        if (!sideExtend || ((cap >> 20) & 3) != 3 || ((cap >> 18) & 3) != 0) return;
+        const int sw2 = 2 * sideExtend;
+        const bool from3D = cap & (1u << 24);
+        w.side.resize((size_t)192 * sw2);
+        for (int y = 0; y < 192; y++)
+            for (int k = 0; k < sw2; k++)
+            {
+                const size_t i = (size_t)y * sw2 + k;
+                const uint16_t vb = srcWide ? srcWide[i] : srcEdge ? srcEdge[y * 2 + (k >= sideExtend)] : 0;
+                w.side[i] = CapturePixel(cap, from3D ? w3dSide[i] : preSide[i], vb);
+            }
+        const uint16_t* bank = (const uint16_t*)(eng[0].lcdcVram + dest * 0x20000);
+        w.center.assign(bank, bank + 256 * 192);
+        w.valid = true;
     }
 
     void WritePpm(const char* path, const uint32_t* px, int w, int h)
@@ -552,6 +676,63 @@ struct View
             }
         }
 
+        // Captured pictures widened (WideBank): beside the top screen, where engine A is there in a wide view.
+        int extend = view.width >= 300 && a.topScreen ? (int)std::ceil((view.width - 256.0f) / 2.0f) : 0;
+        if (extend > 384) extend = 0;
+        if (extend != sideExtend)
+        {
+            sideExtend = extend;
+            for (WideBank& w : wideBank) w.valid = false;
+        }
+        const int sw2 = 2 * extend;
+        const int dispModeA = (a.dispcnt >> 16) & 3;
+        int shownBank = -1, bgBank[4] = { -1, -1, -1, -1 };
+        if (extend && a.lcdcVram)
+        {
+            const int n = (a.dispcnt >> 18) & 3;
+            if (dispModeA == 2 && InLcdc(a, n) && BankCurrent(n, (const uint16_t*)(a.lcdcVram + n * 0x20000))) shownBank = n;
+            if (dispModeA == 1)
+                for (int b = 2; b < 4; b++) bgBank[b] = BgShowsBank(a, b);
+        }
+        const bool sideBgs = bgBank[2] >= 0 || bgBank[3] >= 0;
+        const bool capWideNow = shownBank >= 0 || sideBgs;
+        if (extend && (capWideNow || capture))
+        {
+            w3dSide.assign((size_t)192 * sw2, 0u);
+            preSide.resize((size_t)192 * sw2);
+            int cols[2 * 384];
+            for (int k = 0; k < sw2 && grabbed; k++)
+            {
+                const int bx = k < extend ? k - extend : 256 + k - extend;
+                cols[k] = std::clamp((int)MergedWideX(view.originX + (bx + 0.5f) * view.unit, ww, winW, winH), 0, ww - 1);
+            }
+            for (int y = 0; y < 192; y++)
+            {
+                const uint8_t* src = grabbed ? world.rgba.data() + (size_t)(191 - y) * ww * 4 : nullptr;
+                for (int k = 0; k < sw2; k++)
+                {
+                    const size_t i = (size_t)y * sw2 + k;
+                    if (src)
+                    {
+                        const uint8_t* p = src + cols[k] * 4;
+                        w3dSide[i] = (uint32_t)p[3] << 24 | (uint32_t)g_w6[p[2]] << 16 | (uint32_t)g_w6[p[1]] << 8 | g_w6[p[0]];
+                    }
+                    uint16_t bgPix[4] = {};
+                    for (int b = 2; b < 4; b++)
+                        if (bgBank[b] >= 0) bgPix[b] = wideBank[bgBank[b]].side[i];
+                    preSide[i] = SideColour(a, w3dSide[i], bgPix, k < extend ? 0 : 255, y);
+                }
+            }
+            // What the view shows there: display mode 2's bank, or the picture.
+            if (capWideNow)
+            {
+                capSides.resize((size_t)192 * sw2);
+                for (size_t i = 0; i < capSides.size(); i++)
+                    capSides[i] = 0xFF000000u |
+                        ToXrgb(MasterBright(a, shownBank >= 0 ? Bgr555(wideBank[shownBank].side[i]) : preSide[i]));
+            }
+        }
+
         // The two screens. (The top one without its strip's layers while the X menu is open: picker->hideTop, as
         // main.cpp's rc_hide_layers, from the last frame.)
         ScreenImage screens[2];
@@ -573,8 +754,24 @@ struct View
             int captured = -1;
             if (capture)
             {
+                // (Source B's wide copy, or its edge columns, as they were before the capture, which may write it.)
+                const uint16_t* srcB = CaptureSrcB(l, cap);
+                const int srcBank = (l.dispcnt >> 18) & 3;
+                const bool srcWide = srcB && CaptureSrcBOffset(l, cap) == 0 && BankCurrent(srcBank, srcB);
+                uint16_t srcEdge[2 * 192];
+                if (srcB)
+                    for (int y = 0; y < 192; y++)
+                    {
+                        const uint32_t b = (CaptureSrcBOffset(l, cap) + y * 256) & 0xFFFF;
+                        srcEdge[y * 2] = srcB[b];
+                        srcEdge[y * 2 + 1] = srcB[(b + 255) & 0xFFFF];
+                    }
                 captured = Capture(l, cap, pre.data(), grabbed ? w3d.data() : nullptr);
-                if (captured >= 0) g_fdCapturedBanks[captured] = 1;
+                if (captured >= 0)
+                {
+                    g_fdCapturedBanks[captured] = 1;
+                    CaptureSides(cap, captured, srcWide ? wideBank[srcBank].side.data() : nullptr, srcB ? srcEdge : nullptr);
+                }
                 if (*l.dispcapcnt == cap) *l.dispcapcnt = cap & ~0x80000000u;
             }
             const int capState = dispMode << 4 | (captured + 1);
@@ -666,6 +863,35 @@ struct View
         }
         else if (strcmp(scene.name, "battle-submenu") && strcmp(scene.name, "summary") && strcmp(scene.name, "naming"))
             battleWide.Reset();
+        // A captured picture on the top screen, with its sides (WideBank) beside it: the whole top screen, placed.
+        const bool capWideShown = capWideNow && !battle && scene.wide && !scene.items.empty() && scene.items[0].screen == 0;
+        if (capWideShown)
+        {
+            const int w = 256 + sw2;
+            capWide.resize((size_t)w * 192);
+            for (int y = 0; y < 192; y++)
+            {
+                uint32_t* row = capWide.data() + (size_t)y * w;
+                const uint32_t* side = capSides.data() + (size_t)y * sw2;
+                std::copy(side, side + extend, row);
+                for (int x = 0; x < 256; x++) row[extend + x] = 0xFF000000u | px[0][y * 256 + x];
+                std::copy(side + extend, side + sw2, row + extend + 256);
+            }
+            capImage = WideImage();
+            capImage.pixels = capWide.data();
+            capImage.w = w;
+            capImage.h = 192;
+            capImage.placed = true;
+            capImage.baseX = -extend;
+            drawn = &capImage;
+            scene.narrow = false;
+        }
+        if (capWideShown != lastCapWide && !paused)
+        {
+            lastCapWide = capWideShown;
+            Log("frame %u: captured picture drawn wide %s (display mode %d, bank %c; BG2 bank %d, BG3 bank %d)", frame,
+                capWideShown ? "on" : "off", dispModeA, 'A' + ((a.dispcnt >> 18) & 3), bgBank[2], bgBank[3]);
+        }
         if (battle != lastBattle)
         {
             lastBattle = battle;
@@ -738,6 +964,11 @@ struct View
                             l.bldalpha, l.bldy, l.masterBright, l.winin, l.winout, l.backdrop);
                 }
                 fclose(f);
+            }
+            if (capWideShown)
+            {
+                snprintf(path, sizeof path, "%s/capwide_%06u.ppm", dumpDir.c_str(), frame);
+                WritePpm(path, capWide.data(), capImage.w, capImage.h);
             }
             if (battle && battleImage.pixels)
             {
