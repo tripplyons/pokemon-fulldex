@@ -1053,6 +1053,7 @@ def patch_sim_main_cpp(libntr_dir):
     p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_main.cpp")
     wide_globals = r'''
 #include "fd_view.h"
+#include <errno.h>
 static int s_fdG3Width = SIM_NDS_SCREEN_WIDTH;
 static int s_fdG3Scale = 1;
 static int s_fdViewNow = 0; /* DrawEngine hands its layers to FullDex's view (fd_view.h) instead of drawing them */
@@ -1223,6 +1224,37 @@ extern "C" int FD_ViewDrawing(void) { return s_fdViewNow; }
       DrawEngine(TRUE);
     }""",
         "FD_ViewFrame(windowWidth, windowHeight, g3FrameBuffer",
+    )
+    # libsim's frame limit made each vblank at least 16.6 ms long. With the vblanks that only show the last picture
+    # again (FD_ViewRepeat) the game's two vblanks a frame differ in length, and a short one then slept the time a long
+    # one before it ran over. The vblanks' ends now keep to a schedule 16.6 ms apart; more than two vblanks behind, it
+    # starts again from now. The cap is the same: no vblank ends before its time.
+    patch_once(
+        p,
+        """      // 60 Fps
+      if (frameNs < 16600000) {
+        u64 frameTimeRemaining = 16600000 - frameNs;
+        u64 frameTimeRemainingMs = frameTimeRemaining / 1000000;
+        if (frameTimeRemainingMs > 1) {
+          SDL_Delay(frameTimeRemainingMs - 1);
+        }
+      }
+""",
+        """      // 60 Fps: each vblank ends on a schedule 16.6 ms apart (FULLDEX_VBLANK_SCHEDULE)
+      static u64 s_fdVBlankDue = 0;
+      const u64 fdNow = (u64)curTime.tv_sec * 1000000000ull + (u64)curTime.tv_nsec;
+      if (!s_fdVBlankDue || fdNow > s_fdVBlankDue + 2 * 16600000ull) {
+        s_fdVBlankDue = fdNow;
+      } else if (fdNow < s_fdVBlankDue) {
+        struct timespec fdDue;
+        fdDue.tv_sec = (time_t)(s_fdVBlankDue / 1000000000ull);
+        fdDue.tv_nsec = (long)(s_fdVBlankDue % 1000000000ull);
+        while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &fdDue, NULL) == EINTR) {
+        }
+      }
+      s_fdVBlankDue += 16600000ull;
+""",
+        "FULLDEX_VBLANK_SCHEDULE",
     )
     patch_once(
         p,
