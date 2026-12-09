@@ -747,13 +747,18 @@ struct View
 
     // The window drawn by the graphics chip from the scene, the screens, and the picture over them (drawn: the world
     // from its own texture, a battle drawn to the edges, a captured picture; null for none).
-    void DrawView(int winW, int winH, const ScreenImage* screens, const WideImage* drawn)
+    void DrawView(int winW, int winH, const ScreenImage* screens, const WideImage* drawn, bool reuse = false)
     {
         renderer.outW = winW;
         renderer.outH = winH;
         renderer.windowFbo = 0;
         renderer.target = nullptr;
-        if (!compositor) compositor = new GpuCompositor(&renderer);
+        if (!compositor)
+        {
+            compositor = new GpuCompositor(&renderer);
+            // (A vblank in which the game drew nothing new, Repeat, copies the picture composed last.)
+            compositor->KeepFrame = true;
+        }
         auto& g = fdxgl::gl();
         g.Disable(fdxgl::DEPTH_TEST);
         g.Disable(fdxgl::CULL_FACE);
@@ -762,7 +767,7 @@ struct View
         g.ColorMask(1, 1, 1, 1);
         g.BindFramebuffer(fdxgl::FRAMEBUFFER, 0);
         g.Viewport(0, 0, winW, winH);
-        compositor->Draw(scene, screens, winW, winH, false, drawn);
+        compositor->Draw(scene, screens, winW, winH, false, drawn, reuse);
     }
 
     // Where the view's time goes, every 600 vblanks: milliseconds a frame drawn whole, and a frame repeated (Repeat);
@@ -831,7 +836,7 @@ struct View
             drawn = &capImage;
             scene.narrow = false;
         }
-        DrawView(winW, winH, screens, drawn);
+        DrawView(winW, winH, screens, drawn, true);
         saved.Load();
         const double t1 = Now();
         Timing(0, 0, t1 - t0, t1, true);
