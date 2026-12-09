@@ -1158,6 +1158,11 @@ extern "C" int FD_ViewDrawing(void) { return s_fdViewNow; }
 static int s_fdRepeatVBlank = 0;
 extern "C" void FD_RepeatNextVBlank(void) { s_fdRepeatVBlank = 1; }
 /* The time the frame schedule slept (the 16.6 ms vblank schedule): the view's timing log shows it, the time to spare. */
+/* The vblank before this one ended after its time on the schedule. A vblank that only shows the last picture again is
+   then not presented: the screen already shows that picture, and waiting for the display's next refresh to show it a
+   second time would put the game a refresh further behind (a picture that takes 17 to 33 ms then costs three
+   refreshes a game frame, 40 vblanks a second; without the second present it costs two, the game's full speed). */
+static bool s_fdLate = false;
 static u64 s_fdSleptNs = 0;
 extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; s_fdSleptNs = 0; return n; }
 '''
@@ -1345,6 +1350,7 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
         """      // 60 Fps: each vblank ends on a schedule 16.6 ms apart (FULLDEX_VBLANK_SCHEDULE)
       static u64 s_fdVBlankDue = 0;
       const u64 fdNow = (u64)curTime.tv_sec * 1000000000ull + (u64)curTime.tv_nsec;
+      s_fdLate = s_fdVBlankDue && fdNow > s_fdVBlankDue;
       if (!s_fdVBlankDue || fdNow > s_fdVBlankDue + 2 * 16600000ull) {
         s_fdVBlankDue = fdNow;
       } else if (fdNow < s_fdVBlankDue) {
@@ -1392,6 +1398,7 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
                           s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE && FD_ViewOn() &&
                           FD_ViewRepeat(windowWidth, windowHeight);
     s_fdRepeatVBlank = 0;
+    const bool fdLateRepeat = fdRepeat && s_fdLate;
     if (!fdRepeat && !fdFfSkip) {
     memset(bgtex, 0,
 """,
@@ -1413,7 +1420,7 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
         """    SDL_GL_SwapWindow(window);
 
     if(sChangeInternalResAfterRender) {""",
-        """    if (!fdFfSkip) SDL_GL_SwapWindow(window); /* FULLDEX_FF_SKIP: no picture made, nothing new to show */
+        """    if (!fdFfSkip && !fdLateRepeat) SDL_GL_SwapWindow(window); /* FULLDEX_FF_SKIP: no picture made, nothing new to show */
 
     if(sChangeInternalResAfterRender) {""",
         "FULLDEX_FF_SKIP_SWAP",
