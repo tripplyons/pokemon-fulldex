@@ -1833,6 +1833,735 @@ def patch_sim_g2_direct_color(libntr_dir):
     )
 
 
+LAYER_CLEAR_HELPER = """/* FULLDEX_LAYER_CLEAR: the view reads one screen's half of a layer buffer, rows 192..383 of the engine on the top
+ * screen and 0..191 of the other (G2SIM_PlotPixel), and only the layers its DISPCNT puts on. The buffers are 384 rows
+ * for libsim's own layout, where both screens share one texture; with FullDex's view the other half is never read, so
+ * clearing nine of them in full every vblank was twice the work. */
+static void FdClearLayers(int isSub) {
+  const u32 fdDispcnt = isSub ? s_reg_GXS_DB_DISPCNT : s_reg_GX_DISPCNT;
+  const int fdTop = (s_reg_GX_POWCNT >> 15) ? !isSub : isSub;
+  u8 *fdBg[4] = { isSub ? bg0stex : bg0tex, isSub ? bg1stex : bg1tex,
+                  isSub ? bg2stex : bg2tex, isSub ? bg3stex : bg3tex };
+  const size_t fdHalf = (size_t)4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT;
+  for (int b = 0; b < 4; b++) {
+    if ((fdDispcnt >> (8 + b)) & 1) {
+      memset(fdBg[b] + (fdTop ? fdHalf : 0), 0, fdHalf);
+    }
+  }
+}
+
+"""
+
+
+def patch_sim_layer_clears(libntr_dir):
+    p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_main.cpp")
+    patch_once(
+        p,
+        "static void DrawEngine(BOOL isSub);\n",
+        "static void DrawEngine(BOOL isSub);\n" + LAYER_CLEAR_HELPER,
+        "FULLDEX_LAYER_CLEAR:",
+    )
+    patch_once(
+        p,
+        """    memset(bgtex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg0tex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg1tex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg2tex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg3tex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg0stex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg1stex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg2stex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg3stex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+""",
+        """    if (s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE && FD_ViewOn()) { /* FULLDEX_LAYER_CLEAR_VIEW */
+      FdClearLayers(0);
+      FdClearLayers(1);
+    } else {
+    /* (bgtex is not drawn into or read: nothing clears it.) */
+    memset(bg0tex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg1tex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg2tex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg3tex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg0stex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg1stex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg2stex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    memset(bg3stex, 0,
+           sizeof(u8) * 4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT * 2);
+    }
+""",
+        "FULLDEX_LAYER_CLEAR_VIEW",
+    )
+    patch_once(
+        p,
+        """  // Draw the Sprites
+  if (isSub) {
+    memset(oam0sTex, 0, sizeof(oam0sTex));
+    memset(oam1sTex, 0, sizeof(oam1sTex));
+    memset(oam2sTex, 0, sizeof(oam2sTex));
+    memset(oam3sTex, 0, sizeof(oam3sTex));
+    memset(objWindowsTex, 0, sizeof(objWindowsTex));
+  } else {""",
+        """  // Draw the Sprites
+  if (s_fdViewNow) {
+    /* FULLDEX_LAYER_CLEAR_OAM: one screen's half, the four sprite layers only while sprites are on, the sprite
+     * window only while DISPCNT's sprite window is on (Compose and WindowMask, ntr_view.cpp). */
+    const int fdTop = dispSel ? !isSub : isSub;
+    const size_t fdHalf = (size_t)4 * SIM_NDS_SCREEN_WIDTH * SIM_NDS_SCREEN_HEIGHT;
+    u8 *fdOam[4] = { isSub ? oam0sTex : oam0Tex, isSub ? oam1sTex : oam1Tex,
+                     isSub ? oam2sTex : oam2Tex, isSub ? oam3sTex : oam3Tex };
+    if (dispcnt & 0x1000) {
+      for (int o = 0; o < 4; o++) memset(fdOam[o] + (fdTop ? fdHalf : 0), 0, fdHalf);
+    }
+    if (dispcnt & 0x8000) {
+      memset((isSub ? objWindowsTex : objWindowTex) + (fdTop ? fdHalf : 0), 0, fdHalf);
+    }
+  } else if (isSub) {
+    memset(oam0sTex, 0, sizeof(oam0sTex));
+    memset(oam1sTex, 0, sizeof(oam1sTex));
+    memset(oam2sTex, 0, sizeof(oam2sTex));
+    memset(oam3sTex, 0, sizeof(oam3sTex));
+    memset(objWindowsTex, 0, sizeof(objWindowsTex));
+  } else {""",
+        "FULLDEX_LAYER_CLEAR_OAM",
+    )
+
+
+def patch_sim_g2_bgline_text(libntr_dir):
+    p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_g2.cpp")
+    patch_once(
+        p,
+        "static void DrawBGLine_Text(u32 line, u32 bgnum, u8 mosaic, u8 isSub);\n",
+        """/* FULLDEX_BGLINE_TEXT_PX: a layer pixel, the four bytes G2SIM_PlotPixel writes, so a pixel is one store. */
+struct FdPx { u8 r, g, b, a; };
+static inline void FdPlotColor(FdPx *line, u32 x, u16 color) {
+  /* SIM_u16ToRGB's arithmetic, inlined: at every pixel its call came through the loop. */
+  const u32 r = ((color & 0x1F) * 527 + 23) >> 6;
+  const u32 g = (((color >> 5) & 0x1F) * 527 + 23) >> 6;
+  const u32 b = (((color >> 10) & 0x1F) * 527 + 23) >> 6;
+  line[x] = FdPx{(u8)r, (u8)g, (u8)b, 255};
+}
+static void DrawBGLine_Text(u32 line, u32 bgnum, u8 mosaic, u8 isSub);
+""",
+        "FULLDEX_BGLINE_TEXT_PX",
+    )
+    patch_once(
+        p,
+        """  } else {
+    tilemapaddr += ((yoff & 0xF8) << 3);
+  }
+
+  u16 curtile;
+""",
+        """  } else {
+    tilemapaddr += ((yoff & 0xF8) << 3);
+  }
+
+  /* FULLDEX_BGLINE_TEXT: what the loop below needs, once a line: the window's inside and outside for this background
+   * (it read six registers and did the same comparisons at every pixel) and the row the line goes to, as
+   * G2SIM_PlotPixel computes it. */
+  const u8 fdWin0On = (dispcnt >> 13) & 1;
+  u8 fdWinIn = 0, fdWinOut = 0, fdWinLeft = 0, fdWinRight = 0;
+  bool fdWinLineIn = false;
+  if (fdWin0On) {
+    const u16 fdWin0H = isSub ? s_reg_G2S_DB_WIN0H : s_reg_G2_WIN0H;
+    const u16 fdWin0V = isSub ? s_reg_G2S_DB_WIN0V : s_reg_G2_WIN0V;
+    fdWinLeft = (fdWin0H >> 8) & 0xFF;
+    fdWinRight = fdWin0H & 0xFF;
+    fdWinLineIn = (line >= ((fdWin0V >> 8) & 0xFF)) && (line < (fdWin0V & 0xFF));
+    fdWinIn = ((isSub ? s_reg_G2S_DB_WININ : s_reg_G2_WININ) >> bgnum) & 1;
+    fdWinOut = ((isSub ? s_reg_G2S_DB_WINOUT : s_reg_G2_WINOUT) >> bgnum) & 1;
+  }
+  const int fdTop = (s_reg_GX_POWCNT >> 15) ? !isSub : isSub;
+  FdPx *fdLine = (FdPx *)pixelBuf +
+                 (size_t)(fdTop ? (SIM_NDS_SCREEN_HEIGHT * 2 - 1 - line)
+                                : (SIM_NDS_SCREEN_HEIGHT - 1 - line)) *
+                     SIM_NDS_SCREEN_WIDTH;
+
+  u16 curtile;
+""",
+        "FULLDEX_BGLINE_TEXT: what the loop below",
+    )
+    patch_once(
+        p,
+        """      // Determine if we are inside/outside the window, and if the current bg
+      // should be drawn based on that
+      u8 win0Enabled = (dispcnt >> 13) & 1;
+      u8 win1Enabled = (dispcnt >> 14) & 1;
+
+      u16 win0H = isSub ? s_reg_G2S_DB_WIN0H : s_reg_G2_WIN0H;
+      u16 win1H = isSub ? s_reg_G2S_DB_WIN1H : s_reg_G2_WIN1H;
+
+      u16 win0V = isSub ? s_reg_G2S_DB_WIN0V : s_reg_G2_WIN0V;
+      u16 win1V = isSub ? s_reg_G2S_DB_WIN1V : s_reg_G2_WIN1V;
+
+      u16 winIn = isSub ? s_reg_G2S_DB_WININ : s_reg_G2_WININ;
+      u16 winOut = isSub ? s_reg_G2S_DB_WINOUT : s_reg_G2_WINOUT;
+
+      u8 windowPass = TRUE;
+
+      if (win0Enabled) {
+        u8 windowRight = win0H & 0b11111111;
+        u8 windowLeft = (win0H >> 8) & 0b11111111;
+        u8 windowBottom = win0V & 0b11111111;
+        u8 windowTop = (win0V >> 8) & 0b11111111;
+
+        if (i >= windowLeft && i < windowRight && line >= windowTop &&
+            line < windowBottom) {
+          // Inside window
+          windowPass = ((winIn >> bgnum) & 1);
+        } else {
+          windowPass = ((winOut >> bgnum) & 1);
+        }
+      }
+
+      if (windowPass) {
+        u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
+        color = bgvram[(pixelsaddr + tilexoff) & bgvrammask];
+        if (color) {
+          u8 r;
+          u8 g;
+          u8 b;
+          SIM_u16ToRGB(curpal[color], &r, &g, &b);
+          G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
+        }
+      }
+
+      xoff++;
+    }
+""",
+        """      const u8 windowPass =
+          !fdWin0On || (fdWinLineIn && i >= fdWinLeft && i < fdWinRight ? fdWinIn : fdWinOut);
+
+      if (windowPass) {
+        u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
+        color = bgvram[(pixelsaddr + tilexoff) & bgvrammask];
+        if (color) {
+          FdPlotColor(fdLine, i, curpal[color]); /* FULLDEX_BGLINE_TEXT_256 */
+        }
+      }
+
+      xoff++;
+    }
+""",
+        "FULLDEX_BGLINE_TEXT_256",
+    )
+    patch_once(
+        p,
+        """      // Determine if we are inside/outside the window, and if the current bg
+      // should be drawn based on that
+      u8 win0Enabled = (dispcnt >> 13) & 1;
+      u8 win1Enabled = (dispcnt >> 14) & 1;
+
+      u16 win0H = isSub ? s_reg_G2S_DB_WIN0H : s_reg_G2_WIN0H;
+      u16 win1H = isSub ? s_reg_G2S_DB_WIN1H : s_reg_G2_WIN1H;
+
+      u16 win0V = isSub ? s_reg_G2S_DB_WIN0V : s_reg_G2_WIN0V;
+      u16 win1V = isSub ? s_reg_G2S_DB_WIN1V : s_reg_G2_WIN1V;
+
+      u16 winIn = isSub ? s_reg_G2S_DB_WININ : s_reg_G2_WININ;
+      u16 winOut = isSub ? s_reg_G2S_DB_WINOUT : s_reg_G2_WINOUT;
+
+      u8 windowPass = TRUE;
+
+      if (win0Enabled) {
+        u8 windowRight = win0H & 0b11111111;
+        u8 windowLeft = (win0H >> 8) & 0b11111111;
+        u8 windowBottom = win0V & 0b11111111;
+        u8 windowTop = (win0V >> 8) & 0b11111111;
+
+        if (i >= windowLeft && i < windowRight && line >= windowTop &&
+            line < windowBottom) {
+          // Inside window
+          windowPass = ((winIn >> bgnum) & 1);
+        } else {
+          windowPass = ((winOut >> bgnum) & 1);
+        }
+      }
+
+      if (color) {
+        u8 r;
+        u8 g;
+        u8 b;
+        if (windowPass != 0) {
+          SIM_u16ToRGB(curpal[color], &r, &g, &b);
+          G2SIM_PlotPixel(pixelBuf, r, g, b, i, line, isSub);
+        }
+      }
+
+      xoff++;
+    }
+""",
+        """      const u8 windowPass =
+          !fdWin0On || (fdWinLineIn && i >= fdWinLeft && i < fdWinRight ? fdWinIn : fdWinOut);
+
+      if (color && windowPass != 0) {
+        FdPlotColor(fdLine, i, curpal[color]); /* FULLDEX_BGLINE_TEXT_16 */
+      }
+
+      xoff++;
+    }
+""",
+        "FULLDEX_BGLINE_TEXT_16",
+    )
+
+
+def patch_sim_crc32_slicing(libntr_dir):
+    """The texture cache's CRC, eight bytes at a time.
+
+    SIM::G3::HandleCommandMessage looks each textured draw's VRAM bytes up in the texture cache by their CRC32 and
+    the palette's: every material change of the field's map (MapLoadManager_RenderLoadedMaps) hashed its texture and
+    512 bytes of palette a byte at a time, 2.5% of the game thread on the Air X. Eight bytes now go through eight
+    tables at once, the same CRC32 for the same bytes.
+    """
+    p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_crc32.c")
+    patch_once(
+        p,
+        """u32 SIM_crc32buf(u8 *buf, size_t len)
+{
+      u32 oldcrc32;
+
+      oldcrc32 = 0xFFFFFFFF;
+
+      for ( ; len; --len, ++buf)
+      {
+            oldcrc32 = UPDC32(*buf, oldcrc32);
+      }
+
+      return ~oldcrc32;
+      
+}""",
+        """/* FULLDEX_CRC32_SLICING: the byte at a time CRC32 above, eight bytes at a time: crc_32_tab advanced by 1 to 7
+ * zero bytes, so the eight tables together give the loop's next value (little endian, as the loads of the words are). */
+static u32 s_fdCrc32Tab[8][256];
+static int s_fdCrc32TabMade = 0;
+
+static void FdCrc32TabMake(void) {
+      int i, k;
+      for (k = 0; k < 256; k++) {
+            s_fdCrc32Tab[0][k] = crc_32_tab[k];
+      }
+      for (i = 1; i < 8; i++) {
+            for (k = 0; k < 256; k++) {
+                  u32 prev = s_fdCrc32Tab[i - 1][k];
+                  s_fdCrc32Tab[i][k] = (prev >> 8) ^ crc_32_tab[prev & 0xFF];
+            }
+      }
+      s_fdCrc32TabMade = 1;
+}
+
+u32 SIM_crc32buf(u8 *buf, size_t len)
+{
+      u32 oldcrc32;
+
+      oldcrc32 = 0xFFFFFFFF;
+
+      if (!s_fdCrc32TabMade) FdCrc32TabMake();
+
+      while (len >= 8)
+      {
+            u32 w0, w1;
+            memcpy(&w0, buf, 4);
+            memcpy(&w1, buf + 4, 4);
+            oldcrc32 ^= w0;
+            oldcrc32 = s_fdCrc32Tab[7][oldcrc32 & 0xFF] ^
+                       s_fdCrc32Tab[6][(oldcrc32 >> 8) & 0xFF] ^
+                       s_fdCrc32Tab[5][(oldcrc32 >> 16) & 0xFF] ^
+                       s_fdCrc32Tab[4][(oldcrc32 >> 24) & 0xFF] ^
+                       s_fdCrc32Tab[3][w1 & 0xFF] ^
+                       s_fdCrc32Tab[2][(w1 >> 8) & 0xFF] ^
+                       s_fdCrc32Tab[1][(w1 >> 16) & 0xFF] ^
+                       s_fdCrc32Tab[0][(w1 >> 24) & 0xFF];
+            buf += 8;
+            len -= 8;
+      }
+
+      for ( ; len; --len, ++buf)
+      {
+            oldcrc32 = UPDC32(*buf, oldcrc32);
+      }
+
+      return ~oldcrc32;
+      
+}""",
+        "FULLDEX_CRC32_SLICING",
+    )
+    patch_once(
+        p,
+        '#include "simulator/sim_crc32.h"\n',
+        '#include "simulator/sim_crc32.h"\n#include <string.h>\n',
+        "FULLDEX_CRC32_STRING_H",
+    )
+
+
+def patch_sim_g2_objline(libntr_dir):
+    """A line's sprites: looked at once, cleared and shown only where they are.
+
+    DrawEngine looked through all 128 OAM entries four times a line (once a priority) for both engines, cleared two
+    256-entry line arrays each time (3.9 MB a frame), and then read all 256 pixels of each priority layer to convert
+    the few the sprites covered. Now each engine's sprites are put by priority once a frame, a line's sprites' x extent
+    is worked out before the draw, and only that part of the line is cleared and converted. The sprites are drawn by
+    G2SIM_DrawOBJ itself, in the same order, so the layers are the same.
+    """
+    patch_once(
+        os.path.join(libntr_dir, "libraries", "sim", "include", "sim_g2.h"),
+        "void G2SIM_DrawOBJ( u32 line, u8 isSub, int bgnum );\n",
+        """void G2SIM_DrawOBJ( u32 line, u8 isSub, int bgnum );
+void G2SIM_OBJNewFrame( u8 isSub ); /* FULLDEX_OBJ_LINE */
+void G2SIM_DrawOBJLine( u32 line, u8 isSub ); /* FULLDEX_OBJ_LINE */
+""",
+        "FULLDEX_OBJ_LINE",
+    )
+    p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_g2.cpp")
+    patch_once(
+        p,
+        "void G2SIM_DrawOBJ(u32 line, u8 isSub, int bgnum) {\n",
+        """/* FULLDEX_OBJ_LINE: each engine's sprites by priority, in the order the line loop draws them (highest number
+ * first, so the same sprite wins an overlap), made once for each DrawEngine: a line then looks at the sprites it can
+ * have instead of all 128, four times. */
+static u8 s_fdObjBucket[2][4][128];
+static u8 s_fdObjCount[2][4];
+
+void G2SIM_OBJNewFrame(u8 isSub) {
+  u16 *oam = isSub ? (u16 *)s_HW_DB_OAM : (u16 *)s_HW_OAM;
+  for (int p = 0; p < 4; p++) {
+    s_fdObjCount[isSub][p] = 0;
+  }
+  for (int sprnum = 127; sprnum >= 0; sprnum--) {
+    const int p = (oam[sprnum * 4 + 2] & 0x0C00) >> 10;
+    s_fdObjBucket[isSub][p][s_fdObjCount[isSub][p]++] = (u8)sprnum;
+  }
+}
+
+void G2SIM_DrawOBJ(u32 line, u8 isSub, int bgnum) {
+""",
+        "FULLDEX_OBJ_LINE: each engine's sprites by priority",
+    )
+    patch_once(
+        p,
+        """  for (int sprnum = 127; sprnum >= 0; sprnum--) {
+    u16 *attrib = &oam[sprnum * 4];
+
+    if ((attrib[2] & 0x0C00) != bgnum) {
+      continue;
+    }
+    u8 iswin = (((attrib[0] >> 10) & 0x3) == 2);
+""",
+        """  const u8 *fdSprites = s_fdObjBucket[isSub][bgnum >> 10]; /* FULLDEX_OBJ_LINE */
+  const int fdNSprites = s_fdObjCount[isSub][bgnum >> 10];
+  for (int fdI = 0; fdI < fdNSprites; fdI++) {
+    int sprnum = fdSprites[fdI];
+    u16 *attrib = &oam[sprnum * 4];
+
+    u8 iswin = (((attrib[0] >> 10) & 0x3) == 2);
+""",
+        "FULLDEX_OBJ_LINE: the line's sprites",
+    )
+    patch_once(
+        p,
+        """// Draws a pixel to the screenBuf. X and Y coordinates are in local DS screen
+// coordinates Pixel will be plotted on the correct screen based on dispsel and
+// isSub
+void G2SIM_PlotPixel(""",
+        """/* FULLDEX_OBJ_LINE_DRAW: a line's sprites of all four priorities into their layers: each priority's x extent
+ * first, so only that part of the line is cleared and converted; the draw itself is G2SIM_DrawOBJ's. */
+void G2SIM_DrawOBJLine(u32 line, u8 isSub) {
+  u32 dispcnt;
+  u16 *oam;
+  u8 *objWinBuf;
+  u8 *objBufs[4];
+  if (isSub) {
+    dispcnt = s_reg_GXS_DB_DISPCNT;
+    oam = (u16 *)s_HW_DB_OAM;
+    objWinBuf = objWindowsTex;
+    objBufs[0] = oam0sTex; objBufs[1] = oam1sTex; objBufs[2] = oam2sTex; objBufs[3] = oam3sTex;
+    if (!s_SIM_DBG_OAMSenable) return;
+  } else {
+    dispcnt = s_reg_GX_DISPCNT;
+    oam = (u16 *)s_HW_OAM;
+    objWinBuf = objWindowTex;
+    objBufs[0] = oam0Tex; objBufs[1] = oam1Tex; objBufs[2] = oam2Tex; objBufs[3] = oam3Tex;
+    if (!s_SIM_DBG_OAMenable) return;
+  }
+  if (!(dispcnt & 0x1000)) return;
+
+  const s32 spritewidth[16] = {8,  16, 8,  8, 16, 32, 8,  8,
+                               32, 32, 16, 8, 64, 64, 32, 8};
+  const s32 spriteheight[16] = {8,  8,  16, 8, 16, 8,  32, 8,
+                                32, 16, 32, 8, 64, 32, 64, 8};
+  const int fdTop = (s_reg_GX_POWCNT >> 15) ? !isSub : isSub;
+  const size_t fdRowOfs =
+      (size_t)(fdTop ? (SIM_NDS_SCREEN_HEIGHT * 2 - 1 - line) : (SIM_NDS_SCREEN_HEIGHT - 1 - line)) *
+      SIM_NDS_SCREEN_WIDTH;
+  u16 *objPltt = isSub ? (u16 *)s_HW_DB_OBJ_PLTT : (u16 *)s_HW_OBJ_PLTT;
+
+  for (int bgnum = 0x0C00; bgnum >= 0x0000; bgnum -= 0x0400) {
+    const u8 *fdSprites = s_fdObjBucket[isSub][bgnum >> 10];
+    const int fdNSprites = s_fdObjCount[isSub][bgnum >> 10];
+    s32 minx = SIM_NDS_SCREEN_WIDTH, maxx = 0;
+    for (int k = 0; k < fdNSprites; k++) {
+      u16 *attrib = &oam[fdSprites[k] * 4];
+      u8 iswin = (((attrib[0] >> 10) & 0x3) == 2);
+      if ((attrib[0] & 0x1000) && !iswin) {
+        /* The draw takes this sprite's line from an uninitialised value (G2SIM_DrawOBJ): keep the whole line. */
+        minx = 0;
+        maxx = SIM_NDS_SCREEN_WIDTH;
+        break;
+      }
+      u32 sizeparam = (attrib[0] >> 14) | ((attrib[1] & 0xC000) >> 12);
+      s32 boundwidth = spritewidth[sizeparam];
+      s32 boundheight = spriteheight[sizeparam];
+      if (attrib[0] & 0x0200) {
+        boundwidth <<= 1;
+        boundheight <<= 1;
+      }
+      u32 ypos = attrib[0] & 0xFF;
+      if (((line - ypos) & 0xFF) >= (u32)boundheight) continue;
+      s32 xpos = (s32)(attrib[1] << 23) >> 23;
+      if (xpos <= -boundwidth) continue;
+      if (xpos < minx) minx = xpos;
+      if (xpos + boundwidth > maxx) maxx = xpos + boundwidth;
+    }
+    if (minx < 0) minx = 0;
+    if (maxx > SIM_NDS_SCREEN_WIDTH) maxx = SIM_NDS_SCREEN_WIDTH;
+    if (maxx <= minx) continue;
+
+    memset(&OBJLine[isSub][minx], 0, (size_t)(maxx - minx) * sizeof(u32));
+    memset(&OBJWindow[isSub][minx], 0, (size_t)(maxx - minx));
+    G2SIM_DrawOBJ(line, isSub, bgnum);
+
+    FdPx *fdRow = (FdPx *)objBufs[bgnum >> 10] + fdRowOfs;
+    for (int x = minx; x < maxx; x++) {
+      const u32 colorIdx = OBJLine[isSub][x] & 0xFF;
+      if (colorIdx) {
+        FdPlotColor(fdRow, x, objPltt[colorIdx]);
+      }
+      if (OBJWindow[isSub][x]) {
+        FdPlotColor(fdRow, x, 0x7FFF); /* G2SIM_PlotPixel's 255, 255, 255 */
+      }
+    }
+  }
+}
+
+// Draws a pixel to the screenBuf. X and Y coordinates are in local DS screen
+// coordinates Pixel will be plotted on the correct screen based on dispsel and
+// isSub
+void G2SIM_PlotPixel(""",
+        "FULLDEX_OBJ_LINE_DRAW",
+    )
+    m = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_main.cpp")
+    patch_once(
+        m,
+        """  for (int i = 0; i < SIM_NDS_SCREEN_HEIGHT; i++) {
+    for (int bgnum = 0x0C00; bgnum >= 0x0000; bgnum -= 0x0400) {
+      memset(OBJLine, 0, sizeof(OBJLine));
+      memset(OBJWindow, 0, sizeof(OBJWindow));
+      G2SIM_DrawOBJ(i, isSub, bgnum);
+      u8 *pixelBuf;
+      u8 *objWindowBuf = isSub ? objWindowsTex : objWindowTex;
+      switch (bgnum) {
+      case 0xC00:
+        pixelBuf = isSub ? oam3sTex : oam3Tex;
+        break;
+      case 0x800:
+        pixelBuf = isSub ? oam2sTex : oam2Tex;
+        break;
+      case 0x400:
+        pixelBuf = isSub ? oam1sTex : oam1Tex;
+        break;
+      case 0x000:
+        pixelBuf = isSub ? oam0sTex : oam0Tex;
+        break;
+      default:
+        // Invalid case
+        pixelBuf = NULL;
+        break;
+      }
+      u8 r;
+      u8 g;
+      u8 b;
+      u8 a;
+      for (int j = 0; j < 256; j++) {
+        if (OBJLine[isSub][j]) {
+          u8 colorIdx = OBJLine[isSub][j] & 0xFF;
+          if (colorIdx) {
+            u16 *objPltt =
+                isSub ? (u16 *)s_HW_DB_OBJ_PLTT : (u16 *)s_HW_OBJ_PLTT;
+            u16 color = objPltt[colorIdx];
+            SIM_u16ToRGB(color, &r, &g, &b);
+            G2SIM_PlotPixel(pixelBuf, r, g, b, j, i, isSub);
+          }
+        }
+        if (OBJWindow[isSub][j]) {
+          G2SIM_PlotPixel(objWindowBuf, 255, 255, 255, j, i, isSub);
+        }
+      }
+    }
+  }
+""",
+        """  G2SIM_OBJNewFrame(isSub); /* FULLDEX_OBJ_LINE: the frame's sprites by priority */
+  for (int i = 0; i < SIM_NDS_SCREEN_HEIGHT; i++) {
+    G2SIM_DrawOBJLine(i, isSub); /* FULLDEX_OBJ_LINE: each priority layer, only where its sprites are */
+  }
+""",
+        "FULLDEX_OBJ_LINE: each priority layer",
+    )
+
+
+def patch_sim_g2_bgline_tile(libntr_dir):
+    """A text BG's tile row read once per tile, not a byte a pixel.
+
+    DrawBGLine_Text read each pixel's colour out of BG VRAM with its own address and mask, and for 16 colours chose the
+    nibble with a branch. The eight pixels of a tile row are one aligned load from the same place, so a pixel is a
+    shift of it now. The load is masked exactly as the bytes were.
+    """
+    p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_g2.cpp")
+    patch_once(
+        p,
+        """  u16 curtile;
+
+  u32 pixelsaddr;
+""",
+        """  u16 curtile;
+
+  u32 pixelsaddr;
+  /* FULLDEX_BGLINE_TILE: the tile row last read: eight 8-bit colours or eight 4-bit ones, from one load. */
+  u64 fdRow256 = 0;
+  u32 fdRow16 = 0;
+""",
+        "FULLDEX_BGLINE_TILE: the tile row last read",
+    )
+    patch_once(
+        p,
+        """      pixelsaddr =
+          tilesetaddr + ((curtile & 0x03FF) << 6) +
+          (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 3);
+    }
+
+    if (mosaic) {
+      lastxpos = xoff;
+    }
+
+    for (i = 0; i < 256; i++) {
+""",
+        """      pixelsaddr =
+          tilesetaddr + ((curtile & 0x03FF) << 6) +
+          (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 3);
+      __builtin_memcpy(&fdRow256, &bgvram[pixelsaddr & bgvrammask], 8);
+    }
+
+    if (mosaic) {
+      lastxpos = xoff;
+    }
+
+    for (i = 0; i < 256; i++) {
+""",
+        "FULLDEX_BGLINE_TILE: 256-colour preload",
+    )
+    patch_once(
+        p,
+        """        pixelsaddr =
+            tilesetaddr + ((curtile & 0x03FF) << 6) +
+            (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 3);
+
+        if (mosaic) {
+          lastxpos = xpos;
+        }
+""",
+        """        pixelsaddr =
+            tilesetaddr + ((curtile & 0x03FF) << 6) +
+            (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 3);
+        __builtin_memcpy(&fdRow256, &bgvram[pixelsaddr & bgvrammask], 8);
+
+        if (mosaic) {
+          lastxpos = xpos;
+        }
+""",
+        "FULLDEX_BGLINE_TILE: 256-colour tile",
+    )
+    patch_once(
+        p,
+        """        u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
+        color = bgvram[(pixelsaddr + tilexoff) & bgvrammask];
+""",
+        """        u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
+        color = (u8)(fdRow256 >> (8 * tilexoff));
+""",
+        "FULLDEX_BGLINE_TILE: 256-colour pixel",
+    )
+    patch_once(
+        p,
+        """      pixelsaddr =
+          tilesetaddr + ((curtile & 0x03FF) << 5) +
+          (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 2);
+    }
+
+    if (mosaic) {
+      lastxpos = xoff;
+    }
+""",
+        """      pixelsaddr =
+          tilesetaddr + ((curtile & 0x03FF) << 5) +
+          (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 2);
+      __builtin_memcpy(&fdRow16, &bgvram[pixelsaddr & bgvrammask], 4);
+    }
+
+    if (mosaic) {
+      lastxpos = xoff;
+    }
+""",
+        "FULLDEX_BGLINE_TILE: 16-colour preload",
+    )
+    patch_once(
+        p,
+        """        pixelsaddr =
+            tilesetaddr + ((curtile & 0x03FF) << 5) +
+            (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 2);
+        if (mosaic) {
+          lastxpos = xpos;
+        }
+""",
+        """        pixelsaddr =
+            tilesetaddr + ((curtile & 0x03FF) << 5) +
+            (((curtile & 0x0800) ? (7 - (yoff & 0x7)) : (yoff & 0x7)) << 2);
+        __builtin_memcpy(&fdRow16, &bgvram[pixelsaddr & bgvrammask], 4);
+        if (mosaic) {
+          lastxpos = xpos;
+        }
+""",
+        "FULLDEX_BGLINE_TILE: 16-colour tile",
+    )
+    patch_once(
+        p,
+        """      u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
+      if (tilexoff & 0x1) {
+        color = bgvram[(pixelsaddr + (tilexoff >> 1)) & bgvrammask] >> 4;
+      } else {
+        color = bgvram[(pixelsaddr + (tilexoff >> 1)) & bgvrammask] & 0x0F;
+      }
+""",
+        """      u32 tilexoff = (curtile & 0x0400) ? (7 - (xpos & 0x7)) : (xpos & 0x7);
+      color = (u8)(fdRow16 >> (4 * tilexoff)) & 0x0F;
+""",
+        "FULLDEX_BGLINE_TILE: 16-colour pixel",
+    )
+
+
 def patch_g2d_ncl_load_c(sub_root):
     """Palettes of any size from NNS_G2dGetUnpackedPaletteData.
 
@@ -2268,6 +2997,11 @@ def main():
     patch_gx_vramcnt_c(libntr_dir)
     patch_sim_g2_direct_color(libntr_dir)
     patch_sim_g2_view_uploads(libntr_dir)
+    patch_sim_layer_clears(libntr_dir)
+    patch_sim_g2_bgline_text(libntr_dir)
+    patch_sim_crc32_slicing(libntr_dir)
+    patch_sim_g2_objline(libntr_dir)
+    patch_sim_g2_bgline_tile(libntr_dir)
     patch_g2d_ncl_load_c(sub_root)
     patch_g2d_deferred_frees(sub_root)
     patch_meson_android(sub_root)
