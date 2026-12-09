@@ -1063,6 +1063,9 @@ extern "C" int FD_ViewDrawing(void) { return s_fdViewNow; }
  * last one (HeartGold's main loop, patched by hgss_build_android.py, after the first of its two waits). */
 static int s_fdRepeatVBlank = 0;
 extern "C" void FD_RepeatNextVBlank(void) { s_fdRepeatVBlank = 1; }
+/* The time the frame schedule slept (the 16.6 ms vblank schedule): the view's timing log shows it, the time to spare. */
+static u64 s_fdSleptNs = 0;
+extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; s_fdSleptNs = 0; return n; }
 '''
     patch_once(
         p,
@@ -1251,6 +1254,7 @@ extern "C" void FD_RepeatNextVBlank(void) { s_fdRepeatVBlank = 1; }
       if (!s_fdVBlankDue || fdNow > s_fdVBlankDue + 2 * 16600000ull) {
         s_fdVBlankDue = fdNow;
       } else if (fdNow < s_fdVBlankDue) {
+        s_fdSleptNs += s_fdVBlankDue - fdNow;
         struct timespec fdDue;
         fdDue.tv_sec = (time_t)(s_fdVBlankDue / 1000000000ull);
         fdDue.tv_nsec = (long)(s_fdVBlankDue % 1000000000ull);

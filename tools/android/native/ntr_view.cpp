@@ -746,10 +746,12 @@ struct View
         }
         if (++timed < 600) return;
         const int whole = timed - repeats;
+        // The schedule's sleep: time the vblanks had to spare, which the rate cannot show at 60 frames a second. It
+        // counts low: the swap's wait for the display's refresh takes up spare time first (0.06 ms on the Air X at 60).
         Log("view: grab %.2f ms, layers and layout %.2f ms, draw %.2f ms; %d of %d the last picture again, %.2f ms; "
-            "%.1f frames a second", whole ? tGrab / whole * 1e3 : 0.0, whole ? tCompose / whole * 1e3 : 0.0,
-            whole ? tDraw / whole * 1e3 : 0.0, repeats, timed, repeats ? tRepeat / repeats * 1e3 : 0.0,
-            tStart ? timed / (end - tStart) : 0.0);
+            "spare %.2f ms a vblank; %.1f frames a second", whole ? tGrab / whole * 1e3 : 0.0,
+            whole ? tCompose / whole * 1e3 : 0.0, whole ? tDraw / whole * 1e3 : 0.0, repeats, timed,
+            repeats ? tRepeat / repeats * 1e3 : 0.0, FD_TakeSleptNs() / 1e6 / timed, tStart ? timed / (end - tStart) : 0.0);
         tGrab = tCompose = tDraw = tRepeat = 0;
         timed = repeats = 0;
         tStart = end;

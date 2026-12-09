@@ -58,6 +58,9 @@ void FD_ViewFrame(int winW, int winH, unsigned g3Fbo, int g3W, int g3H, int disp
  * HeartGold's two a frame, FD_RepeatNextVBlank): the last picture again, the function watch and the scene picker run
  * as on every vblank. 0: there is no last picture of this window's size, so draw the frame whole. */
 int FD_ViewRepeat(int winW, int winH);
+/* libsim's frame schedule (sim_main.cpp): the nanoseconds it slept since the last call, time the vblanks had to spare
+ * that the swap's wait for the display's refresh did not take up first. */
+unsigned long long FD_TakeSleptNs(void);
 
 /* Input (sim_Input.cpp): a touch at (px, py) of a winW x winH window to the touch screen's pixel, 0 if it is not
  * over it. */
