@@ -785,6 +785,46 @@ def patch_widescreen_single(libntr_dir):
         "    }",
         "cube[i][0] / ws",
     )
+# FULLDEX_FF_INPUT: a separate string so a host test can compile this merge logic as it ships.
+FD_FF_INPUT_CODE = r"""
+// FULLDEX_FF_INPUT: fast forward while the pad's right trigger (FullDex's FAST default, frontend/controls.h), left
+// Shift (FullDex's keyboard default) or libsim's own frame cap key is held. Each source keeps its own held flag, and
+// fast forward is on while any of them is held: a second pad at rest, or another source released, does not stop it.
+// While on the swap interval is 0, so the swap no longer waits for the display.
+static int s_fdFastForwardShift = 0;
+static int s_fdFastForwardCapKey = 0;
+static int s_fdFastForwardOn = 0;
+static void FD_FastForwardUpdate(void) {
+  int held = s_fdFastForwardShift || s_fdFastForwardCapKey;
+  for (const FdPad &p : s_fdPads) held = held || p.ff;
+  if (held == s_fdFastForwardOn) return;
+  s_fdFastForwardOn = held;
+  SIM_SetFastForward(held);
+  SDL_GL_SetSwapInterval(held ? 0 : SIM_GetConfigPtr()->vsyncInterval);
+  fprintf(stderr, "[fdinput] fast forward %s\n", held ? "on" : "off");
+}
+static void FD_FastForwardPad(FdPad *pad, int held) {
+  if (!pad) return; /* not one of s_fdPads: there is no flag to keep */
+  held = held ? 1 : 0;
+  if ((int)pad->ff == held) return;
+  pad->ff = (unsigned)held;
+  FD_FastForwardUpdate();
+}
+static void FD_FastForwardShift(int held) {
+  held = held ? 1 : 0;
+  if (s_fdFastForwardShift == held) return;
+  s_fdFastForwardShift = held;
+  FD_FastForwardUpdate();
+}
+static void FD_FastForwardCapKey(int held) {
+  held = held ? 1 : 0;
+  if (s_fdFastForwardCapKey == held) return;
+  s_fdFastForwardCapKey = held;
+  FD_FastForwardUpdate();
+}
+"""
+
+
 def patch_sim_input_cpp(libntr_dir):
     # Touch screen persistence, safe empty-rect guard, and Android SDL_GameController support in sim_Input.cpp
     # (Runs AFTER ntr_ios.py so ntr_ios.py patches all 5 FD_TOUCHPAD guards and appends FD_PadBit first.)
@@ -802,7 +842,7 @@ namespace SIM::Input {
 // Every game controller is opened, and their buttons are merged: a handheld such as the
 // Mangmi Air X shows its built-in pad and an Xbox-style pad as two controllers, and SDL
 // only sends events for controllers that are open.
-struct FdPad { SDL_GameController *gc; SDL_JoystickID id; unsigned btn; unsigned stick; };
+struct FdPad { SDL_GameController *gc; SDL_JoystickID id; unsigned btn; unsigned stick; unsigned ff; };
 static FdPad s_fdPads[8];
 static int s_fdJoyCount = -1;
 static unsigned s_fdPadApplied = 0;
@@ -844,19 +884,7 @@ static int FD_MapControllerBtn(Uint8 btn) {
   default: return -1;
   }
 }
-// FULLDEX_FF_INPUT: fast forward while the pad's right trigger (FullDex's FAST default, frontend/controls.h) or
-// left Shift (FullDex's keyboard default) is held. libsim's own frame cap key does the same with the swap interval
-// left off while held, so the swap no longer waits for the display: the game runs as fast as it can.
-static int s_fdFastForwardHeld = 0;
-extern "C" void FD_FastForwardHeld(int held) {
-  held = held ? 1 : 0;
-  if (held == s_fdFastForwardHeld) return;
-  s_fdFastForwardHeld = held;
-  SIM_SetFastForward(held);
-  SDL_GL_SetSwapInterval(held ? 0 : SIM_GetConfigPtr()->vsyncInterval);
-  fprintf(stderr, "[fdinput] fast forward %s\\n", held ? "on" : "off");
-}
-#endif
+""" + FD_FF_INPUT_CODE + """#endif
 """,
         "s_fdPads",
     )
@@ -875,7 +903,7 @@ extern "C" void FD_FastForwardHeld(int held) {
         lost = true;
       }
     }
-    if (lost) { FD_FastForwardHeld(0); FD_ApplyControllerMask(); } /* (a pad removed while its trigger held) */
+    if (lost) { FD_FastForwardUpdate(); FD_ApplyControllerMask(); } /* (a pad removed while its trigger held drops only its own flag) */
     const int joys = SDL_NumJoysticks();
     if (joys != s_fdJoyCount || lost) {
       s_fdJoyCount = joys;
@@ -948,9 +976,9 @@ extern "C" void FD_FastForwardHeld(int held) {
     if (Event.type == SDL_CONTROLLERAXISMOTION) {
       const int dz = 10000;
       FdPad *pad = FD_PadFor(Event.caxis.which);
-      // (before the pad check: fast forward is not a DS button, and it should work on any pad SDL reports)
+      // (before the pad check: fast forward is not a DS button, and each pad keeps its own trigger flag)
       if (Event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
-        FD_FastForwardHeld(Event.caxis.value > 16383);
+        FD_FastForwardPad(pad, Event.caxis.value > 16383);
       }
       if (!pad) {
       } else if (Event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
@@ -1064,8 +1092,8 @@ extern "C" void FD_FastForwardHeld(int held) {
         "FD_Merged_NoteKey(bit, down);",
     )
     # FULLDEX_FF_INPUT: FullDex's keyboard default for FAST, left Shift, holds fast forward too (adb can hold it with
-    # `input keycombination -t <ms> KEYCODE_SHIFT_LEFT KEYCODE_0`) and the cap key takes the same path, so its held
-    # state stays in one place.
+    # `input keycombination -t <ms> KEYCODE_SHIFT_LEFT KEYCODE_0`). Each of the two keys keeps its own flag, beside the
+    # pads' trigger flags, so releasing one does not stop fast forward while another is held.
     patch_once(
         si,
         """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
@@ -1073,9 +1101,9 @@ extern "C" void FD_FastForwardHeld(int held) {
         SDL_GL_SetSwapInterval(0);
       }""",
         """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
-        FD_FastForwardHeld(1); /* FULLDEX_FF_INPUT */
+        FD_FastForwardCapKey(1); /* FULLDEX_FF_INPUT */
       } else if (keyRead == SDLK_LSHIFT) {
-        FD_FastForwardHeld(1);
+        FD_FastForwardShift(1);
       }""",
         "FULLDEX_FF_INPUT_KEYDOWN",
     )
@@ -1086,12 +1114,33 @@ extern "C" void FD_FastForwardHeld(int held) {
         SDL_GL_SetSwapInterval(simConfig->vsyncInterval);
       }""",
         """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
-        FD_FastForwardHeld(0); /* FULLDEX_FF_INPUT */
+        FD_FastForwardCapKey(0); /* FULLDEX_FF_INPUT */
       } else if (keyRead == SDLK_LSHIFT) {
-        FD_FastForwardHeld(0);
+        FD_FastForwardShift(0);
       }""",
         "FULLDEX_FF_INPUT_KEYUP",
     )
+
+
+# FULLDEX_FF2_SHOW: a separate string so a host test can compile this pacing code as it ships.
+FD_FF2_SHOW_CODE = r"""
+// FULLDEX_FF2_SHOW: the pictures fast forward makes are on a schedule 55 ms apart (about 18 a second), like the
+// vblank schedule: show the first full vblank (not a repeat) at or after the due time, then move the due time 55 ms
+// on. Spacing from the last shown picture's time would show only every other full vblank when the game makes them
+// 50 ms apart, about 10 pictures a second. A capture vblank is always shown, since the game reads it back.
+static bool FD_FastForwardShowPicture(u64 now, bool full, bool capture) {
+  if (!full && !capture) return false;
+  if (now < s_fdFfShowDue) {
+    if (!capture) return false;
+    s_fdFfPictures++; /* capture: shown anyway, the schedule keeps its next time */
+    return true;
+  }
+  s_fdFfPictures++;
+  s_fdFfShowDue += 55000000ull;
+  if (s_fdFfShowDue <= now) s_fdFfShowDue = now + 55000000ull; /* more than one interval behind */
+  return true;
+}
+"""
 
 
 def patch_sim_main_cpp(libntr_dir):
@@ -1333,10 +1382,7 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
       }
       s_fdFfVBlanks++;
       const bool fdCapture = (s_reg_GX_DISPCAPCNT & 0x80000000u) != 0;
-      if (fdViewOn && (fdCapture || (!s_fdRepeatVBlank && fdFfNow >= s_fdFfShowDue))) {
-        s_fdFfShowDue = fdFfNow + 55000000ull;
-        s_fdFfPictures++;
-      } else if (fdViewOn) {
+      if (fdViewOn && !FD_FastForwardShowPicture(fdFfNow, !s_fdRepeatVBlank, fdCapture)) {
         fdFfSkip = true;
       }
     } else if (s_fdFfWindow) {
@@ -1356,11 +1402,10 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
         "extern \"C\" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; s_fdSleptNs = 0; return n; }\n",
         "extern \"C\" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; s_fdSleptNs = 0; return n; }\n"
         "/* FULLDEX_FF_STATE: fast forward's picture budget and the vblanks and pictures since its last log line */\n"
-        "extern \"C\" void FD_FastForwardHeld(int held); /* FULLDEX_FF_INPUT: sim_Input.cpp's, with the swap interval */\n"
         "static u64 s_fdFfWindow = 0;  /* when the log line's window began, 0 while fast forward is not held */\n"
-        "static u64 s_fdFfShowDue = 0; /* the time the next picture may be made */\n"
+        "static u64 s_fdFfShowDue = 0; /* the due time of the next scheduled picture */\n"
         "static u64 s_fdFfVBlanks = 0;\n"
-        "static u64 s_fdFfPictures = 0;\n",
+        "static u64 s_fdFfPictures = 0;\n" + FD_FF2_SHOW_CODE,
         "FULLDEX_FF_STATE",
     )
     patch_once(
@@ -1399,11 +1444,11 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);""",
         """    s_numG3CommandsThisFrame = 0;
-    if (!fdFfSkip) { /* FULLDEX_FF_SKIP_CLEAR: no picture made */
+    if (!fdFfSkip) { /* FULLDEX_FF2_CLEAR_FIRST: no picture made */
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
     }""",
-        "FULLDEX_FF_SKIP_CLEAR",
+        "FULLDEX_FF2_CLEAR_FIRST",
     )
     patch_once(
         p,
@@ -1411,13 +1456,13 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
 
   } while (SIM::GUI::IsGameLogicPaused());""",
-        """    if (!fdFfSkip) { /* FULLDEX_FF_SKIP_CLEAR: no picture made */
+        """    if (!fdFfSkip) { /* FULLDEX_FF2_CLEAR_LOOP: no picture made */
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_DEPTH_BUFFER_BIT | GL_COLOR_BUFFER_BIT);
     }
 
   } while (SIM::GUI::IsGameLogicPaused());""",
-        "FULLDEX_FF_SKIP_CLEAR_2",
+        "FULLDEX_FF2_CLEAR_LOOP",
     )
     patch_once(
         p,
