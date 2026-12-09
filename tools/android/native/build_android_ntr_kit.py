@@ -1370,6 +1370,66 @@ def patch_sim_g3_lighting(libntr_dir):
     wr(p, s)
 
 
+def patch_gx_bgcnt_c(libntr_dir):
+    """The main engine's BG0, BG1 and BG2 tiles where the game puts them, all of BG VRAM's 512 KB.
+
+    libntr's port wraps their char base into the first 128 KB (the sub engine's size), but libsim's renderer reads the
+    main engine's tiles from the char base unwrapped (sim_g2.cpp, mask 0x7FFFF), as the DS does. So a char base of
+    0x20000 or more loaded the tiles in one place and drew them from another: the Battle Factory corridor's BG2
+    tiles (0x20000) went to 0x0000, over BG1's empty tile 0, which then covered the screen. BG3 was never wrapped.
+    """
+    p = os.path.join(libntr_dir, "libraries", "gx", "src", "gx_bgcnt.c")
+    wrap = "    baseBlock = baseBlock & 131071;\n    #endif\n"
+    for bg, before in (("0", "\n\t#ifndef SDK_BUILD_ARM\n"), ("1", "    #ifndef SDK_BUILD_ARM\n")):
+        head = (f"\tint baseBlock = 0x4000 * ((reg_G2_BG{bg}CNT & REG_G2_BG{bg}CNT_CHARBASE_MASK) >> "
+                f"REG_G2_BG{bg}CNT_CHARBASE_SHIFT);")
+        patch_once(p, head + "\n" + before + wrap, f"{head} /* FULLDEX_BG{bg}_CHARBASE: not wrapped */\n",
+                   f"FULLDEX_BG{bg}_CHARBASE")
+    patch_once(
+        p,
+        """		u32 blockID = (bg & REG_G2_BG2CNT_CHARBASE_MASK) >> REG_G2_BG2CNT_CHARBASE_SHIFT;
+        #ifndef SDK_BUILD_ARM
+        blockID = blockID % 8;
+        #endif
+		return (void *)(HW_BG_VRAM + offset + 0x4000 * blockID);""",
+        """		u32 blockID = (bg & REG_G2_BG2CNT_CHARBASE_MASK) >> REG_G2_BG2CNT_CHARBASE_SHIFT; /* FULLDEX_BG2_CHARBASE: not wrapped */
+		return (void *)(HW_BG_VRAM + offset + 0x4000 * blockID);""",
+        "FULLDEX_BG2_CHARBASE",
+    )
+
+
+def patch_g2d_ncl_load_c(sub_root):
+    """Palettes of any size from NNS_G2dGetUnpackedPaletteData.
+
+    libntrsystem's port copies each palette (the whole palette block) into a ring of 64 buffers of 1 KB each, so a
+    larger one ran over the next buffers, and near the ring's end over the ring's own index, after which a later
+    palette was copied to a wild address. The Battle Factory's map loads two 8 KB BG extended palettes, and the
+    game crashed a battle or two later (FrtCmd_LoadObjectGfx, memcpy). Each buffer now grows to the block it holds.
+    """
+    p = os.path.join(sub_root, "libntrsystem", "libraries", "g2d", "src", "load", "g2d_NCL_load.c")
+    patch_once(
+        p,
+        "static u8 paletteDataOut[NCL_PALETTE_DATA_OUT_MAX][NCL_PALETTE_DATA_OUT_MAX_SIZE] = {0};\n",
+        "/* FULLDEX_PALETTE_RING: each buffer as big as the largest block it has held */\n"
+        "#include <stdlib.h>\n"
+        "static u8 *paletteDataOut[NCL_PALETTE_DATA_OUT_MAX];\n"
+        "static u32 paletteDataOutSize[NCL_PALETTE_DATA_OUT_MAX];\n",
+        "FULLDEX_PALETTE_RING",
+    )
+    patch_once(
+        p,
+        "                tempBuf = (u8*)(paletteDataOut[curPaletteDataOut]);\n",
+        "                if (paletteDataOutSize[curPaletteDataOut] < pBinBlk->blockHeader.size) { /* FULLDEX_PALETTE_GROW */\n"
+        "                    u32 size = pBinBlk->blockHeader.size < NCL_PALETTE_DATA_OUT_MAX_SIZE ? NCL_PALETTE_DATA_OUT_MAX_SIZE : pBinBlk->blockHeader.size;\n"
+        "                    free(paletteDataOut[curPaletteDataOut]);\n"
+        "                    paletteDataOut[curPaletteDataOut] = (u8 *)malloc(size);\n"
+        "                    paletteDataOutSize[curPaletteDataOut] = size;\n"
+        "                }\n"
+        "                tempBuf = (u8*)(paletteDataOut[curPaletteDataOut]);\n",
+        "FULLDEX_PALETTE_GROW",
+    )
+
+
 def patch_sim_gui_cpp(libntr_dir):
     p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_gui.cpp")
     s = rd(p)
@@ -1711,6 +1771,8 @@ def main():
     patch_sim_main_cpp(libntr_dir)
     patch_sim_gui_cpp(libntr_dir)
     patch_sim_g3_lighting(libntr_dir)
+    patch_gx_bgcnt_c(libntr_dir)
+    patch_g2d_ncl_load_c(sub_root)
     patch_meson_android(sub_root)
 
     # Apply upstream's OpenGL ES 3.0 and iOS/Android touchpad + ntr_main patches
