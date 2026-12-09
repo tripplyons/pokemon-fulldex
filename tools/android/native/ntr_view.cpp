@@ -604,6 +604,22 @@ struct View
                 snprintf(path, sizeof path, "%s/world_%06u.ppm", dumpDir.c_str(), frame);
                 WritePpm(path, wide.data(), ww, 192);
             }
+            snprintf(path, sizeof path, "%s/regs_%06u.txt", dumpDir.c_str(), frame);
+            if (FILE* f = fopen(path, "w"))
+            {
+                fprintf(f, "scene %s%s, world %s (%dx%d, 3D fbo %u %dx%d, display %d)\n", scene.name,
+                        scene.wide ? " wide" : "", haveWorld ? "on" : "off", ww, 192, g3Fbo, g3W, g3H, dispSel);
+                for (int e = 0; e < 2; e++)
+                {
+                    const FdEngineLayers& l = eng[e];
+                    fprintf(f, "engine %c: top %d dispcnt %08x bgcnt %04x %04x %04x %04x ofs %d,%d %d,%d %d,%d %d,%d\n"
+                               "  bldcnt %04x bldalpha %04x bldy %04x bright %04x winin %04x winout %04x backdrop %04x\n",
+                            'A' + e, l.topScreen, l.dispcnt, l.bgcnt[0], l.bgcnt[1], l.bgcnt[2], l.bgcnt[3], l.hofs[0],
+                            l.vofs[0], l.hofs[1], l.vofs[1], l.hofs[2], l.vofs[2], l.hofs[3], l.vofs[3], l.bldcnt,
+                            l.bldalpha, l.bldy, l.masterBright, l.winin, l.winout, l.backdrop);
+                }
+                fclose(f);
+            }
             if (battle && battleImage.pixels)
             {
                 snprintf(path, sizeof path, "%s/battle_%06u.ppm", dumpDir.c_str(), frame);
