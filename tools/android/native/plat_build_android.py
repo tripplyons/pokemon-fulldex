@@ -16,12 +16,14 @@ The game is a folder: fulldex-native-platinum.so (FullDex calls its ntr_main), h
 firmware.bin, roms.txt. Prints "step: <name>" before each step and "done <folder>" at the end; "error: <what>" and a
 non-zero exit when something fails.
 """
-import argparse, concurrent.futures, json, os, shutil, subprocess, sys
+import argparse, concurrent.futures, glob, json, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import plat_build
 from plat_build import check_rom, source, gen          # (the same ROM check, source and headers as the Switch's)
 from hgss_build import code_fingerprint, step, fail, run
+PLAT_DATA = HERE if os.path.exists(os.path.join(HERE, "plat_flags_linux.json")) else os.path.dirname(os.path.abspath(plat_build.__file__))
 
 NAME = "fulldex-native-platinum"
 API = "24"
@@ -31,10 +33,26 @@ EXE = ".exe" if os.name == "nt" else ""
 
 
 def ndk_parts(ndk):
-    """the NDK's parts the build takes: its sysroot (headers, C++ library, link stubs) and runtime archives"""
+    """the NDK's parts the build takes: its sysroot (headers, C++ library, link stubs) and runtime archives;
+    works with both the stripped Windows-kit layout (ndk/sysroot, ndk/rt) and a full Android NDK installation"""
     sysroot = os.path.join(ndk, "sysroot")
+    if os.path.isdir(sysroot):
+        rt = os.path.join(ndk, "rt")
+        unwind = os.path.join(rt, "libunwind.a")
+        builtins = os.path.join(rt, "libclang_rt.builtins-aarch64-android.a")
+    else:
+        tcs = glob.glob(os.path.join(ndk, "toolchains", "llvm", "prebuilt", "*"))
+        if not tcs:
+            fail("no NDK sysroot or LLVM toolchain under %s" % ndk)
+        tc = tcs[0]
+        sysroot = os.path.join(tc, "sysroot")
+        clang_linux = glob.glob(os.path.join(tc, "lib", "clang", "*", "lib", "linux"))
+        if not clang_linux:
+            fail("no clang runtime libraries under %s" % tc)
+        unwind = os.path.join(clang_linux[0], "aarch64", "libunwind.a")
+        builtins = os.path.join(clang_linux[0], "libclang_rt.builtins-aarch64-android.a")
     lib = os.path.join(sysroot, "usr", "lib", "aarch64-linux-android")
-    return {"sysroot": sysroot, "lib": lib, "api": os.path.join(lib, API), "rt": os.path.join(ndk, "rt")}
+    return {"sysroot": sysroot, "lib": lib, "api": os.path.join(lib, API), "unwind": unwind, "builtins": builtins}
 
 
 def flag_sets(tree, kit, ndk):
@@ -43,7 +61,7 @@ def flag_sets(tree, kit, ndk):
     P = os.path.join(kit, "inc"); D = os.path.join(kit, "inc", "deps")
     base = [TARGET, "--sysroot=" + ndk_parts(ndk)["sysroot"], "-w", "-g0", "-O2"] + DEFS
     out = []
-    for fs in json.load(open(os.path.join(HERE, "plat_flags_linux.json"))):
+    for fs in json.load(open(os.path.join(PLAT_DATA, "plat_flags_linux.json"))):
         f = list(base); archive = None
         for x in fs:
             if x in ("-g", "-DSDK_X86", "-DSDK_CODE_X86", "-fno-sanitize=undefined") or x.startswith("-O"):
@@ -72,10 +90,10 @@ def compile_game(work, tree, kit, ndk, clang, jobs):
     clangxx = os.path.join(os.path.dirname(clang), "clang++" + EXE)
     if not os.path.exists(clangxx):
         clangxx = clang
-    srcs = [l.split(None, 1) for l in open(os.path.join(HERE, "plat_sources_linux.txt")) if l.strip()]
+    srcs = [l.split(None, 1) for l in open(os.path.join(PLAT_DATA, "plat_sources_linux.txt")) if l.strip()]
     srcs = [(int(k), r.strip()) for k, r in srcs]
     sets = flag_sets(tree, kit, ndk)
-    glue = os.path.join(HERE, "fd_ppw_linux.c")
+    glue = os.path.join(PLAT_DATA, "fd_ppw_linux.c")
     main = next(k for k, s in enumerate(sets) if s[1] is None)
     out = os.path.join(work, "obj_android"); os.makedirs(out, exist_ok=True)
     log = os.path.join(work, "compile_android.log")
@@ -127,7 +145,7 @@ def link_so(work, objs, kit, ndk, clang, lld, name, log, extra=()):
          "-Wl,--version-script=" + vs, "-o", made, os.path.join(n["api"], "crtbegin_so.o"), "@" + rsp] + list(extra) +
         ["-Wl,--start-group"] + libs + [os.path.join(kit, "lib", "libenet.a"), "-Wl,--end-group",
          os.path.join(kit, "lib", "libSDL2.so"), os.path.join(n["lib"], "libc++_static.a"), os.path.join(n["lib"], "libc++abi.a"),
-         os.path.join(n["rt"], "libunwind.a"), os.path.join(n["rt"], "libclang_rt.builtins-aarch64-android.a")] +
+         n["unwind"], n["builtins"]] +
         [os.path.join(n["api"], l) for l in ("libc.so", "libm.so", "libdl.so", "liblog.so")] +
         [os.path.join(n["api"], "crtend_so.o")], log)
     strip = os.path.join(os.path.dirname(clang), "llvm-strip" + EXE)

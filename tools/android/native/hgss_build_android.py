@@ -13,13 +13,16 @@ Android's own SDL2.
 KIT: the folder holding hgss-heartgold/ and hgss-soulsilver/. The game is a folder: fulldex-native-heartgold.so (or
 -soulsilver: FullDex calls its ntr_main), firmware.bin, roms.txt.
 """
-import argparse, concurrent.futures, os, shutil, subprocess, sys
+import argparse, concurrent.futures, hashlib, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "plat"))
+import hgss_build
+import hgss_watch
 from hgss_build import check_rom, source, gen, code_fingerprint, step, fail, run
 from plat_build_android import TARGET, DEFS, ndk_parts, link_so
+HGSS_DATA = HERE if os.path.exists(os.path.join(HERE, "hgss_sources_soulsilver.txt")) else os.path.dirname(os.path.abspath(hgss_build.__file__))
 
 
 def flags(tree, pin, K, game, ndk):
@@ -48,14 +51,22 @@ def flags(tree, pin, K, game, ndk):
 
 def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
     step("compile")
-    srcs = [l.strip() for l in open(os.path.join(HERE, "hgss_sources_%s.txt" % game)) if l.strip()]
-    out = os.path.join(work, "obj_android_" + game); os.makedirs(out, exist_ok=True)
+    # FullDex's function watch for its layouts (hgss_watch.py): lines in the watched functions, a hook per overlay.
+    watch_c = os.path.join(work, "fd_watch.c")
+    names, sections, missing = hgss_watch.patch(tree, watch_c)
+    print("function watch: %d entries%s" % (len(names), (", not in this tree: " + " ".join(missing)) if missing else ""),
+          flush=True)
+    srcs = [l.strip() for l in open(os.path.join(HGSS_DATA, "hgss_sources_%s.txt" % game)) if l.strip()]
     fl = flags(tree, pin, K, game, ndk); log = os.path.join(work, "compile_android_%s.log" % game)
+    # (The objects of other flags or another watch are kept apart: a source's time alone would not tell.)
+    key = hashlib.sha1(("\0".join(fl) + "\0" + "\0".join(names) + hgss_watch.HOOK_H).encode()).hexdigest()[:10]
+    out = os.path.join(work, "obj_android_%s_%s" % (game, key)); os.makedirs(out, exist_ok=True)
     def one(rel):
         src = os.path.join(tree, rel); obj = os.path.join(out, rel.replace("/", "_") + ".o")
         if os.path.exists(obj) and os.path.getmtime(obj) > os.path.getmtime(src):
             return rel, 0, b"", obj
-        r = subprocess.run([clang] + fl + ["-c", src, "-o", obj], cwd=tree, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        extra = hgss_watch.watch_flags(work, names, sections, rel)
+        r = subprocess.run([clang] + fl + extra + ["-c", src, "-o", obj], cwd=tree, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return rel, r.returncode, r.stdout, obj
     bad = []; objs = []
     with concurrent.futures.ThreadPoolExecutor(max(1, jobs)) as ex, open(log, "wb") as lg:
@@ -67,6 +78,11 @@ def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
                 print("compiled %d of %d" % (n, len(srcs)), flush=True)
     if bad:
         fail("the game's code did not compile (%d files, first %s), see %s" % (len(bad), bad[0], log))
+    watch_o = os.path.join(out, "fd_watch.o")
+    r = subprocess.run([clang] + fl + ["-c", watch_c, "-o", watch_o], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if r.returncode:
+        fail("fd_watch.c did not compile: %s" % r.stdout.decode(errors="replace"))
+    objs.append(watch_o)
     return objs
 
 

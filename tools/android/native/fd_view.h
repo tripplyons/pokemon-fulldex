@@ -1,0 +1,56 @@
+/*
+ * fd_view.h -- between libsim (the native game's DS hardware, patched by build_android_ntr_kit.py) and FullDex's
+ * single-screen view (ntr_view.cpp, libfdview.a in the Android kit).
+ *
+ * In the SINGLE layout libsim draws each engine's layers on the processor as always, then hands them over here
+ * (FD_ViewEngine) instead of compositing them with its own shader; after both engines FD_ViewFrame composes the two
+ * screens with melonDS's rules, picks FullDex's layout from the game functions that ran, and draws the window with
+ * FullDex's GPU compositor, the widescreen 3D world from libsim's 3D framebuffer.
+ */
+#pragma once
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* One 2D engine's frame: its registers and libsim's layer buffers (256x384 RGBA each, the engine's screen in the
+ * half G2SIM_PlotPixel put it in: the top screen at rows 383-y, the bottom at 191-y). */
+typedef struct FdEngineLayers {
+  int topScreen;                /* this engine is shown on the top screen */
+  uint32_t dispcnt;
+  uint16_t bgcnt[4];
+  uint16_t bldcnt, bldalpha, bldy, masterBright;
+  uint16_t winin, winout, win0h, win0v, win1h, win1v;
+  uint16_t backdrop;            /* palette entry 0, BGR555 */
+  const uint8_t *bg[4];         /* null: the background is off */
+  const uint8_t *obj[4];        /* sprites by priority */
+  const uint8_t *objWin;        /* the sprite window */
+} FdEngineLayers;
+
+/* The 3D world's width over the DS screen's (libsim widens its 3D projection and framebuffer by it). */
+extern float g_fdWideScale;
+
+/* The view runs (the game has FullDex's function watch: SoulSilver and HeartGold). */
+int FD_ViewOn(void);
+/* g_fdWideScale for a window of this size. */
+float FD_ViewWideScale(int winW, int winH);
+void FD_ViewEngine(int isSub, const FdEngineLayers *e);
+/* After both engines: the window drawn. g3Fbo: libsim's 3D framebuffer (g3W x g3H, the main engine's 3D in its upper
+ * half when dispSel, else the lower); paused: the game's frame did not run (libsim's menu). */
+void FD_ViewFrame(int winW, int winH, unsigned g3Fbo, int g3W, int g3H, int dispSel, int paused);
+
+/* Input (sim_Input.cpp): a touch at (px, py) of a winW x winH window to the touch screen's pixel, 0 if it is not
+ * over it. */
+int FD_Merged_MapTouch(int px, int py, int winW, int winH, int *outDsX, int *outDsY);
+void FD_Merged_NoteKey(int keyBit, int down);
+
+/* The menu (sim_gui.cpp): the other screen large (FullDex's manual flip). */
+void FD_ToggleBottomOverlay(void);
+int FD_BottomOverlayOn(void);
+int FD_GetOverlayRect(int *x, int *y, int *w, int *h, int *winW, int *winH);
+int FD_IsSingleLayout(void);
+
+#ifdef __cplusplus
+}
+#endif
