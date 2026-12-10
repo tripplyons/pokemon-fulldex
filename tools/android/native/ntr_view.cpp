@@ -522,6 +522,7 @@ struct View
     PtFuncs pt;
     int battleButtons = 1;
     uint32_t frame = 0;
+    uint32_t lastDump = 0;
     std::string gameCode;
     std::unique_ptr<Gen4ScenePicker> picker;
     Scene scene;
@@ -719,9 +720,90 @@ struct View
     }
 
     // The scene for these screens: the picker, the edge windows, a picture covering the world shown at 4:3.
+    // The game's own cursor on the battle buttons (four red corners, sprites). The panel draws its own outline
+    // from battleSel, and it reads each button's colours from the touch screen, so the corners are read for the
+    // chosen button and then taken out of the picture: each of their pixels gets the colour and the layer beside it in
+    // its row.
+    // (main.cpp keeps the keys from the game, so the corners never show there.)
+    int lastBattleSel = -2;
+    void BattleCursor()
+    {
+        const bool cmd = !strcmp(scene.name, "battle-cmd"), moves = !strcmp(scene.name, "battle-moves");
+        if (!cmd && !moves) return;
+        if (px[1].size() < 256 * 192 || fl[1].size() < 256 * 192) return;
+        uint32_t* p = px[1].data();
+        uint8_t* f = fl[1].data();
+        auto corner = [&](int i) {
+            const uint32_t c = p[i];
+            return LayerClass(f[i]) == LAYER_OBJ && ((c >> 16) & 0xFF) >= 200 && ((c >> 8) & 0xFF) <= 40 && (c & 0xFF) <= 40;
+        };
+        int x0 = 256, y0 = 192, x1 = -1, y1 = -1, n = 0;
+        for (int y = 24; y < 192; y++)
+            for (int x = 0; x < 256; x++)
+                if (corner(y * 256 + x))
+                {
+                    n++;
+                    if (x < x0) x0 = x;
+                    if (x > x1) x1 = x;
+                    if (y < y0) y0 = y;
+                    if (y > y1) y1 = y;
+                }
+        if (n < 96 || n > 400 || x1 - x0 < 60 || y1 - y0 < 30)
+        {
+            picker->battleSel = -1;
+            return;
+        }
+        const int cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+        int sel;
+        if (cmd) sel = cy < 140 ? 0 : cx < 85 ? 1 : cx < 171 ? 3 : 2;
+        else sel = cy >= 150 ? -1 : (cx < 128 ? 0 : 1) + (cy < 84 ? 0 : 2);
+        if (sel != lastBattleSel)
+        {
+            lastBattleSel = sel;
+            Log("frame %u: battle cursor %d (%d pixels, %d,%d to %d,%d)", frame, sel, n, x0, y0, x1, y1);
+        }
+        picker->battleSel = sel;
+        if (sel < 0) return; // (Cancel has no outline of the panel's own: the game's corners stay.)
+        // Each corner is red arms on a white backing two pixels wider (12 by 6 and 6 by 11 pixels with it). Labels
+        // are sprites too and some are near white, so only the four corners' own areas are cleaned.
+        const int X0 = x0 - 2, X1 = x1 + 2, Y0 = y0 - 2, Y1 = y1 + 2;
+        std::vector<uint8_t> mask(256 * 192, 0);
+        auto inCorner = [&](int x, int y) { return (x < X0 + 14 || x > X1 - 14) && (y < Y0 + 13 || y > Y1 - 13); };
+        for (int y = std::max(Y0, 0); y <= std::min(Y1, 191); y++)
+            for (int x = std::max(X0, 0); x <= std::min(X1, 255); x++)
+            {
+                const int i = y * 256 + x;
+                if (!inCorner(x, y) || LayerClass(f[i]) != LAYER_OBJ) continue;
+                const uint32_t c = p[i];
+                const int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+                mask[i] = (r >= 200 && g <= 40 && b <= 40) || (r >= 246 && g >= 246 && b >= 246);
+            }
+        // The upright arms take what is above or below them (a button is the same down its edge), then the level
+        // arms what is beside them (and the same along its top and bottom).
+        for (int pass = 0; pass < 2; pass++)
+            for (int y = std::max(Y0, 0); y <= std::min(Y1, 191); y++)
+            {
+                const bool level = y < Y0 + 6 || y > Y1 - 6;
+                if (level != (pass == 1)) continue;
+                for (int x = std::max(X0, 0); x <= std::min(X1, 255); x++)
+                {
+                    if (!mask[y * 256 + x]) continue;
+                    int sx = x, sy = y;
+                    if (level)
+                        for (const int step = x < cx ? 1 : -1; sx >= 0 && sx < 256 && mask[y * 256 + sx];) sx += step;
+                    else
+                        for (const int step = y < cy ? 1 : -1; sy >= 0 && sy < 192 && mask[sy * 256 + x];) sy += step;
+                    if (sx < 0 || sx > 255 || sy < 0 || sy > 191) continue;
+                    p[y * 256 + x] = p[sy * 256 + sx];
+                    f[y * 256 + x] = f[sy * 256 + sx]; // (not a sprite any more: a layout takes sprites for labels)
+                }
+            }
+    }
+
     void PickScene(const MergedView& view, ScreenImage* screens)
     {
         const FdEngineLayers& a = eng[0];
+        BattleCursor();
         picker->topOnEngineA = eng[0].topScreen != 0;
         picker->engineA.MasterBrightness = eng[0].masterBright;
         picker->engineB.MasterBrightness = eng[1].masterBright;
@@ -1137,9 +1219,17 @@ struct View
         const double t3 = Now();
         if (!paused) Timing(t1 - t0, t2 - t1, t3 - t2, t3, false);
 
-        if (!dumpDir.empty() && !paused && frame % 120 == 0)
+        // (Not frame % 120 == 0: the view draws once a game frame, two vblanks, so the frames it draws on can all be
+        // odd and none of them was ever a multiple of 120.)
+        if (!dumpDir.empty() && !paused && frame / 120 != lastDump)
         {
+            lastDump = frame / 120;
             char path[600];
+            // (The touch screen's sprites, white: what a layout reads as LAYER_OBJ.)
+            std::vector<uint32_t> obj(256 * 192);
+            for (int i = 0; i < 256 * 192; i++) obj[i] = LayerClass(fl[1][i]) == LAYER_OBJ ? 0xFFFFFF : 0;
+            snprintf(path, sizeof path, "%s/obj_%06u.ppm", dumpDir.c_str(), frame);
+            WritePpm(path, obj.data(), 256, 192);
             std::vector<uint32_t> both(256 * 384);
             memcpy(both.data(), px[0].data(), 256 * 192 * 4);
             memcpy(both.data() + 256 * 192, px[1].data(), 256 * 192 * 4);

@@ -787,21 +787,49 @@ def patch_widescreen_single(libntr_dir):
     )
 # FULLDEX_FF_INPUT: a separate string so a host test can compile this merge logic as it ships.
 FD_FF_INPUT_CODE = r"""
-// FULLDEX_FF_INPUT: fast forward while the pad's right trigger (FullDex's FAST default, frontend/controls.h), left
+// FULLDEX_FF_INPUT: fast forward by the pad's right trigger (FullDex's FAST default, frontend/controls.h), left
 // Shift (FullDex's keyboard default) or libsim's own frame cap key is held. Each source keeps its own held flag, and
 // fast forward is on while any of them is held: a second pad at rest, or another source released, does not stop it.
 // While on the swap interval is 0, so the swap no longer waits for the display.
 static int s_fdFastForwardShift = 0;
 static int s_fdFastForwardCapKey = 0;
 static int s_fdFastForwardOn = 0;
+static int s_fdFastForwardHeld = 0;
+// FullDex's FAST FORWARD BUTTON setting (fast_button=toggle in settings.cfg, three folders above the game's own
+// ds/native/<name>): a press starts fast forward and the next press stops it. Read once; FULLDEX_FAST_BUTTON
+// (toggle or hold) comes before the file.
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+static int FD_FastForwardToggle(void) {
+  static int mode = -1, told = 0;
+  if (mode >= 0) return mode;
+  if (const char *e = getenv("FULLDEX_FAST_BUTTON")) { mode = !strcmp(e, "toggle"); return mode; }
+  FILE *f = fopen("../../../settings.cfg", "r");
+  if (!f) { /* (not kept: asked again at the next press, in case this one came before the game's folder was set) */
+    if (!told) fprintf(stderr, "[fdinput] fast forward button: hold (no ../../../settings.cfg: %s)\n", strerror(errno));
+    told = 1;
+    return 0;
+  }
+  char line[256];
+  mode = 0;
+  while (fgets(line, sizeof line, f))
+    if (!strncmp(line, "fast_button=", 12)) mode = !strncmp(line + 12, "toggle", 6);
+  fclose(f);
+  fprintf(stderr, "[fdinput] fast forward button: %s\n", mode ? "toggle" : "hold");
+  return mode;
+}
 static void FD_FastForwardUpdate(void) {
   int held = s_fdFastForwardShift || s_fdFastForwardCapKey;
   for (const FdPad &p : s_fdPads) held = held || p.ff;
-  if (held == s_fdFastForwardOn) return;
-  s_fdFastForwardOn = held;
-  SIM_SetFastForward(held);
-  SDL_GL_SetSwapInterval(held ? 0 : SIM_GetConfigPtr()->vsyncInterval);
-  fprintf(stderr, "[fdinput] fast forward %s\n", held ? "on" : "off");
+  int on = held;
+  if (FD_FastForwardToggle()) on = (held && !s_fdFastForwardHeld) ? !s_fdFastForwardOn : s_fdFastForwardOn;
+  s_fdFastForwardHeld = held;
+  if (on == s_fdFastForwardOn) return;
+  s_fdFastForwardOn = on;
+  SIM_SetFastForward(on);
+  SDL_GL_SetSwapInterval(on ? 0 : SIM_GetConfigPtr()->vsyncInterval);
+  fprintf(stderr, "[fdinput] fast forward %s\n", on ? "on" : "off");
 }
 static void FD_FastForwardPad(FdPad *pad, int held) {
   if (!pad) return; /* not one of s_fdPads: there is no flag to keep */
