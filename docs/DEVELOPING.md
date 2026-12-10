@@ -20,6 +20,7 @@ guide see [`README.md`](../README.md); the rules every change follows are at the
 | `tools/android/` | Android build and packaging |
 | `tools/apple/`, `tools/mac/`, `tools/ios/` | Apple helpers, Mac app, iOS build |
 | `tools/switch/` | Switch packaging |
+| `tools/native/`, `tools/android/native/`, `tools/linux/native/`, `tools/mac/hgss/`, `tools/mac/plat/` | Native DS builds and ROM hack ports ([NATIVE-HACKS.md](NATIVE-HACKS.md)) |
 | `tools/soulsilver/`, `tools/bw1/`, `tools/bw2/`, `tools/platinum/`, `tools/regions/` | Per-game tables and addresses |
 | `tools/localisation/` | Translation and font generators |
 | `tools/updater/` | Release checksums and binary build IDs |
@@ -239,6 +240,31 @@ The Mac build writes `build-mac-dist/pokemon-ds-wide-pc-macos-<arm64|x86_64>.zip
 build writes `build-ios-dist/pokemon-ds-wide-ios.ipa` (unsigned, for sideloading).
 `tools/apple/fetch_gba.sh` prepares the GBA games on Apple hosts: this checkout's `gba/`, the pinned mGBA with its patch, and the widescreen patches from the inputs' `gba-patches/` (every patch the PC build has, the ROM hacks' too; without it, only the base games' in `gba/wide-patches/`). CI runs the compile
 checks; see `.github/workflows/mac.yml` and `ios.yml`.
+
+## Native DS hack builds
+
+The native path builds a DS game from its decompilation against the libntr kit, with no emulator.
+These scripts build the Sacred Gold and Renegade Platinum 1.3.0 hacks from the hack's ROM. Each
+exits 0 and prints the output folder:
+
+```bash
+# Android: NDK 27.2.12479018, FullDex for Android's arm64 SDL2, upstream's FullDex Native Builder 1.9
+tools/android/native/build_sacred_gold_android.sh "<Sacred Gold.nds>" WORK
+tools/android/native/build_renegade_platinum_android.sh "<Renegade Platinum 1.3.0.nds>" WORK
+# macOS, upstream's prebuilt kit (downloads the Mac builder 1.9.1 when --builder is not given)
+python3 tools/mac/hgss/hgss_build_mac_hack.py --rom "<Sacred Gold.nds>" --work WORK
+python3 tools/mac/plat/build_rp_mac.py --rom "<Renegade Platinum 1.3.0.nds>" --work WORK
+# macOS, the fork's kit: libsim from source and ntr_view.cpp's wide view
+tools/native/desktop/build_sacred_gold_desktop.sh "<Sacred Gold.nds>" WORK
+# Linux x86_64 in Docker (FullDex-Native-Builder-1.9-linux.tar.xz)
+tools/linux/native/hgss/build_sacred_gold_linux.sh --builder <tarball> --rom "<Sacred Gold.nds>" --work WORK
+tools/linux/native/plat/build_renegade_platinum_linux.sh --builder <tarball> --rom "<Renegade Platinum 1.3.0.nds>" --out OUT --clean
+```
+
+What a hack changes in code is ported by `tools/native/hacks/hgss` and `tools/native/hacks/plat`,
+which read every value from the ROM at build time; nothing from the ROM is tracked. Inputs, times,
+headless test runs (hidden window, key and controller injection, Docker with box64, the Android
+emulator) and the hack-by-platform feature matrix are in [NATIVE-HACKS.md](NATIVE-HACKS.md).
 
 ## Switch build
 

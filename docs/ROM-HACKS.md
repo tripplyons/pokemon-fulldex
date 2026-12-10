@@ -33,6 +33,32 @@ may work too, but it has not been checked, so it is not listed.
 Volt White 3.1, Blaze Black 3.1 (older builds), Blaze Black 2 Redux and Storm Silver need their
 original base dumps and are not checked yet.
 
+### Native builds of DS hacks
+
+The table above is about the DS emulator. Sacred Gold and Renegade Platinum 1.3.0 can also be built
+as native games (the decompiled game, no emulator) from the hack's ROM, with one command per
+platform:
+
+```sh
+ROMS=~/Documents/roms
+# Android (arm64 .so for FullDex for Android's native path)
+tools/android/native/build_sacred_gold_android.sh "$ROMS/Pokemon SacredGold.nds" WORK
+tools/android/native/build_renegade_platinum_android.sh "$ROMS/Pokemon Renegade Platinum (v1.3.0).nds" WORK
+# macOS, upstream's prebuilt kit
+python3 tools/mac/hgss/hgss_build_mac_hack.py --rom "$ROMS/Pokemon SacredGold.nds" --work WORK
+python3 tools/mac/plat/build_rp_mac.py --rom "$ROMS/Pokemon Renegade Platinum (v1.3.0).nds" --work WORK
+# macOS, the fork's kit (the same wide view as Android)
+tools/native/desktop/build_sacred_gold_desktop.sh "$ROMS/Pokemon SacredGold.nds" WORK
+# Linux x86_64, in Docker
+tools/linux/native/hgss/build_sacred_gold_linux.sh --builder FullDex-Native-Builder-1.9-linux.tar.xz \
+    --rom "$ROMS/Pokemon SacredGold.nds" --work WORK
+tools/linux/native/plat/build_renegade_platinum_linux.sh --builder FullDex-Native-Builder-1.9-linux.tar.xz \
+    --rom "$ROMS/Pokemon Renegade Platinum (v1.3.0).nds" --out OUT --clean
+```
+
+Blaze Black 2 Redux has no native build on any platform. The inputs, the run and test steps and
+the feature matrix for each hack and platform are in [NATIVE-HACKS.md](NATIVE-HACKS.md).
+
 ## GBA hacks
 
 | Hack | Version | Starts | Widescreen | Notes |
