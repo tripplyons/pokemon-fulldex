@@ -297,6 +297,14 @@ def link_so(work, objs, kit, ndk, clang, lld, name, log, extra=()):
          n["unwind"], n["builtins"]] +
         [os.path.join(n["api"], l) for l in ("libc.so", "libm.so", "libdl.so", "liblog.so")] +
         [os.path.join(n["api"], "crtend_so.o")], log)
+    kit_script = os.path.join(HERE, "build_android_ntr_kit.py")
+    if os.path.exists(kit_script):
+        r = subprocess.run([sys.executable, kit_script, "--check-hw-layout", made, kit, ndk],
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True)
+        for line in r.stdout.splitlines():
+            print(line, flush=True)
+        if r.returncode:
+            fail("DS register layout check failed on %s" % made)
     strip = os.path.join(os.path.dirname(clang), "llvm-strip" + EXE)
     if os.path.exists(strip):
         run([strip, "--strip-unneeded", made], log)

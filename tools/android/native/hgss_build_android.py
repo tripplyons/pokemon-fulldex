@@ -14,7 +14,7 @@ Android's own SDL2.
 --hack: the ROM is a hack of HeartGold or SoulSilver whose code is the clean game's but for its Poke Mart lists (and
 anti-piracy patches, which the native game has no use for), such as Sacred Gold and Storm Silver. The clean check is
 left out, the Poke Mart lists and the shelf by badges come from the ROM's ARM9 (tools/native/hacks/hgss/hgss_hack.py),
-and the game's other data comes from the ROM's files as ever. build_sacred_gold_android.sh does kit and game in one.
+and the game's other data comes from the ROM's files as ever. tools/native/build.py drives kit and game in one command.
 A hack that changes other code is not built right by this: the native game is the decomp's code.
 
 KIT: the folder holding hgss-heartgold/ and hgss-soulsilver/. The game is a folder: fulldex-native-heartgold.so (or
@@ -25,8 +25,10 @@ import argparse, concurrent.futures, hashlib, os, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "plat"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "native"))                  # hgss_fixes.py
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "native", "hacks", "hgss"))   # hgss_hack.py
 import hgss_build
+import hgss_fixes
 import hgss_watch
 import hgss_hack
 from hgss_build import check_rom, source, gen, code_fingerprint, step, fail, run
@@ -119,62 +121,6 @@ def patch_assert_trace(tree):
         f.write(s)
 
 
-def patch_clear_fast(tree):
-    """FULLDEX_SGH_CLEAR_FAST: MIi_CpuClearFast clears whole words up to the end, as the DS does, so that a size that
-    is not a multiple of 4 clears its last word too.
-
-    The port's C MIi_CpuClearFast (port/fd_hg_pc.c) filled size / 4 words. libntr's ARM code stores words while the
-    address is below dest + size, so it fills (size + 3) / 4 words. The battle's opponent HP box asks for 1 byte
-    (MIi_CpuClearFast(0, hpBar, 1) in battle_controller_opponent.c: OpponentData_HealthbarSlideIn, ..SlideOut,
-    ..RefreshHealthbar), to reset hpBar->script, the step of the slide task. With 1 / 4 = 0 words nothing was reset:
-    after the first Pokemon's box slid out (script 1, slideDone 1), the next Pokemon's slide-in task started at its
-    wait step, saw slideDone and ended without BattleHpBar_StartSlide and BattleHpBar_SetEnabled(TRUE). The box of
-    every Pokemon sent in after the first stayed hidden: the opponent's name, level and HP in a trainer battle.
-    """
-    p = os.path.join(tree, "port", "fd_hg_pc.c")
-    if not os.path.exists(p):
-        return
-    with open(p) as f:
-        s = f.read()
-    if "FULLDEX_SGH_CLEAR_FAST" in s:
-        return
-    old = "    for (u32 i = 0; i < size / 4; i++) d[i] = data;\n"
-    if s.count(old) != 1:
-        print("warning: port/fd_hg_pc.c MIi_CpuClearFast is not as expected; left as it is", flush=True)
-        return
-    s = s.replace(old, "    for (u32 i = 0; i < (size + 3) / 4; i++) d[i] = data; /* FULLDEX_SGH_CLEAR_FAST */\n")
-    with open(p, "w") as f:
-        f.write(s)
-
-
-SOUND_HEAP_EXTRA = 0x80000
-
-
-def patch_sound_heap(tree):
-    """FULLDEX_SGA_SOUND_HEAP: the sound heap is large enough for the music on a 64-bit build.
-
-    SND_WORK.heap_buf (src/sound.c) is SND_HEAP_SIZE (0xBEAE0) bytes, sized for the DS. On a 64-bit build each block
-    of the NitroSystem sound heap costs more (libntrsystem's port NNSSndHeapBlock is 96 bytes, the DS one 32, and the
-    expanded heap's own block head grows too), and the game loads many single waves, a block each. The heap then
-    ran out: the intro and title sequences and the title's wave archive failed to load (NNSi_SndArcLoadFile:
-    17820 bytes asked, 6560 free), so no music started while sound effects did. With 0x40000 more the lowest free
-    size seen through the intro, title and a field was 6176 bytes; this adds 0x80000. The heap lives in the game's
-    static data, so the cost is that memory only. sound.c is the one user of the size.
-    """
-    p = os.path.join(tree, "src", "sound.c")
-    with open(p) as f:
-        s = f.read()
-    if "FULLDEX_SGA_SOUND_HEAP" in s:
-        return
-    old = "u8 heap_buf[SND_HEAP_SIZE];"
-    if s.count(old) != 1:
-        fail("src/sound.c is not as FullDex's Android changes expect (SND_WORK.heap_buf)")
-    s = s.replace(old, "u8 heap_buf[SND_HEAP_SIZE + 0x%X]; /* FULLDEX_SGA_SOUND_HEAP: 64-bit heap blocks */"
-                  % SOUND_HEAP_EXTRA)
-    with open(p, "w") as f:
-        f.write(s)
-
-
 def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
     step("compile")
     # FullDex's function watch for its layouts (hgss_watch.py): lines in the watched functions, a hook per overlay.
@@ -254,8 +200,7 @@ def main():
     tree, pin = source(work, os.path.abspath(a.tgz) if a.tgz else None)
     patch_game(tree)
     patch_assert_trace(tree)
-    patch_sound_heap(tree)
-    patch_clear_fast(tree)
+    hgss_fixes.apply_all(tree, kit_dir=K, fail=fail)
     patch_marts(tree, os.path.abspath(a.rom) if a.hack else None)
     gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, os.path.abspath(a.ndk), a.clang, game, a.jobs)

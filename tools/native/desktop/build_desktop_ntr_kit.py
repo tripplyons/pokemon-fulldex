@@ -38,6 +38,7 @@ Needs: python3, meson, ninja, cmake, clang (a Mac: Apple's Command Line Tools), 
 import argparse
 import concurrent.futures
 import glob
+import hashlib
 import inspect
 import os
 import platform
@@ -56,6 +57,9 @@ sys.path.insert(0, ANDROID_DIR)
 import build_android_ntr_kit as bak  # noqa: E402  (the patch functions, not copied)
 
 SDL2_URL = "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz"
+BUILDER_NAME = "FullDex-Native-Builder-1.9.1-mac"
+BUILDER_URL = "https://github.com/mamesj/fulldex/releases/download/fulldex-native-builder-1.9.1/" + BUILDER_NAME + ".tar.xz"
+BUILDER_SHA256 = "f33f90b1cc69bfd62285a6401a4b3675f19b08f9be0de52674b6b62f219c9cbb"
 GAME_SPECS = bak.GAME_SPECS
 patch_once, rd, wr, run = bak.patch_once, bak.rd, bak.wr, bak.run
 
@@ -265,7 +269,25 @@ def patch_desktop_sources(libntr_dir, t):
                       "    aConfig->internalResolutionScale = 2;\n"
                       "    aConfig->screenLayout = SIM_CONFIG_SCREEN_LAYOUT_SINGLE;\n#endif\n" + old)
         wr(cfg_c, s)
+    if not t.mac:
+        patch_linux_sources(libntr_dir)
     return n
+
+
+# FULLDEX_DSK_COOKIE: libntr's fs (FULLDEX_ROM_FS) declares fopencookie with its own FdCookieIo, glibc's layout, for
+# systems with no declaration of their own (Android, Apple's with fd_apple.c). glibc declares it with
+# cookie_io_functions_t, so on Linux the call passes FdCookieIo as that struct.
+DSK_COOKIE_OLD = "extern FILE *fopencookie(void *cookie, const char *mode, FdCookieIo io);\n"
+DSK_COOKIE_NEW = ("#if defined(__GLIBC__) /* FULLDEX_DSK_COOKIE: glibc's own declaration, the same layout */\n"
+                  "#define fopencookie(c, m, io) fopencookie((c), (m), *(cookie_io_functions_t *)&(io))\n#else\n"
+                  + DSK_COOKIE_OLD + "#endif\n")
+
+
+def patch_linux_sources(libntr_dir):
+    """what Linux (glibc) needs in libntr's sources beyond the Android patches"""
+    p = os.path.join(libntr_dir, "libraries", "fs", "src", "fs_file.c")
+    if os.path.exists(p) and DSK_COOKIE_OLD in rd(p):
+        patch_once(p, DSK_COOKIE_OLD, DSK_COOKIE_NEW, "FULLDEX_DSK_COOKIE")
 
 
 DSK_MAIN_DECLS = r'''
@@ -381,23 +403,27 @@ def patch_desktop_hooks(libntr_dir, t):
 #
 # The SDK and libsim reach many DS registers as "the first one plus n times the stride": the 16 sound channels from
 # SOUND0CNT (sim7's snd_channel.c), the fog and toon tables from word 0 (G3X_SetFogTable copies 32 bytes), GX_Init's
-# clears of the 2D engines' blocks, the VRAM bank bytes. libsim's sim_vars.c declares only channel 0, and each table
-# word with its _L and _H halves after it (8 bytes a word, not 4), so those writes land on the registers or other
-# variables after them (facts #606 and #631, found with upstream's Mac kit; the same source is in this kit).
-# fd_hw_layout.s (made here, assembled into libsim.a) defines every register of those blocks at its DS offset, read
-# from libntr's own nitro/hw/X86/ioreg_<MODULE>.h, and sim_vars.c's definitions of them are left out. KEYINPUT
-# starts at 0x03FF (no key held, as on the DS; at 0 a slow start reads START+SELECT+L+R and soft-resets).
-# (The sub engine's OBJ VRAM stays 0x20000 bytes, as libntr's header declares it.) hgss_build_desktop.py checks the program's
-# layout with nm.
-sys.path.insert(0, os.path.join(REPO, "tools", "mac", "hgss"))
-try:
-    import hgss_build_mac_hack as _mac_hack  # (the tables of blocks: SGM_G3X_TABLES, SGM_IO_BLOCKS)
-    G3X_TABLES, IO_BLOCKS = _mac_hack.SGM_G3X_TABLES, _mac_hack.SGM_IO_BLOCKS
-except Exception:  # (the same tables, should that file be gone)
-    G3X_TABLES = (("EDGE_COLOR", 4, True), ("FOG_TABLE", 8, True), ("TOON_TABLE", 16, True),
-                  ("CLIPMTX_RESULT", 16, False), ("VECMTX_RESULT", 9, False))
-    IO_BLOCKS = ((("GX", "G2", "G3X"), 0x000, 0x070), (("MI",), 0x0B0, 0x0F0), (("OS",), 0x100, 0x110),
-                 (("GX",), 0x240, 0x250), (("SND",), 0x400, 0x520), (("GXS", "G2S"), 0x1000, 0x1070))
+# clears of the 2D engines' blocks, and the VRAM bank bytes. libsim's sim_vars.c declares only channel 0, and each
+# table word with its _L and _H halves after it (8 bytes a word, not 4), so those writes land on adjacent variables.
+# fd_hw_layout.s (assembled into libsim.a) defines every register of those blocks at its DS offset, read from libntr's
+# nitro/hw/X86/ioreg_<MODULE>.h, and sim_vars.c's definitions of them are omitted. KEYINPUT starts at 0x03FF (no key
+# held, as on the DS; at 0 a slow start reads START+SELECT+L+R and soft-resets). Both Android and desktop builds check
+# the linked binary's layout with check_hw_layout().
+G3X_TABLES = (
+    ("EDGE_COLOR", 4, True),
+    ("FOG_TABLE", 8, True),
+    ("TOON_TABLE", 16, True),
+    ("CLIPMTX_RESULT", 16, False),
+    ("VECMTX_RESULT", 9, False),
+)
+IO_BLOCKS = (
+    (("GX", "G2", "G3X"), 0x000, 0x070),
+    (("MI",), 0x0B0, 0x0F0),
+    (("OS",), 0x100, 0x110),
+    (("GX",), 0x240, 0x250),
+    (("SND",), 0x400, 0x1000),
+    (("GXS", "G2S"), 0x1000, 0x1070),
+)
 
 
 def io_regs(libntr_dir, module):
@@ -446,7 +472,7 @@ def hw_layout_asm(libntr_dir, t):
     for modules, lo, hi in IO_BLOCKS:
         # The sound block runs to 0x1000, as on the DS (nothing is mapped there): libsim's sound code writes 16-bit
         # values past channel 15 (DS 0x520-0x743), which with the block ending at 0x520 landed on the sub engine's
-        # DISPCNT and BG registers right after it (fact #663: the battle buttons without colours or labels).
+        # DISPCNT and BG registers right after it and wiped the battle buttons' colors and labels.
         if modules == ("SND",):
             hi = max(hi, 0x1000)
         regs = sorted((o, n) for m in modules for n, (o, z) in io_regs(libntr_dir, m).items()
@@ -463,6 +489,11 @@ def hw_layout_asm(libntr_dir, t):
     out += ["    .p2align 12"]
     label("s_HW_DB_OBJ_VRAM")
     out += ["    .space 0x40000", "    .p2align 4"]
+    # FULLDEX_DKP_DB_BG_VRAM: the sub screen's BG VRAM likewise. HW_DB_BG_VRAM_SIZE is HW_BG_VRAM's size (0x80000)
+    # for a 0x20000-byte array; Platinum clears it by that size (evolution, egg hatch, credits). Give it 0x80000.
+    out += ["    .p2align 12"]
+    label("s_HW_DB_BG_VRAM")
+    out += ["    .space 0x80000", "    .p2align 4"]
     return "\n".join(out) + "\n", names
 
 
@@ -475,7 +506,7 @@ def patch_hw_layout(libntr_dir, t):
     lines, gone = [], set()  # (lines already marked do not match again)
     for line in s.split("\n"):
         m = (re.match(r"\s*REGType\d+v\s+(\w+)\s*(=[^;]*)?;", line) or
-             re.match(r"\s*u8\s+(s_HW_DB_OBJ_VRAM)\s*\[[^]]*\]\s*;", line))
+             re.match(r"\s*u8\s+(s_HW_DB_OBJ_VRAM|s_HW_DB_BG_VRAM)\s*\[[^]]*\]\s*;", line))
         if m and m.group(1) in want:
             lines.append("/* FULLDEX_DSK_HW_LAYOUT: in fd_hw_layout.s */ // " + line)
             gone.add(m.group(1))
@@ -487,16 +518,138 @@ def patch_hw_layout(libntr_dir, t):
     return asm, names
 
 
+def check_hw_layout(nm, binary, libntr_dir, whole=True):
+    """Verify binary's DS register and palette layout via nm (ELF or Mach-O). Returns a list of problems ([] when ok).
+    whole=False checks an individual fd_hw_layout.o object (which does not define the palette symbols)."""
+    r = subprocess.run([nm, binary], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, universal_newlines=True)
+    every = {}
+    for l in r.stdout.splitlines():
+        f = l.split()
+        if len(f) in (3, 4) and f[-2] in "BbDdSsCc":
+            n = f[-1]
+            if n.startswith("_s_"):
+                n = n[1:]
+            every[n] = int(f[0], 16)
+    bad = []
+    if whole:
+        if "s_reg_SND_SOUND0CNT" not in every:
+            bad.append("no s_reg_SND_SOUND0CNT (stripped, or not this kit's libsim)")
+        for x, y in (("s_HW_BG_PLTT", "s_HW_OBJ_PLTT"), ("s_HW_DB_BG_PLTT", "s_HW_DB_OBJ_PLTT")):
+            if x not in every or y not in every or every[y] - every[x] != 0x200:
+                bad.append("%s is not 0x200 bytes after %s" % (y, x))
+    for name, words, _halves in G3X_TABLES:
+        base = every.get("s_reg_G3X_%s_0" % name)
+        for i in range(words):
+            v = every.get("s_reg_G3X_%s_%d" % (name, i))
+            if base is not None and v is not None and v != base + 4 * i:
+                bad.append("3D table %s word %d at +0x%x" % (name, i, v - base))
+    for modules, lo, hi in IO_BLOCKS:
+        regs = {n: oz for m in modules for n, oz in io_regs(libntr_dir, m).items() if lo <= oz[0] < hi}
+        base = {every[n] - regs[n][0] for n in regs if n in every}
+        if len(base) > 1:
+            bad.append("the %s registers are not at their DS offsets (%d bases)" % ("/".join(modules), len(base)))
+    snd, gxs = every.get("s_reg_SND_SOUND0CNT"), every.get("s_reg_GXS_DB_DISPCNT")
+    if snd is not None and gxs is not None and gxs - snd < 0xC00:
+        bad.append("GXS_DB_DISPCNT is SOUND0CNT+0x%x, not >= +0xC00" % (gxs - snd))
+    v = every.get("s_HW_DB_OBJ_VRAM")
+    after = min((w for w in every.values() if v is not None and w > v), default=None)
+    if v is None:
+        bad.append("no s_HW_DB_OBJ_VRAM")
+    elif after is not None and after - v < 0x40000:
+        bad.append("s_HW_DB_OBJ_VRAM has 0x%x bytes before the next symbol, not 0x40000" % (after - v))
+    return bad
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # SDL2, enet, fd_apple, libfdview
+
+def download_resumable(url, dst, tries=12):
+    """Download url to dst using HTTP Range requests to resume partial transfers. Returns True on completion."""
+    total = None
+    for _ in range(tries):
+        have = os.path.getsize(dst) if os.path.exists(dst) else 0
+        req = urllib.request.Request(url, headers={"Range": "bytes=%d-" % have} if have else {})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                if have and r.status != 206:
+                    have = 0
+                if r.status == 206:
+                    total = int(r.headers.get("Content-Range", "/0").rsplit("/", 1)[1] or 0) or total
+                else:
+                    total = int(r.headers.get("Content-Length", 0)) or total
+                with open(dst, "ab" if have else "wb") as f:
+                    while True:
+                        block = r.read(1 << 20)
+                        if not block:
+                            break
+                        f.write(block)
+                if not total:
+                    return True
+        except Exception as e:
+            print("download stopped at %d bytes (%s), retrying" % (os.path.getsize(dst) if os.path.exists(dst) else 0, e),
+                  flush=True)
+        if total and os.path.exists(dst) and os.path.getsize(dst) >= total:
+            return True
+    return False
+
 
 def fetch_tgz(url, given, work, name):
     p = os.path.abspath(given) if given else os.path.join(work, name)
     if not os.path.exists(p):
         print("downloading %s" % url, flush=True)
-        urllib.request.urlretrieve(url, p + ".part")
+        if not download_resumable(url, p + ".part"):
+            sys.exit("download failed: %s" % url)
         os.replace(p + ".part", p)
     return p
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def get_builder(work, given=None):
+    """Return a FullDex Native Builder directory holding hgss/ and plat/.
+    Uses given, FULLDEX_NATIVE_BUILDER, or downloads FullDex-Native-Builder-1.9.1-mac into work (only hgss/ and plat/
+    are extracted, with SHA-256 verification and HTTP Range resume)."""
+    given = given or os.environ.get("FULLDEX_NATIVE_BUILDER")
+    if given:
+        b = os.path.abspath(given)
+        for rel in ("plat/plat_build.py", "plat/plat_flags_linux.json", "plat/plat_sources_linux.txt", "hgss/hgss_build.py"):
+            if not os.path.exists(os.path.join(b, rel)):
+                sys.exit("error: no %s in builder %s" % (rel, b))
+        return b
+    b = os.path.join(work, BUILDER_NAME)
+    if os.path.exists(os.path.join(b, "plat", "plat_flags_linux.json")) and os.path.exists(os.path.join(b, "hgss", "hgss_build.py")):
+        return b
+    print("step: builder", flush=True)
+    tar = os.path.join(work, BUILDER_NAME + ".tar.xz")
+    if not os.path.exists(tar) or _sha256(tar) != BUILDER_SHA256:
+        part = tar + ".part"
+        print("downloading %s" % BUILDER_URL, flush=True)
+        if not download_resumable(BUILDER_URL, part):
+            sys.exit("error: builder download did not finish (%s)" % part)
+        os.replace(part, tar)
+    got = _sha256(tar)
+    if got != BUILDER_SHA256:
+        sys.exit("error: builder archive SHA-256 is %s, expected %s" % (got, BUILDER_SHA256))
+    tmp = os.path.join(work, "builder-unpack")
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    with tarfile.open(tar) as t:
+        top = t.getmembers()[0].name.split("/")[0]
+        want = [m for m in t.getmembers() if m.name.split("/")[1:2] in (["plat"], ["hgss"])]
+        if hasattr(tarfile, "data_filter"):
+            t.extractall(tmp, members=want, filter="data")
+        else:
+            t.extractall(tmp, members=want)
+    shutil.rmtree(b, ignore_errors=True)
+    os.rename(os.path.join(tmp, top), b)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return b
 
 
 def unpack(tgz, work, prefix):
@@ -741,10 +894,15 @@ def main():
         if crt0:
             members = [m for m in subprocess.check_output([t.ar, "t", crt0], text=True).split("\n")
                        if m.endswith(".o")]
-            tmp = os.path.join(work, "crt0-x")
-            shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
-            subprocess.check_call([t.ar, "x", os.path.abspath(crt0)] + members[:1], cwd=tmp)
-            shutil.copyfile(os.path.join(tmp, members[0]), os.path.join(kit, "obj", "ntr_crt0.o"))
+            with open(crt0, "rb") as fh:
+                crt0_thin = fh.read(8) == b"!<thin>\n"
+            if crt0_thin:   # (a thin archive, as meson makes them on Linux, names its objects' paths: copied)
+                shutil.copyfile(os.path.join(os.path.dirname(crt0), members[0]), os.path.join(kit, "obj", "ntr_crt0.o"))
+            else:
+                tmp = os.path.join(work, "crt0-x")
+                shutil.rmtree(tmp, ignore_errors=True); os.makedirs(tmp)
+                subprocess.check_call([t.ar, "x", os.path.abspath(crt0)] + members[:1], cwd=tmp)
+                shutil.copyfile(os.path.join(tmp, members[0]), os.path.join(kit, "obj", "ntr_crt0.o"))
         for s in bak.REPOS:
             inc = os.path.join(sub_root, s, "include")
             if os.path.isdir(inc):

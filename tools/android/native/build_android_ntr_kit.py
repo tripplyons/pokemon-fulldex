@@ -3485,6 +3485,72 @@ def patch_rpv_uniform_cache(libntr_dir):
         wr(p, s)
 
 
+# ---------------------------------------------------------------------------------------------------------------------
+# FULLDEX_AHL_HW_LAYOUT: the DS registers at their DS offsets, as in the desktop kit
+#
+# libsim's sim_vars.c declares the DS registers one by one, and lld keeps them in declaration order, not at their DS
+# offsets. The SDK and libsim reach many of them as "the first one plus n times the stride", so in the Android link:
+# sound channels 1-15 (SOUND0CNT + 0x10 n) wrote on SOUNDCNT, the capture registers, SPI and the shared area
+# s_HW_MAIN_MEM_SYSTEM; GX_Init's clear of the sub engine's block zeroed the DMA, card and timer registers and OS_IME;
+# its clear of the main engine's block zeroed the sub engine's BG0CNT/BG1CNT; the fog and toon tables were filled at a
+# stride of 8; and clears of the sub OBJ VRAM (to +0x40000) ran 128 KB into s_HW_LCDC_VRAM.
+# The desktop kit's generator (tools/native/desktop/build_desktop_ntr_kit.py: hw_layout_asm, patch_hw_layout) makes
+# fd_hw_layout.s for ELF ('.data.fd_hw'), which goes into the kit's libsim.a; sim_vars.c leaves those names out.
+
+class _AhlTarget:
+    """what hw_layout_asm asks of a target: an ELF one"""
+    mac = False
+
+
+def _ahl_desktop_kit():
+    p = os.path.join(REPO, "tools", "native", "desktop")
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    import build_desktop_ntr_kit as dk  # (it imports this file as a module of its own: no state is shared)
+    return dk
+
+
+def ahl_patch_sim_vars(libntr_dir):
+    """FULLDEX_AHL_HW_LAYOUT: sim_vars.c without the registers fd_hw_layout.s defines; returns (asm, names)"""
+    return _ahl_desktop_kit().patch_hw_layout(libntr_dir, _AhlTarget())
+
+
+def ahl_check_hw_layout(nm, binary, libntr_dir, whole=True):
+    """FULLDEX_AHL_HW_LAYOUT: the problems in binary's DS register layout ([] when right). whole=False checks the
+    object alone (it has no palettes)."""
+    return _ahl_desktop_kit().check_hw_layout(nm, binary, libntr_dir, whole=whole)
+
+
+def ahl_add_hw_layout(asm, tc_bin, ar, work, kit_dir, libntr_dir):
+    """FULLDEX_AHL_HW_LAYOUT: fd_hw_layout.o, checked with nm, into kit_dir/lib/libsim.a"""
+    hw_s = os.path.join(work, "fd_hw_layout-android-arm64.s")
+    hw_o = os.path.join(work, "fd_hw_layout.o")
+    wr(hw_s, asm)
+    run([os.path.join(tc_bin, "clang"), f"--target=aarch64-linux-android{API}", "-c", hw_s, "-o", hw_o])
+    bad = ahl_check_hw_layout(os.path.join(tc_bin, "llvm-nm"), hw_o, libntr_dir, whole=False)
+    if bad:
+        sys.exit("fd_hw_layout.o: " + "; ".join(bad))
+    run([ar, "rs", os.path.join(kit_dir, "lib", "libsim.a"), hw_o])
+
+
+def ahl_check_main(argv):
+    """build_android_ntr_kit.py --check-hw-layout GAME.so KIT_DIR [NDK]: the post-link check on an unstripped .so
+    (run it before llvm-strip, or on a relink without it). Exits 1 when a block is out of place."""
+    if len(argv) < 2:
+        sys.exit("usage: build_android_ntr_kit.py --check-hw-layout GAME.so KIT_DIR [NDK]")
+    so, kit = argv[0], argv[1]
+    nm = "llvm-nm"
+    if len(argv) > 2:
+        nm = (glob.glob(os.path.join(argv[2], "toolchains", "llvm", "prebuilt", "*", "bin", "llvm-nm")) or [nm])[0]
+    bad = ahl_check_hw_layout(nm, so, os.path.join(kit, "inc", "subprojects", "libntr"))
+    for b in bad:
+        print("DS register layout: " + b)
+    if not bad:
+        print("DS register layout: palettes back to back, 3D tables whole, I/O blocks at their DS offsets, "
+              "sub engine at SOUND0CNT+0xC00, sub OBJ VRAM 0x40000")
+    sys.exit(1 if bad else 0)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ndk", required=True)
@@ -3550,6 +3616,7 @@ def main():
     # Patch sim_Input.cpp AFTER ntr_ios.py (adds Android SDL_GameController + touch persistence)
     patch_sim_input_cpp(libntr_dir)
     patch_rpv_uniform_cache(libntr_dir)  # FULLDEX_RPV_UNIFORM_CACHE
+    ahl_asm, _ahl_names = ahl_patch_sim_vars(libntr_dir)  # FULLDEX_AHL_HW_LAYOUT
     keep_unchanged_mtimes(before_reset)
 
     # Shared deps (SDL2 headers + enet + fd_apple)
@@ -3618,6 +3685,7 @@ def main():
         os.makedirs(os.path.join(kit_dir, "inc", "build", "subprojects"))
 
         order = collect_archives(ar, bdir, os.path.join(kit_dir, "lib"))
+        ahl_add_hw_layout(ahl_asm, tc_bin, ar, work, kit_dir, libntr_dir)  # FULLDEX_AHL_HW_LAYOUT
         shutil.copyfile(fd_apple_a, os.path.join(kit_dir, "lib", "libfdapple.a"))
         shutil.copyfile(fd_view_a, os.path.join(kit_dir, "lib", "libfdview.a"))
         shutil.copyfile(enet_a, os.path.join(kit_dir, "lib", "libenet.a"))
@@ -3651,4 +3719,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--check-hw-layout"]:  # FULLDEX_AHL_HW_LAYOUT
+        ahl_check_main(sys.argv[2:])
     main()

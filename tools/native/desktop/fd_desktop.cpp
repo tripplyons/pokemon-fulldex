@@ -297,7 +297,7 @@ void ShotNamed(const char *name)
  *   shot NAME         the window's next picture as DIR/NAME.ppm
  *   wait N            the commands after this line run N frames later
  *   quit              end the program
- * DIR/ack then holds "<command files done> <frame>". (The protocol of tools/mac/hgss's sgm shim, plus sdlkey/pad.) */
+ * DIR/ack then holds "<command files done> <frame>". Supports key, touch, sdlkey, pad, wait, shot, and quit commands. */
 
 void CtlAck()
 {

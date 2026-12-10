@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """run_headless.py -- run a native HeartGold / SoulSilver built with FullDex's desktop kit (hgss_build_desktop.py) with no
 window on screen, with keys, touches, real SDL key events and a virtual game controller from a script, and keep its
-pictures, sound and logs. (A copy of tools/mac/hgss/run_headless.py, for upstream's Mac kit, with the desktop kit's
-own hooks added: fd_desktop.cpp.)
+pictures, sound, and logs. Uses the desktop kit's test hooks in fd_desktop.cpp.
 
     python3 tools/native/desktop/run_headless.py --game WORK/out/fulldex-native-heartgold --rom ROM --run DIR
         [--save FILE | --save-from FILE] [--keys SPEC | --keys-file FILE] [--shots 60,300,...] [--until FRAME]

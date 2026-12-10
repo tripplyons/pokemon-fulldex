@@ -14,9 +14,9 @@ source lists). It is copied into WORK/builder and imported from there, never cha
 the clean check is left out and tools/native/hacks/hgss/hgss_hack.py takes the hack's lists from the ROM's ARM9.
 
 The game's code gets the Android build's changes (hgss_build_android.py: the vblank repeat, FullDex's function watch
-from hgss_watch.py, which FullDex's view picks its layouts by) and the native fixes found on the Mac
-(tools/mac/hgss/hgss_build_mac_hack.py: the WM buffers at the native size, no tilemap copy to a NULL screen, a sound
-heap 0x80000 bytes larger so the music plays). The DS registers' layout is checked with nm after the link.
+from hgss_watch.py, which FullDex's view picks its layouts by) and the shared 64-bit HGSS fixes
+(tools/native/hgss_fixes.py: native-size WM buffers, NULL BG pointer guards, +0x80000 sound heap, word-rounded
+MIi_CpuClearFast, and Fly cut-in sprite cleanup). The DS registers' layout is checked with nm after the link.
 
 The result is WORK/out/fulldex-native-<game>/ (or OUT/...): the program, firmware.bin, roms.txt. Start it in that
 folder with FULLDEX_ROM and FULLDEX_SAVE set; run_headless.py in this folder does that with no window.
@@ -27,8 +27,8 @@ import argparse, concurrent.futures, hashlib, os, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
 ANDROID_DIR = os.path.join(REPO, "tools", "android", "native")
-MAC_HGSS = os.path.join(REPO, "tools", "mac", "hgss")
-HACKS = os.path.join(REPO, "tools", "native", "hacks", "hgss")
+NATIVE_DIR = os.path.join(REPO, "tools", "native")
+HACKS = os.path.join(NATIVE_DIR, "hacks", "hgss")
 MAC_FRAMEWORKS = ["Cocoa", "IOKit", "CoreAudio", "AudioToolbox", "ForceFeedback", "Carbon", "Metal", "GameController",
                   "CoreHaptics", "CoreVideo", "QuartzCore", "OpenGL"]
 
@@ -128,10 +128,12 @@ def compile_game(work, tree, pin, K, game, t, cc, jobs, hgss_build, hgss_watch):
     if r.returncode:
         hgss_build.fail("fd_watch.c did not compile: %s" % r.stdout.decode(errors="replace"))
     objs.append(watch_o)
-    # the GBA cartridge's header and save counter: named by the game, never defined (hgss_build_mac.py's stub)
+    # the GBA cartridge's header and save counter: named by the game, never defined (hgss_build_mac.py's stub).
+    # (Weak: on Linux the generated main_menu_bss_typed.c defines both, and GNU ld refuses a second definition.)
     stub = os.path.join(out, "fd_agb_stub.c")
     with open(stub, "w") as f:
-        f.write("unsigned char gPmAgbRomHeader[4096] __attribute__((aligned(16)));\nunsigned int gPmAgbSaveCounter;\n")
+        f.write("__attribute__((weak)) unsigned char gPmAgbRomHeader[4096] __attribute__((aligned(16)));\n"
+                "__attribute__((weak)) unsigned int gPmAgbSaveCounter;\n")
     subprocess.check_call([cc] + target_flags(t) + ["-c", stub, "-o", stub + ".o"])
     objs.append(stub + ".o")
     return objs
@@ -178,75 +180,13 @@ def link(work, objs, K, game, t, cxx, hgss_build):
     return out, exe
 
 
-# bg_window.c's LoadBgVramChar, as hgss_build_mac_hack.py's sgm_bg_guard for LoadBgVramScr: when A skips the intro
-# early (frame 923 of a Continue run), the title screen loads its sub-screen tiles while that layer's character
-# address is still NULL (G2S_GetBGnCharPtr): on a DS the copy goes to unmapped memory and nothing happens; here it
-# was a SIGSEGV in memmove from BG_LoadCharTilesData < GfGfxLoader_LoadCharData < TitleScreen_Main. The copy is
-# skipped then.
-DSK_BG_CHAR_GUARD_OLD = """static void LoadBgVramChar(u8 bgId, const void *data, u32 offset, u32 size) {
-    DC_FlushRange(data, size);
-"""
-DSK_BG_CHAR_GUARD_NEW = """static void LoadBgVramChar(u8 bgId, const void *data, u32 offset, u32 size) {
-    /* fddsk (hgss_build_desktop.py): no copy to a NULL character address or from a NULL buffer */
-    void *fdChr[8] = {G2_GetBG0CharPtr(), G2_GetBG1CharPtr(), G2_GetBG2CharPtr(), G2_GetBG3CharPtr(),
-                      G2S_GetBG0CharPtr(), G2S_GetBG1CharPtr(), G2S_GetBG2CharPtr(), G2S_GetBG3CharPtr()};
-    if (data == NULL || (bgId < 8 && fdChr[bgId] == NULL)) {
-        return;
-    }
-    DC_FlushRange(data, size);
-"""
-
-
-def bg_char_guard(tree):
-    path = os.path.join(tree, "src", "bg_window.c")
-    d = open(path).read()
-    if DSK_BG_CHAR_GUARD_NEW in d:
-        return
-    if d.count(DSK_BG_CHAR_GUARD_OLD) != 1:
-        sys.exit("error: src/bg_window.c: LoadBgVramChar not found once")
-    with open(path, "w") as f:
-        f.write(d.replace(DSK_BG_CHAR_GUARD_OLD, DSK_BG_CHAR_GUARD_NEW))
-    say("bg_window.c: LoadBgVramChar skips a NULL character address")
-
-
-def check_layout(exe, K, mac_hack):
-    """The DS registers and palettes the SDK reaches as 'the first one plus n times the stride' lie as on the DS
-    (the checks of hgss_build_mac_hack.py, facts #606 and #631, for any system: Linux's names have no '_')."""
-    r = subprocess.run(["nm", exe], stdout=subprocess.PIPE, universal_newlines=True).stdout
-    every = {}
-    for l in r.splitlines():
-        f = l.split()
-        if len(f) == 3 and f[1] in "SsDdBbCc":
-            n = f[2] if f[2].startswith("_s_") else "_" + f[2]
-            every[n] = int(f[0], 16)
-    a = {n: v for n, v in every.items() if n.startswith("_s_HW_") or n.startswith("_s_reg_")}
-    bad = []
-    for x, y in (("_s_HW_BG_PLTT", "_s_HW_OBJ_PLTT"), ("_s_HW_DB_BG_PLTT", "_s_HW_DB_OBJ_PLTT")):
-        if x not in a or y not in a or a[y] - a[x] != 0x200:
-            bad.append("%s is not 0x200 bytes after %s (%s)" % (y, x, hex(a.get(y, 0) - a.get(x, 0))))
-    for name, words, halves in mac_hack.SGM_G3X_TABLES:
-        base = a.get("_s_reg_G3X_%s_0" % name)
-        if base is None:
-            continue   # (not linked: nothing writes the table)
-        for i in range(words):
-            v = a.get("_s_reg_G3X_%s_%d" % (name, i))
-            if v is not None and v != base + 4 * i:
-                bad.append("3D table %s word %d at +0x%x" % (name, i, v - base))
-    for modules, lo, hi in mac_hack.SGM_IO_BLOCKS:
-        regs = {n: oz for m in modules for n, oz in mac_hack.sgm_io_regs(K, m).items() if lo <= oz[0] < hi}
-        base = {n: a[n] - regs[n][0] for n in regs if n in a}
-        if len(set(base.values())) > 1:
-            off = sorted(base.items(), key=lambda kv: kv[1])
-            bad.append("the %s registers are not at their DS offsets (%s ... %s)" % ("/".join(modules), off[0][0], off[-1][0]))
-    # (sound writes past channel 15 land up to DS 0x743: the sub engine's registers must be past them, fact #663)
-    snd, gxs = a.get("_s_reg_SND_SOUND0CNT"), a.get("_s_reg_GXS_DB_DISPCNT")
-    if snd is not None and gxs is not None and gxs - snd < 0xC00:
-        bad.append("GXS_DB_DISPCNT is SOUND0CNT+0x%x, not +0xC00 as on the DS" % (gxs - snd))
-    v = every.get("_s_HW_DB_OBJ_VRAM")
-    after = min((w for w in every.values() if v is not None and w > v), default=None)
-    if v is None or after is None or after - v < 0x40000:
-        bad.append("s_HW_DB_OBJ_VRAM has %s bytes before the next symbol, not 0x40000 (its _END)"
-                   % (hex(after - v) if v is not None and after is not None else "?"))
+def check_layout(exe, K):
+    """Verify the linked program's DS register and palette layout (shared with Android and Platinum builds)."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import build_desktop_ntr_kit as dk
+    libntr_dir = os.path.join(K, "inc", "subprojects", "libntr")
+    bad = dk.check_hw_layout("nm", exe, libntr_dir, whole=True)
     if bad:
         return False, bad
     return True, ["palettes back to back, 3D tables whole, I/O blocks at their DS offsets, sub engine past the sound block, sub OBJ VRAM 0x40000"]
@@ -257,7 +197,7 @@ def main():
     ap.add_argument("--rom", required=True)
     ap.add_argument("--work", required=True)
     ap.add_argument("--kit", required=True, help="build_desktop_ntr_kit.py's --out (holding hgss-<game>/)")
-    ap.add_argument("--builder", required=True, help="upstream's FullDex Native Builder folder (hgss/, plat/)")
+    ap.add_argument("--builder", help="upstream's FullDex Native Builder folder (hgss/, plat/); else downloaded")
     ap.add_argument("--tgz", help="pokeheartgold-pc at the builder's pin (else downloaded)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--out", help="the folder to put the game's folder in (default WORK/out)")
@@ -268,20 +208,21 @@ def main():
     a = ap.parse_args()
     work = os.path.abspath(a.work); os.makedirs(work, exist_ok=True)
     rom = os.path.abspath(a.rom)
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import build_desktop_ntr_kit as dk
+    src_b = dk.get_builder(work, a.builder)
     # upstream's builder, copied so nothing is written beside the original
     b = os.path.join(work, "builder")
-    for part in ("hgss", "plat"):
-        src = os.path.join(os.path.abspath(a.builder), part)
-        if not os.path.isdir(src):
-            say("error: no %s/ in the builder %s" % (part, a.builder)); sys.exit(1)
-        shutil.rmtree(os.path.join(b, part), ignore_errors=True)
-        shutil.copytree(src, os.path.join(b, part), ignore=shutil.ignore_patterns("__pycache__"))
+    if os.path.abspath(src_b) != os.path.abspath(b):
+        for part in ("hgss", "plat"):
+            shutil.rmtree(os.path.join(b, part), ignore_errors=True)
+            shutil.copytree(os.path.join(src_b, part), os.path.join(b, part), ignore=shutil.ignore_patterns("__pycache__"))
     sys.dont_write_bytecode = True
-    for p in (os.path.join(b, "plat"), os.path.join(b, "hgss"), HACKS, MAC_HGSS, ANDROID_DIR):
+    for p in (os.path.join(b, "plat"), os.path.join(b, "hgss"), HACKS, NATIVE_DIR, ANDROID_DIR):
         sys.path.insert(0, p)
-    import hgss_build, hgss_watch, hgss_hack
+    import hgss_build, hgss_fixes, hgss_watch, hgss_hack
     import hgss_build_android as hga       # (the game's changes for FullDex's view: patch_game)
-    import hgss_build_mac_hack as mac_hack  # (the native fixes found on the Mac, and the layout's tables)
 
     if a.hack:
         game, code = hgss_hack.hack_rom(rom, hgss_build, hgss_build.fail)
@@ -297,14 +238,11 @@ def main():
     tree, pin = hgss_build.source(work, os.path.abspath(a.tgz) if a.tgz else None)
     hga.patch_game(tree)
     hgss_hack.apply(tree, rom if a.hack else None, hgss_build.fail)
-    mac_hack.sgm_wm_buffers(tree, K)
-    mac_hack.sgm_bg_guard(tree)
-    bg_char_guard(tree)
-    mac_hack.sgm_sound_heap(tree)
+    hgss_fixes.apply_all(tree, kit_dir=K, fail=hgss_build.fail)
     hgss_build.gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, game, t, a.cc, a.jobs, hgss_build, hgss_watch)
     made, exe = link(work, objs, K, game, t, a.cxx, hgss_build)
-    ok, lines = check_layout(exe, K, mac_hack)
+    ok, lines = check_layout(exe, K)
     for l in lines:
         say("layout: %s" % l)
     if not ok and not a.no_layout_check:
