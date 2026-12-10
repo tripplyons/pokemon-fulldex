@@ -119,6 +119,34 @@ def patch_assert_trace(tree):
         f.write(s)
 
 
+SOUND_HEAP_EXTRA = 0x80000
+
+
+def patch_sound_heap(tree):
+    """FULLDEX_SGA_SOUND_HEAP: the sound heap is large enough for the music on a 64-bit build.
+
+    SND_WORK.heap_buf (src/sound.c) is SND_HEAP_SIZE (0xBEAE0) bytes, sized for the DS. On a 64-bit build each block
+    of the NitroSystem sound heap costs more (libntrsystem's port NNSSndHeapBlock is 96 bytes, the DS one 32, and the
+    expanded heap's own block head grows too), and the game loads many single waves, a block each. The heap then
+    ran out: the intro and title sequences and the title's wave archive failed to load (NNSi_SndArcLoadFile:
+    17820 bytes asked, 6560 free), so no music started while sound effects did. With 0x40000 more the lowest free
+    size seen through the intro, title and a field was 6176 bytes; this adds 0x80000. The heap lives in the game's
+    static data, so the cost is that memory only. sound.c is the one user of the size.
+    """
+    p = os.path.join(tree, "src", "sound.c")
+    with open(p) as f:
+        s = f.read()
+    if "FULLDEX_SGA_SOUND_HEAP" in s:
+        return
+    old = "u8 heap_buf[SND_HEAP_SIZE];"
+    if s.count(old) != 1:
+        fail("src/sound.c is not as FullDex's Android changes expect (SND_WORK.heap_buf)")
+    s = s.replace(old, "u8 heap_buf[SND_HEAP_SIZE + 0x%X]; /* FULLDEX_SGA_SOUND_HEAP: 64-bit heap blocks */"
+                  % SOUND_HEAP_EXTRA)
+    with open(p, "w") as f:
+        f.write(s)
+
+
 def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
     step("compile")
     # FullDex's function watch for its layouts (hgss_watch.py): lines in the watched functions, a hook per overlay.
@@ -198,6 +226,7 @@ def main():
     tree, pin = source(work, os.path.abspath(a.tgz) if a.tgz else None)
     patch_game(tree)
     patch_assert_trace(tree)
+    patch_sound_heap(tree)
     patch_marts(tree, os.path.abspath(a.rom) if a.hack else None)
     gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, os.path.abspath(a.ndk), a.clang, game, a.jobs)

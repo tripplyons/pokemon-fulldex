@@ -3287,6 +3287,38 @@ def patch_fulldex_audio(libntr_dir):
     )
 
 
+def patch_snd_heap_log(sub_root):
+    """FULLDEX_SGA_SND_HEAP_LOG: a sound file that does not fit in the game's sound heap is named in native.log.
+
+    NitroSystem's loader returns NULL when the sound heap is full, and the game then plays no music without a word
+    (HeartGold and SoulSilver did so on 64-bit builds until hgss_build_android.py grew their heap). This logs the
+    first 20 such loads with the file's size and the heap's free size. It changes no result.
+    """
+    p = os.path.join(sub_root, "libntrsystem", "libraries", "snd", "src", "sndarc_loader.c")
+    if not os.path.exists(p):
+        return
+    patch_once(
+        p,
+        "    buffer = NNS_SndHeapAlloc(heap, len + RESERVED_AREASIZE, callback, data1, data2);\n"
+        "    if (buffer == NULL) return NULL;\n",
+        "    buffer = NNS_SndHeapAlloc(heap, len + RESERVED_AREASIZE, callback, data1, data2);\n"
+        "    if (buffer == NULL) {\n"
+        "        /* FULLDEX_SGA_SND_HEAP_LOG: a full sound heap silences music; say so */\n"
+        "        static int s_fullLogs;\n"
+        "        if (s_fullLogs < 20) {\n"
+        "            s_fullLogs++;\n"
+        "            fprintf(stderr, \"fulldex: sound heap full: file %u needs %u bytes, %u free\\n\",\n"
+        "                    (unsigned)fileId, (unsigned)len, (unsigned)NNS_SndHeapGetFreeSize(heap));\n"
+        "        }\n"
+        "        return NULL;\n"
+        "    }\n",
+        "FULLDEX_SGA_SND_HEAP_LOG",
+    )
+    patch_once(p, "#include <nnsys/snd/sndarc_loader.h>\n",
+               "#include <nnsys/snd/sndarc_loader.h>\n#include <stdio.h> /* FULLDEX_SGA_SND_HEAP_LOG_STDIO */\n",
+               "FULLDEX_SGA_SND_HEAP_LOG_STDIO")
+
+
 def patch_fulldex_clock_keeper(libntr_dir):
     """The big cluster's clock keeper (FULLDEX_CLOCK_KEEPER), a separate unit from the audio driver.
 
@@ -3491,6 +3523,7 @@ def main():
     patch_widescreen_single(libntr_dir)
     patch_sim_main_cpp(libntr_dir)
     patch_fulldex_audio(libntr_dir)
+    patch_snd_heap_log(sub_root)
     patch_fulldex_clock_keeper(libntr_dir)
     patch_g3_keep(libntr_dir)
     patch_g3_client_verts(libntr_dir)
