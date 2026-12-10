@@ -36,8 +36,62 @@ extern void glFlush(void);
 extern void rpm_ctl_frame(SDL_Window *w);
 extern void rpm_ctl_set_window(SDL_Window *w);
 
+/* A stop a test run can ask for: DIR/fdquit.txt or SIGTERM/SIGINT.
+ *
+ * libsim 1.9.1 (Mac) ends cleanly only from its ImGui menu: that sets g_fdQuitReq, and SIM_Render then stops the
+ * sound alarms, joins the game threads, calls SDL_Quit and exit(0), logging each step to fdquit.txt. Its event loop
+ * (sim_Input.cpp) handles a window close (exit(0) at once) but not SDL_QUIT, which is what SDL makes of SIGTERM and
+ * SIGINT, and nothing reads fdquit.txt; so a hidden game stopped only with SIGKILL. Here, once a frame before the
+ * present: a SIGTERM or SIGINT (our handler, installed at the first frame over SDL's), or a fdquit.txt in the working
+ * directory that is new or changed since the start (libsim's own quit log leaves one behind), sets g_fdQuitReq, and
+ * libsim's quit runs. The game saves only when the player saves; its save file is not touched by the quit. */
+#include <signal.h>
+#include <sys/stat.h>
+#include <unistd.h>
+extern int g_fdQuitReq;
+static volatile sig_atomic_t rpm_quit_sig;
+
+static void rpm_quit_on_signal(int sig)
+{
+    rpm_quit_sig = sig;
+}
+
+static void rpm_quit_poll(void)
+{
+    static int started, asked;
+    static struct stat first;
+    static int had_first;
+    static unsigned n;
+    struct stat st;
+    if (asked)
+        return;
+    if (!started) {
+        started = 1;
+        struct sigaction sa;
+        memset(&sa, 0, sizeof sa);
+        sa.sa_handler = rpm_quit_on_signal;
+        sigemptyset(&sa.sa_mask);
+        sigaction(SIGTERM, &sa, 0);
+        sigaction(SIGINT, &sa, 0);
+        had_first = stat("fdquit.txt", &first) == 0;
+    }
+    int why = 0;
+    if (rpm_quit_sig)
+        why = rpm_quit_sig;
+    else if ((n++ % 15) == 0 && stat("fdquit.txt", &st) == 0 &&
+             (!had_first || st.st_size != first.st_size || st.st_mtimespec.tv_sec != first.st_mtimespec.tv_sec ||
+              st.st_mtimespec.tv_nsec != first.st_mtimespec.tv_nsec || st.st_ino != first.st_ino))
+        why = -1;
+    if (why) {
+        asked = 1;
+        fprintf(stderr, "rpm: quit asked (%s)\n", why < 0 ? "fdquit.txt" : why == SIGTERM ? "SIGTERM" : "SIGINT");
+        g_fdQuitReq = 1;
+    }
+}
+
 void rpm_SDL_GL_SwapWindow(SDL_Window *w)
 {
+    rpm_quit_poll();
     rpm_ctl_frame(w); /* rpm_ctl.c: RPM_CTL commands and screenshots */
     if (rpm_hidden())
         glFlush();

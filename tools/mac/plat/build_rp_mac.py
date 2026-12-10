@@ -31,7 +31,7 @@ tools/mac/plat/README.md and run_headless.py.
 Prints "step: <name>" before each step and "done <folder>" at the end; "error: <what>" and a non-zero exit when
 something fails.
 """
-import argparse, hashlib, importlib, importlib.util, os, platform, shutil, subprocess, sys, tarfile, urllib.request
+import argparse, hashlib, http.client, importlib, importlib.util, os, platform, shutil, subprocess, sys, tarfile, time, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "..", "..", ".."))
@@ -59,6 +59,72 @@ def sha(path, kind):
     return h.hexdigest()
 
 
+def rp_download(url, dst, tries=12):
+    """url to dst through dst.part. A download that stops short (seen behind a proxy: the 125 MB builder 43-50 KB
+    short, metang's archive IncompleteRead) goes on from the bytes it has with an HTTP Range request, or starts again
+    when the server sends the whole file. Copied from tools/mac/hgss/hgss_build_mac_hack.py (sgm_download); here a
+    file with no stated length (GitHub's codeload archives, chunked) counts as whole when the read ended; rp_fetch then
+    checks that it is a whole gzip tar file."""
+    part = dst + ".part"
+    total = None
+    for attempt in range(tries):
+        have = os.path.getsize(part) if os.path.exists(part) else 0
+        if total and have >= total:
+            break
+        req = urllib.request.Request(url, headers={"Range": "bytes=%d-" % have} if have else {})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                if have and r.status != 206:
+                    have = 0   # (no Range support: start again)
+                if r.status == 206:
+                    total = int(r.headers.get("Content-Range", "/0").rsplit("/", 1)[1] or 0) or total
+                else:
+                    total = int(r.headers.get("Content-Length", 0) or 0) or None
+                with open(part, "ab" if have else "wb") as f:
+                    while True:
+                        try:
+                            block = r.read(1 << 20)
+                        except http.client.IncompleteRead as e:
+                            # (the sandbox's proxy ends a chunked reply with no last chunk: the bytes read so far
+                            # are in e.partial; with no stated length the archive check of rp_fetch decides)
+                            f.write(e.partial)
+                            if total:
+                                raise
+                            break
+                        if not block:
+                            break
+                        f.write(block)
+            if not total:
+                os.replace(part, dst)
+                return
+        except Exception as e:
+            print("download of %s stopped at %d bytes (%s), going on (try %d of %d)"
+                  % (os.path.basename(dst), os.path.getsize(part) if os.path.exists(part) else 0, e, attempt + 1, tries),
+                  flush=True)
+            time.sleep(min(2 * (attempt + 1), 10))
+    if total and os.path.exists(part) and os.path.getsize(part) >= total:
+        os.replace(part, dst)
+        return
+    die("could not download %s in %d tries" % (url, tries))
+
+
+def rp_fetch(url, dst):
+    """plat_build.fetch with rp_download: pokeplatinum's and metang's archives, checked as whole gzip tar files"""
+    for attempt in range(3):
+        if not os.path.exists(dst):
+            print("downloading %s" % url, flush=True)
+            rp_download(url, dst)
+        try:
+            with tarfile.open(dst, "r:gz") as t:
+                for _ in t:
+                    pass
+            return
+        except (tarfile.TarError, EOFError, OSError) as e:
+            print("%s is not a whole archive (%s): downloaded again" % (os.path.basename(dst), e), flush=True)
+            os.remove(dst)
+    die("%s: no whole archive in 3 downloads" % url)
+
+
 def get_builder(work, given):
     """the unpacked Mac builder: --builder, or WORK's copy, downloaded and checked when absent"""
     say("builder")
@@ -73,10 +139,10 @@ def get_builder(work, given):
     tar = os.path.join(work, BUILDER_NAME + ".tar.xz")
     if not os.path.exists(tar):
         print("downloading %s" % BUILDER_URL, flush=True)
-        urllib.request.urlretrieve(BUILDER_URL, tar + ".part")
-        os.replace(tar + ".part", tar)
+        rp_download(BUILDER_URL, tar)
     got = sha(tar, "sha256")
     if got != BUILDER_SHA256:
+        os.remove(tar)   # (the next run downloads it again)
         die("the builder archive's SHA-256 is %s, not %s" % (got, BUILDER_SHA256))
     tmp = os.path.join(work, "builder-unpack")
     shutil.rmtree(tmp, ignore_errors=True)
@@ -254,6 +320,7 @@ def main():
     sys.path.insert(0, os.path.join(builder, "plat"))
     import plat_build_mac as pm
     import plat_build
+    plat_build.fetch = rp_fetch   # (upstream's fetch is one urlretrieve with no retry: resume and check instead)
     from hgss_build import code_fingerprint
     kit = os.path.abspath(a.kit) if a.kit else os.path.join(builder, "mac-kit", ARCH, "plat")
     if not os.path.exists(os.path.join(kit, "lib", "order.txt")):
