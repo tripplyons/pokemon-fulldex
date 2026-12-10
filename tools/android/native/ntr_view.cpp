@@ -22,7 +22,9 @@
 #include "battlewide.h"
 #include "fd_view.h"
 
+#if defined(__ANDROID__) /* FULLDEX_DSK_LOG: desktop builds (tools/native/desktop) log to stderr only */
 #include <android/log.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -64,7 +66,9 @@ void Log(const char* fmt, ...)
     fputs("[fdview] ", stderr);
     vfprintf(stderr, fmt, ap);
     fputc('\n', stderr);
+#if defined(__ANDROID__)
     __android_log_vprint(ANDROID_LOG_INFO, "fdview", fmt, ap2);
+#endif
     va_end(ap2);
     va_end(ap);
 }
