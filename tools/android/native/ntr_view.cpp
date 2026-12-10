@@ -17,6 +17,7 @@
 #define FULLDEX_NO_MELONDS
 #include "SDL.h" // fdx_sdl/, first on the include path: the part of SDL's renderer gpucompose.h draws with
 #include "scene_gen4.h"
+#include "scene_gen5.h" // FULLDEX_RPV_VIEW: main.cpp's Platinum layouts (pickSceneBw2 with PtFuncs)
 #include "gpucompose.h"
 #include "battlewide.h"
 #include "fd_view.h"
@@ -41,6 +42,8 @@ extern unsigned g_fdWatchLast[] __attribute__((weak));
 extern const unsigned g_fdWatchCount __attribute__((weak));
 extern const char* const g_fdWatchNames[] __attribute__((weak));
 extern const char* const g_fdWatchApps[] __attribute__((weak));
+// FULLDEX_RPV_VIEW: "platinum" in Platinum's watch (plat_watch.py), absent from SoulSilver's and HeartGold's.
+extern const char g_fdWatchGame[] __attribute__((weak));
 void* SDL_GL_GetProcAddress(const char* proc);
 
 float g_fdWideScale = 1.0f;
@@ -525,6 +528,15 @@ struct View
     uint32_t lastDump = 0;
     std::string gameCode;
     std::unique_ptr<Gen4ScenePicker> picker;
+    // FULLDEX_RPV_VIEW: Platinum (g_fdWatchGame): main.cpp's pickSceneBw2 with PtFuncs (scene_gen5.h), as upstream's
+    // eidos view uses it, and then SceneAppHold and SceneSettle (scene_settle.h); its battle panels are the SoulSilver
+    // picker's gen4BattleInput, which knows Platinum's (pt.on). Off for SoulSilver and HeartGold.
+    bool plat = false;
+    Gen5Funcs bw2;
+    Bw1Layouts bw1;
+    std::unique_ptr<Gen5ScenePicker> picker5;
+    bool cgearHidden = false, touchLargeNow = false, ptDexBtns = false;
+    int contestDressFunc = -1, musicalDressFunc = -1;
     Scene scene;
     FdEngineLayers eng[2] = {};
     bool engSet[2] = {};
@@ -610,6 +622,25 @@ struct View
         if (gameCode.empty()) gameCode = "IPGE";
         picker.reset(new Gen4ScenePicker(funcWatch, focus, frame, gameCode, pt, battleButtons));
         picker->merged = true;
+        if (&g_fdWatchGame != nullptr && !strcmp(g_fdWatchGame, "platinum")) // FULLDEX_RPV_VIEW
+        {
+            std::vector<std::string> ptNames;
+            pt.Init(getenv("FULLDEX_ROM") ? getenv("FULLDEX_ROM") : "", funcWatch, ptNames);
+            if (!pt.on)
+            {
+                // (A ROM whose header code is not Platinum's, such as a hack that changed it: the watch is Platinum's.)
+                const std::string code = gameCode;
+                gameCode = "CPUE";
+                Log("Platinum's watch with game code %s: taken as CPUE", code.c_str());
+            }
+            plat = true;
+            contestDressFunc = funcWatch.Find("VisualCompetition_Main");
+            picker5.reset(new Gen5ScenePicker { funcWatch, pt, bw2, bw1, battleButtons, focus.manualFlip, focus.wantBottom,
+                cgearHidden, touchLargeNow, frame, picker->battleStripUntil, gameCode, ptDexBtns, contestDressFunc,
+                musicalDressFunc, []() { return false; }, []() { return false; },
+                [this](float w, const ScreenImage* sc) { return picker->gen4BattleInput(w, sc); } });
+            Log("Platinum's layouts: field %d, menu %d, battle %d%s", pt.field, pt.startMenu, pt.battle, pt.on ? "" : " (off)");
+        }
         // Pictures for checking the view, every 120 frames, where a folder fdview is: in the game's folder, or the
         // ROM's.
         struct stat st;
@@ -807,9 +838,19 @@ struct View
         picker->topOnEngineA = eng[0].topScreen != 0;
         picker->engineA.MasterBrightness = eng[0].masterBright;
         picker->engineB.MasterBrightness = eng[1].masterBright;
+        if (plat && picker5) // FULLDEX_RPV_VIEW: Platinum, as main.cpp after pickSceneBw2 (eidos's view)
+        {
+            picker5->topOnEngineA = eng[0].topScreen != 0;
+            Scene picked = picker5->Pick(view.width, screens);
+            SceneAppHold(picked, frame, false, false, true, funcWatch.Ran(pt.field, 2));
+            SceneSettle(scene, picked, false, false, ScreenBlank(screens[0].pixels) && ScreenBlank(screens[1].pixels), true);
+        }
+        else
+        {
         picker->Before(screens[0].pixels, screens[1].pixels);
         Scene picked = picker->Pick(false, view.width, screens);
         picker->After(scene, picked, screens);
+        }
         MergedPrepareEdgeWindows(scene, screens);
         // A picture in 2D covering the world is shown at 4:3 (main.cpp, pictureFrame).
         const uint32_t mode = a.dispcnt & 7;

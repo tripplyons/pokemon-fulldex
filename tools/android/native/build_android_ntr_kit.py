@@ -3255,6 +3255,36 @@ def patch_fulldex_audio(libntr_dir):
         "#endif\n",
         "FULLDEX_AUDIO_DRIVER_OPEN",
     )
+    patch_once(
+        sim_audio,
+        "    blip_read_samples(s_BlipRight, tempbuf+1, avail, TRUE);\n",
+        "    blip_read_samples(s_BlipRight, tempbuf+1, avail, TRUE);\n"
+        "#ifdef __ANDROID__\n"
+        "    /* FULLDEX_SGA_AUDIO_PEAK: a test can read that the device gets sound, not silence. About every 10 s\n"
+        "     * for the first 60 reports, log the peak sample size, the callbacks with any nonzero sample and the\n"
+        "     * most DS sound channels on at once. It only reads the buffer: the driver, the buffer size and the\n"
+        "     * latency do not change. */\n"
+        "    {\n"
+        "        static int s_peakCalls, s_peakLoud, s_peakMax, s_peakReports, s_peakChannels;\n"
+        "        int peak = 0, on = 0;\n"
+        "        for(int ch = 0; ch < 16; ch++) on += (s_SIM_sndcnt[ch] >> 31) & 1;\n"
+        "        if(on > s_peakChannels) s_peakChannels = on;\n"
+        "        for(int i = 0; i < avail * 2; i++) {\n"
+        "            int v = tempbuf[i] < 0 ? -tempbuf[i] : tempbuf[i];\n"
+        "            if(v > peak) peak = v;\n"
+        "        }\n"
+        "        if(peak > s_peakMax) s_peakMax = peak;\n"
+        "        if(peak > 0) s_peakLoud++;\n"
+        "        if(++s_peakCalls >= 1920 && s_peakReports < 60) {\n"
+        "            fprintf(stderr, \"fulldex: audio peak %d of 32767, %d of %d callbacks not silent, up to %d channels on\\n\",\n"
+        "                    s_peakMax, s_peakLoud, s_peakCalls, s_peakChannels);\n"
+        "            s_peakReports++;\n"
+        "            s_peakCalls = s_peakLoud = s_peakMax = s_peakChannels = 0;\n"
+        "        }\n"
+        "    }\n"
+        "#endif\n",
+        "FULLDEX_SGA_AUDIO_PEAK",
+    )
 
 
 def patch_fulldex_clock_keeper(libntr_dir):
@@ -3342,6 +3372,87 @@ def patch_fulldex_clock_keeper(libntr_dir):
     )
 
 
+def patch_fulldex_rpa_plat_hooks(libntr_dir):
+    """Three functions upstream's plat-fulldex.patch calls from the kit (FULLDEX_RPA_PLAT_HOOKS).
+
+    Native Platinum's src/map_header.c (FD_HackDataInit) reads the ROM's ARM9 and overlay table with
+    FD_RomRawRead(off, buf, len), 1 when all of it was read; src/main.c times its main loop with FD_Now and FD_ProfAdd.
+    Upstream's own kits have them in libfs and libsim; HeartGold and SoulSilver do not call them, so the linker drops
+    them there (--gc-sections).
+    """
+    fs_file = os.path.join(libntr_dir, "libraries", "fs", "src", "fs_file.c")
+    patch_once(
+        fs_file,
+        "BOOL FS_OpenFileDirect (",
+        "#ifdef SDK_PORT\n"
+        "/* FULLDEX_RPA_PLAT_HOOKS: raw bytes of FULLDEX_ROM, for native Platinum's FD_HackDataInit */\n"
+        "int FD_RomRawRead(unsigned off, void *buf, unsigned len) {\n"
+        "  pthread_once(&s_fdRomOnce, FD_RomInit);\n"
+        "  if (s_fdRomFd < 0 || !buf || (unsigned long long)off + len > s_fdRomFileSize) return 0;\n"
+        "  return pread(s_fdRomFd, buf, len, (off_t)off) == (ssize_t)len;\n"
+        "}\n"
+        "#endif\n"
+        "\n"
+        "BOOL FS_OpenFileDirect (",
+        "FULLDEX_RPA_PLAT_HOOKS: raw bytes",
+    )
+    sim_main = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_main.cpp")
+    s = rd(sim_main)
+    if "FULLDEX_RPA_PLAT_HOOKS: main loop" not in s:
+        wr(sim_main, s + (
+            "\n/* FULLDEX_RPA_PLAT_HOOKS: main loop timing for native Platinum's src/main.c (FDT): the clock, and the\n"
+            " * times kept per slot for a debugger to read; nothing prints them. */\n"
+            "#include <time.h>\n"
+            "extern \"C\" unsigned long long FD_Now(void) {\n"
+            "  struct timespec t;\n"
+            "  clock_gettime(CLOCK_MONOTONIC, &t);\n"
+            "  return (unsigned long long)t.tv_sec * 1000000000ull + (unsigned long long)t.tv_nsec;\n"
+            "}\n"
+            "extern \"C\" unsigned long long g_fdProfNs[32];\n"
+            "unsigned long long g_fdProfNs[32];\n"
+            "extern \"C\" void FD_ProfAdd(int i, unsigned long long ns) {\n"
+            "  if (i >= 0 && i < 32) g_fdProfNs[i] += ns;\n"
+            "}\n"))
+
+
+RPV_UNIFORM_CACHE = r"""
+/* FULLDEX_RPV_UNIFORM_CACHE: a uniform's location asked of the driver once per program and name, not on every draw.
+ * glGetUniformLocation waits for the GPU's driver to answer; the 3D path asked for five or more a draw, which on the
+ * Android emulator's GL pipe (and a phone's driver thread) was most of a frame. A program's locations do not change
+ * while it lives, and libsim makes its programs once. */
+static GLint FD_RpvUniformLoc(GLuint prog, const char *name) {
+  static struct { GLuint prog; const char *name; GLint loc; } c[64];
+  static int n = 0;
+  for (int i = 0; i < n; i++)
+    if (c[i].prog == prog && (c[i].name == name || strcmp(c[i].name, name) == 0)) return c[i].loc;
+  const GLint loc = glGetUniformLocation(prog, name);
+  if (n < 64) { c[n].prog = prog; c[n].name = name; c[n].loc = loc; n++; }
+  return loc;
+}
+"""
+
+
+def patch_rpv_uniform_cache(libntr_dir):
+    """libsim's draws ask each uniform's location once (FULLDEX_RPV_UNIFORM_CACHE): every glGetUniformLocation in the
+    3D path (g3_draw.cpp, sim_g3_GlRenderer.cpp) and the 2D composite (sim_main.cpp) goes through a cache. The same
+    locations are used, so every game draws the same; it is for speed. Runs after the other patches of these files,
+    which match their text."""
+    src = os.path.join(libntr_dir, "libraries", "sim", "src")
+    for name, anchor in (("g3_draw.cpp", "#include <simulator/sim_crc32.h>\n"),
+                         ("sim_g3_GlRenderer.cpp", "#include <simulator/sim_crc32.h>\n"),
+                         ("sim_main.cpp", "#include <simulator/sim_opengl.h>\n")):
+        p = os.path.join(src, name)
+        s = rd(p)
+        if "FULLDEX_RPV_UNIFORM_CACHE" in s:
+            continue
+        if s.count(anchor) != 1:
+            sys.exit(f"{p}: expected 1 match for {anchor!r}, found {s.count(anchor)}")
+        s = s.replace("glGetUniformLocation(", "FD_RpvUniformLoc(")
+        # (the cache itself asks the driver: put in after the calls were turned into the cache's)
+        s = s.replace(anchor, anchor + "#include <string.h>\n" + RPV_UNIFORM_CACHE, 1)
+        wr(p, s)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--ndk", required=True)
@@ -3376,6 +3487,7 @@ def main():
     libntr_dir = os.path.join(sub_root, "libntr")
     patch_backup_h(libntr_dir)
     patch_fs_file_c(libntr_dir)
+    patch_fulldex_rpa_plat_hooks(libntr_dir)
     patch_widescreen_single(libntr_dir)
     patch_sim_main_cpp(libntr_dir)
     patch_fulldex_audio(libntr_dir)
@@ -3404,6 +3516,7 @@ def main():
 
     # Patch sim_Input.cpp AFTER ntr_ios.py (adds Android SDL_GameController + touch persistence)
     patch_sim_input_cpp(libntr_dir)
+    patch_rpv_uniform_cache(libntr_dir)  # FULLDEX_RPV_UNIFORM_CACHE
     keep_unchanged_mtimes(before_reset)
 
     # Shared deps (SDL2 headers + enet + fd_apple)

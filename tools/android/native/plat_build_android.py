@@ -10,19 +10,29 @@ sysroot's include, the C++ library and the system libraries' link stubs), and li
 mac_ntr_kit.py's android mode) into a shared library that uses FullDex for Android's own SDL2 (libSDL2.so).
 
     plat_build_android.py --rom PATH --work DIR --kit DIR --ndk DIR --clang EXE --lld EXE
-                          [--tgz F] [--metang-tgz F] [--jobs N] [--out DIR]
+                          [--tgz F] [--metang-tgz F] [--jobs N] [--out DIR] [--hack]
+
+--hack: the ROM is a hack of Platinum, such as Renegade Platinum 1.3.0. The clean check is left out. The game's data
+comes from the ROM's files as ever, and the game reads the hack's changed code tables from the ROM as it starts
+(FD_HackDataInit in plat-fulldex.patch: map headers, type chart and others; it writes fdhack.txt in the game's
+folder). Code changes that it does not read are made in the tree by tools/native/hacks/plat (apply(tree, rom)) when
+that module is there. A hack that changes other code is not built right by this: the native game is the decomp's code.
+
+The builder's own files (plat_build.py, plat_gen.py, plat_flags_linux.json, plat_sources_linux.txt, hgss_build.py)
+come from upstream's FullDex Native Builder for Linux: put its plat/ and hgss/ folders on PYTHONPATH.
 
 The game is a folder: fulldex-native-platinum.so (FullDex calls its ntr_main), header.bin, language.csv,
 firmware.bin, roms.txt. Prints "step: <name>" before each step and "done <folder>" at the end; "error: <what>" and a
 non-zero exit when something fails.
 """
-import argparse, concurrent.futures, glob, json, os, shutil, subprocess, sys
+import argparse, concurrent.futures, glob, hashlib, json, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import plat_build
 from plat_build import check_rom, source, gen          # (the same ROM check, source and headers as the Switch's)
 from hgss_build import code_fingerprint, step, fail, run
+import plat_watch  # FULLDEX_RPV_WATCH: FullDex's function watch for the wide view's layouts
 PLAT_DATA = HERE if os.path.exists(os.path.join(HERE, "plat_flags_linux.json")) else os.path.dirname(os.path.abspath(plat_build.__file__))
 
 NAME = "fulldex-native-platinum"
@@ -85,7 +95,140 @@ def flag_sets(tree, kit, ndk):
     return out
 
 
+def kit_inc_hash(kit):
+    """the kit's headers, names and contents: they hold code too (backup.h's save writes), so objects compiled
+    against other headers must not be taken again"""
+    kh = hashlib.sha1()
+    inc = os.path.join(kit, "inc")
+    for d, dirs, files in sorted(os.walk(inc)):
+        dirs.sort()
+        for n in sorted(files):
+            p = os.path.join(d, n)
+            kh.update(os.path.relpath(p, inc).encode() + b"\0")
+            with open(p, "rb") as fh:
+                kh.update(fh.read())
+    return kh.hexdigest()
+
+
+def hack_rom(path):
+    """check_rom without the clean check: the header code of a hack's ROM"""
+    step("rom")
+    if not os.path.isfile(path):
+        fail("no ROM at %s" % path)
+    with open(path, "rb") as f:
+        code = f.read(0x10)[0x0C:0x10].decode("ascii", "replace")
+    if code not in plat_build.CODES:
+        fail("this ROM is %s; the native game is Platinum (CPU*)" % code)
+    return code
+
+
+HACK_MARK = ".fulldex-hack-plat"
+
+
+def apply_hack(tree, rom):
+    """the hack's code changes the game does not read from the ROM itself: tools/native/hacks/plat's
+    apply(tree, rom_path, log) after plat-fulldex.patch and before the headers, when that package is there. The mark
+    file records the ROM and what changed, so the objects of another hack's tree are kept apart (compile_game).
+    rom None (a clean build): a tree a hack was applied to is not taken, as its sources are the hack's."""
+    mark = os.path.join(tree, HACK_MARK)
+    if rom is None:
+        if os.path.exists(mark):
+            fail("%s holds a hack's code changes; build the clean game in another --work folder" % tree)
+        return
+    # (FD_PLAT_HACKS: another copy of the package, such as one being written)
+    pkg = os.environ.get("FD_PLAT_HACKS") or os.path.join(os.path.dirname(os.path.dirname(HERE)), "native", "hacks", "plat")
+    if not os.path.exists(os.path.join(pkg, "__init__.py")):
+        print("hack: no tools/native/hacks/plat; only what the game reads from the ROM (FD_HackDataInit)", flush=True)
+        open(mark, "w").write("rom %s\nno module\n" % code_fingerprint(rom))
+        return
+    step("hack")
+    try:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("fulldex_plat_hack", os.path.join(pkg, "__init__.py"),
+                                                      submodule_search_locations=[pkg])
+        plat_hack = importlib.util.module_from_spec(spec)
+        sys.modules["fulldex_plat_hack"] = plat_hack
+        spec.loader.exec_module(plat_hack)
+    except Exception as e:
+        print("hack: tools/native/hacks/plat could not be imported (%s); only FD_HackDataInit" % e, flush=True)
+        open(mark, "w").write("rom %s\nno module\n" % code_fingerprint(rom))
+        return
+    r = plat_hack.apply(tree, rom, log=lambda *m: print("hack:", *m, flush=True)) or {}
+    changed = sorted(r.get("changed") or ())
+    print("hack: %s, %d files changed" % (r.get("hack"), len(changed)), flush=True)
+    # (the ROM and the module's own files: a run that finds its changes already made reports none, so the result
+    # itself would not name the tree's state)
+    mh = hashlib.sha1()
+    for d, dirs, files in sorted(os.walk(pkg)):
+        dirs[:] = sorted(x for x in dirs if x != "__pycache__")
+        for n in sorted(f for f in files if f.endswith(".py")):
+            mh.update(n.encode() + b"\0" + open(os.path.join(d, n), "rb").read())
+    before = open(mark).read() if os.path.exists(mark) else None
+    now = "rom %s\nmodule %s\n" % (code_fingerprint(rom), mh.hexdigest())
+    if now != before or changed:
+        open(mark, "w").write(now)
+        # (it may change what plat_gen.py reads: the generated headers made again)
+        done = os.path.join(tree, "build_nx", ".done")
+        if os.path.exists(done):
+            os.remove(done)
+
+
+# The Wi-Fi Plaza lobby library's entry points, answered as "no lobby" (the Plaza's servers are gone; the Switch build
+# compiles the game's calls out). Upstream's builder ships them as fd_ppw_linux.c in its Mac package but not in its
+# Linux package; this copy is written into the work folder when the builder's own is not there.
+PPW_GLUE = r"""#include <nitro.h>
+#include <ppwlobby/ppw_lobby.h>
+#define NO PPW_LOBBY_RESULT_ERROR_STATE
+PPW_LOBBY_RESULT PPW_LobbyInitializeAsync(const char *a, const char *b, DWC_LOBBY_CHANNEL_PREFIX c, const PPW_LobbyCallbacks *d, const DWCUserData *e, const u8 *f, u32 g) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyInitializePidAsync(const char *a, const char *b, DWC_LOBBY_CHANNEL_PREFIX c, const PPW_LobbyCallbacks *d, s32 e, const u8 *f, u32 g) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyShutdownAsync() { return NO; }
+PPW_LOBBY_STATE PPW_LobbyProcess() { return PPW_LOBBY_STATE_ERROR; }
+PPW_LOBBY_ERROR PPW_LobbyGetLastError() { return PPW_LOBBY_ERROR_SESSION; }
+s32 PPW_LobbyToErrorCode(PPW_LOBBY_ERROR err) { return PPW_LOBBY_ERROR_CODE_BASE + (s32)err; }
+PPW_LOBBY_ERROR ov66_02237134(PPW_LOBBY_RESULT result) { return result == PPW_LOBBY_RESULT_SUCCESS ? PPW_LOBBY_ERROR_NONE : PPW_LOBBY_ERROR_SESSION; }
+PPW_LOBBY_RESULT PPW_LobbyJoinSubChannelAsync(PPW_LOBBY_CHANNEL_KIND a) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyLeaveSubChannel() { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyGetTimeInfo(PPW_LobbyTimeInfo *a) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbySetSchedule(const PPW_LobbySchedule *a, u32 b) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyGetSchedule(PPW_LobbySchedule *a, u32 *b) { return NO; }
+PPW_LOBBY_CHANNEL_STATE PPW_LobbyGetSubChannelState() { return PPW_LOBBY_CHANNEL_STATE_NONE; }
+PPW_LOBBY_RESULT PPW_LobbySetChannelData(s32 a, PPW_LOBBY_CHANNEL_KIND b, const char *c, const u8 *d, u32 e) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyGetChannelDataAsync(s32 a, PPW_LOBBY_CHANNEL_KIND b, const char *c, void *d) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbySendChannelStringMessage(PPW_LOBBY_CHANNEL_KIND a, s32 b, const char *c) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbySendPlayerStringMessage(s32 a, s32 b, const char *c) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbySendChannelBinaryMessage(PPW_LOBBY_CHANNEL_KIND a, s32 b, const u8 *c, u32 d) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbySendPlayerBinaryMessage(s32 a, s32 b, const u8 *c, u32 d) { return NO; }
+s32 PPW_LobbyGetMyUserId() { return -1; }
+PPW_LOBBY_RESULT PPW_LobbyEnumUserId(s32 *a, u32 *n) { if (n) *n = 0; return NO; }
+PPW_LOBBY_RESULT PPW_LobbyGetProfile(s32 a, u8 *b, u32 *c) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyUpdateMyProfile(const u8 *a, u32 b, BOOL c) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyStartRecruit(PPW_LobbyRecruitInfo *a) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyUpdateRecruitInfo(const PPW_LobbyRecruitInfo *a) { return NO; }
+PPW_LOBBY_RESULT PPW_LobbyStopRecruit() { return NO; }
+PPW_LOBBY_RESULT PPW_LobbySubmitQuestionnaire(s32 a) { return NO; }
+BOOL PPW_IsConnectedUserId(const DWCFriendsMatchControl *a, s32 b) { return FALSE; }
+void PPW_LobbySetEncInitData(const char *a) { }
+"""
+
+
+def ppw_glue(work):
+    """the builder's fd_ppw_linux.c, or this script's copy of it written into the work folder"""
+    glue = os.path.join(PLAT_DATA, "fd_ppw_linux.c")
+    if os.path.exists(glue):
+        return glue
+    glue = os.path.join(work, "fd_ppw_linux.c")
+    if not os.path.exists(glue) or open(glue).read() != PPW_GLUE:
+        open(glue, "w").write(PPW_GLUE)
+    return glue
+
+
 def compile_game(work, tree, kit, ndk, clang, jobs):
+    # FullDex's function watch (plat_watch.py): a line at the top of each function the Platinum layouts watch, and
+    # fd_watch.c, which turns the kit's wide view on for this game (ntr_view.cpp, FD_ViewOn).
+    watch_c = os.path.join(work, "fd_watch.c")
+    names, missing = plat_watch.patch(tree, watch_c)
+    print("function watch: %d entries%s" % (len(names), (", not in this tree: " + " ".join(missing)) if missing else ""),
+          flush=True)
     step("compile")
     clangxx = os.path.join(os.path.dirname(clang), "clang++" + EXE)
     if not os.path.exists(clangxx):
@@ -93,9 +236,15 @@ def compile_game(work, tree, kit, ndk, clang, jobs):
     srcs = [l.split(None, 1) for l in open(os.path.join(PLAT_DATA, "plat_sources_linux.txt")) if l.strip()]
     srcs = [(int(k), r.strip()) for k, r in srcs]
     sets = flag_sets(tree, kit, ndk)
-    glue = os.path.join(PLAT_DATA, "fd_ppw_linux.c")
+    glue = ppw_glue(work)
     main = next(k for k, s in enumerate(sets) if s[1] is None)
-    out = os.path.join(work, "obj_android"); os.makedirs(out, exist_ok=True)
+    # (The objects of other flags, other kit headers or another hack's tree are kept apart: a source's time alone
+    # would not tell.)
+    mark = os.path.join(tree, HACK_MARK)
+    hk = open(mark).read() if os.path.exists(mark) else ""
+    key = hashlib.sha1(("\0".join("\0".join(f) for f, _ in sets) + "\0" + kit_inc_hash(kit) + "\0" + hk + "\0" +
+                        plat_watch.key()).encode()).hexdigest()[:10]
+    out = os.path.join(work, "obj_android_" + key); os.makedirs(out, exist_ok=True)
     log = os.path.join(work, "compile_android.log")
     def one(item):
         k, rel = item
@@ -108,7 +257,7 @@ def compile_game(work, tree, kit, ndk, clang, jobs):
         r = subprocess.run(cc + sets[k][0] + extra + ["-c", src, "-o", obj], cwd=os.path.join(tree, "build_nx"),
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return rel, r.returncode, r.stdout, obj
-    items = srcs + [(main, glue)]
+    items = srcs + [(main, glue), (main, watch_c)]
     bad = []; objs = []
     with concurrent.futures.ThreadPoolExecutor(max(1, jobs)) as ex, open(log, "wb") as lg:
         for n, (rel, rc, msg, obj) in enumerate(ex.map(one, items), 1):
@@ -161,12 +310,14 @@ def main():
     ap.add_argument("--tgz"); ap.add_argument("--metang-tgz")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--out", help="the folder to put the game's folder in")
+    ap.add_argument("--hack", action="store_true", help="the ROM is a hack: no clean check, its code changes applied")
     a = ap.parse_args()
     work = os.path.abspath(a.work); os.makedirs(work, exist_ok=True); kit = os.path.abspath(a.kit)
     if not os.path.exists(os.path.join(kit, "lib", "order.txt")):
         fail("no Android kit at %s" % kit)
-    code = check_rom(os.path.abspath(a.rom))
+    code = (hack_rom if a.hack else check_rom)(os.path.abspath(a.rom))
     tree = source(work, os.path.abspath(a.tgz) if a.tgz else None, os.path.abspath(a.metang_tgz) if a.metang_tgz else None)
+    apply_hack(tree, os.path.abspath(a.rom) if a.hack else None)
     gen(tree)
     objs = compile_game(work, tree, kit, os.path.abspath(a.ndk), a.clang, a.jobs)
     step("link")

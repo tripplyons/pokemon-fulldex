@@ -13,19 +13,22 @@ Android's own SDL2.
 
 --hack: the ROM is a hack of HeartGold or SoulSilver whose code is the clean game's but for its Poke Mart lists (and
 anti-piracy patches, which the native game has no use for), such as Sacred Gold and Storm Silver. The clean check is
-left out, the Poke Mart lists come from the ROM's ARM9, and the game's other data comes from the ROM's files as ever.
+left out, the Poke Mart lists and the shelf by badges come from the ROM's ARM9 (tools/native/hacks/hgss/hgss_hack.py),
+and the game's other data comes from the ROM's files as ever. build_sacred_gold_android.sh does kit and game in one.
 A hack that changes other code is not built right by this: the native game is the decomp's code.
 
 KIT: the folder holding hgss-heartgold/ and hgss-soulsilver/. The game is a folder: fulldex-native-heartgold.so (or
 -soulsilver: FullDex calls its ntr_main), firmware.bin, roms.txt.
 """
-import argparse, concurrent.futures, hashlib, os, re, shutil, struct, subprocess, sys
+import argparse, concurrent.futures, hashlib, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "plat"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(HERE)), "native", "hacks", "hgss"))   # hgss_hack.py
 import hgss_build
 import hgss_watch
+import hgss_hack
 from hgss_build import check_rom, source, gen, code_fingerprint, step, fail, run
 from plat_build_android import TARGET, DEFS, ndk_parts, link_so
 HGSS_DATA = HERE if os.path.exists(os.path.join(HERE, "hgss_sources_soulsilver.txt")) else os.path.dirname(os.path.abspath(hgss_build.__file__))
@@ -82,6 +85,40 @@ def patch_game(tree):
         f.write(s)
 
 
+def patch_assert_trace(tree):
+    """FULLDEX_SGA_ASSERT_TRACE: on Android, an assert's line in fdhg.log names where it was asked from.
+
+    The PC port's pc_log_backtrace prints addresses only with glibc, so on Android fdhg.log held bare "assert" lines.
+    Now each line holds the offsets in the .so of GF_AssertFail's caller and that caller's caller (frame records:
+    Android's arm64 code keeps the frame pointer), for addr2line -e the unstripped .so <offset>.
+    """
+    p = os.path.join(tree, "port", "fd_hg_pc.c")
+    if not os.path.exists(p):
+        return
+    with open(p) as f:
+        s = f.read()
+    if "FULLDEX_SGA_ASSERT_TRACE" in s:
+        return
+    head = "/* where it was asked from: offsets in the program (addr2line -e main <offset>) */\n"
+    tail = "#else\n    pc_log(\"%s\", tag);\n#endif\n"
+    if s.count(head) != 1 or s.count(tail) != 1:
+        print("warning: port/fd_hg_pc.c is not as expected; asserts keep bare lines", flush=True)
+        return
+    s = s.replace(head, "#if defined(__ANDROID__) /* FULLDEX_SGA_ASSERT_TRACE */\n#include <dlfcn.h>\n#endif\n" + head)
+    s = s.replace(tail,
+                  "#elif defined(__ANDROID__)\n"
+                  "    void *pcs[2] = { __builtin_return_address(1), __builtin_return_address(2) };\n"
+                  "    char line[200]; int k = snprintf(line, sizeof line, \"%s at\", tag);\n"
+                  "    for (int i = 0; i < 2; i++) {\n"
+                  "        Dl_info di;\n"
+                  "        if (pcs[i] && dladdr(pcs[i], &di) && di.dli_fbase)\n"
+                  "            k += snprintf(line + k, sizeof line - k, \" 0x%lx\", (unsigned long)((char *)pcs[i] - (char *)di.dli_fbase) - 1);\n"
+                  "    }\n"
+                  "    pc_log(\"%s\", line);\n" + tail)
+    with open(p, "w") as f:
+        f.write(s)
+
+
 def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
     step("compile")
     # FullDex's function watch for its layouts (hgss_watch.py): lines in the watched functions, a hook per overlay.
@@ -131,74 +168,18 @@ def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
 
 
 def hack_rom(path):
-    """check_rom without the clean check: the game and header code of a hack's ROM"""
-    step("rom")
-    if not os.path.isfile(path):
-        fail("no ROM at %s" % path)
-    with open(path, "rb") as f:
-        code = f.read(0x10)[0x0C:0x10].decode("ascii", "replace")
-    if code not in hgss_build.GAMES:
-        fail("this ROM is %s; the native game is HeartGold (IPK*) or SoulSilver (IPG*)" % code)
-    return hgss_build.GAMES[code][0], code
-
-
-def rom_arm9(path):
-    """the ROM's ARM9 program as it is in memory at 0x02000000 (the ROM holds it compressed from its end, BLZ)"""
-    with open(path, "rb") as f:
-        r = f.read()
-    o, n = struct.unpack_from("<I", r, 0x20)[0], struct.unpack_from("<I", r, 0x2C)[0]
-    d = r[o:o + n]
-    hdr, inc = struct.unpack_from("<II", d, len(d) - 8)
-    if inc == 0:
-        return d
-    keep = len(d) - (hdr & 0xFFFFFF); src = len(d) - (hdr >> 24); dst = len(d) + inc
-    out = bytearray(dst); out[:keep] = d[:keep]
-    while src > keep:
-        src -= 1; fl = d[src]
-        for _ in range(8):
-            if src <= keep:
-                break
-            if fl & 0x80:
-                src -= 2; v = d[src + 1] << 8 | d[src]
-                for _ in range((v >> 12) + 3):
-                    dst -= 1; out[dst] = out[dst + (v & 0xFFF) + 3]
-            else:
-                src -= 1; dst -= 1; out[dst] = d[src]
-            fl <<= 1
-    return bytes(out)
+    """check_rom without the clean check: the game and header code of a hack's ROM (hgss_hack.hack_rom), and whether
+    its code outside the Poke Mart lists is the clean game's (hgss_hack.code_check: a warning, not a stop)"""
+    game, code = hgss_hack.hack_rom(path, hgss_build, fail)
+    known, text = hgss_hack.code_check(path)
+    print("hack code check: %s%s" % (text, "" if known else " (warning: built anyway)"), flush=True)
+    return game, code
 
 
 def patch_marts(tree, rom):
-    """The Poke Mart lists of a hack. The decomp names each list by its address (const u16 _020FBA68[] = {...}), the
-    same in HeartGold and SoulSilver, so each list's items are read from the ROM's ARM9 there. A list that does not
-    end with 0xFFFF where the source's does means the ROM's code is laid out another way: that stops the build.
-    rom None: the clean lists back (a work folder a hack was built in)."""
-    p = os.path.join(tree, "src", "scrcmd_mart.c"); clean = p + ".fulldex-clean"
-    if not os.path.exists(clean):
-        if rom is None:
-            return
-        shutil.copyfile(p, clean)
-    with open(clean) as f:
-        s = f.read()
-    n = [0, 0]
-    if rom is not None:
-        a = rom_arm9(rom)
-        def one(m):
-            addr = int(m.group(1), 16) - 0x02000000; k = len([e for e in m.group(2).split(",") if e.strip()])
-            got = struct.unpack_from("<%dH" % k, a, addr) if 0 <= addr and addr + 2 * k <= len(a) else ()
-            if not got or got[-1] != 0xFFFF or 0xFFFF in got[:-1]:
-                fail("this ROM's ARM9 has no Poke Mart list at 0x%s: its code is not laid out as the clean game's" % m.group(1))
-            n[0] += 1
-            return "const u16 _%s[] = { %s };" % (m.group(1), ", ".join("0xFFFF" if v == 0xFFFF else str(v) for v in got))
-        s = re.sub(r"const u16 _(0[0-9A-F]{7})\[\] = \{([^}]*)\};", one, s)
-        if n[0] < 30:
-            fail("src/scrcmd_mart.c is not as FullDex's hack build expects (%d Poke Mart lists found)" % n[0])
-        print("Poke Mart lists from the ROM: %d" % n[0], flush=True)
-    with open(p) as f:
-        if f.read() == s:
-            return
-    with open(p, "w") as f:
-        f.write(s)
+    """The Poke Mart lists and the shelf by badges of a hack, from the ROM's ARM9 (hgss_hack.patch_marts, shared with
+    the Mac and Linux builds). rom None: the clean lists back (a work folder a hack was built in)."""
+    hgss_hack.patch_marts(tree, rom, fail)
 
 
 def main():
@@ -216,6 +197,7 @@ def main():
         fail("no Android kit at %s" % K)
     tree, pin = source(work, os.path.abspath(a.tgz) if a.tgz else None)
     patch_game(tree)
+    patch_assert_trace(tree)
     patch_marts(tree, os.path.abspath(a.rom) if a.hack else None)
     gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, os.path.abspath(a.ndk), a.clang, game, a.jobs)
