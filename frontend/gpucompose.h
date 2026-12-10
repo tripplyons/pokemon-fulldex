@@ -206,7 +206,7 @@ private:
             if (!overWorld && cached.hasSig && cached.sig == sig)
             {
                 SDL_SetTextureBlendMode(tex, plain ? SDL_BLENDMODE_NONE : (!nearest && slotIndex < (int)CachedPremul.size() && CachedPremul[slotIndex]) ? Premultiplied : SDL_BLENDMODE_BLEND);
-                DrawPiece(tex, dst, el, sharp ? slotIndex : -1);
+                DrawPiece(tex, dst, el, sharp ? slotIndex : -1, &sig);
                 if (sharp) DrawCrisp(el, src, dst, slotIndex, keyed);
                 continue;
             }
@@ -277,7 +277,7 @@ private:
             cached.hasSig = uploaded && !overWorld; // (A failed upload retries next frame.)
             (overWorld ? UnderWorldMs : UploadMs) += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tu).count();
             Uploads++;
-            DrawPiece(tex, dst, el, sharp ? slotIndex : -1);
+            DrawPiece(tex, dst, el, sharp ? slotIndex : -1, cached.hasSig ? &sig : nullptr);
             if (sharp) DrawCrisp(el, src, dst, slotIndex, keyed);
         }
         if (!useWide && scene.edgeFill && !scene.items.empty() && scene.items[0].screen >= 0)
@@ -376,7 +376,8 @@ private:
             SDL_RenderCopy(R, t, nullptr, &dst);
     }
 
-    void DrawPiece(SDL_Texture* tex, const SDL_Rect& dst, const Element& el, int sharpSlot = -1)
+    // sig: the piece's Signature, when its texture holds just that (nullptr: a piece uploaded anew every frame).
+    void DrawPiece(SDL_Texture* tex, const SDL_Rect& dst, const Element& el, int sharpSlot = -1, const uint64_t* sig = nullptr)
     {
         // SHARP PIXELS AT AN UNEVEN SCALE (MergedSharp): the piece is first blown up a whole
         // number of times with nearest pixels, into a texture of its own, and that is drawn
@@ -394,12 +395,23 @@ private:
                 x.t = SDL_CreateTexture(R, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, tw * k, th * k);
                 x.w = tw * k;
                 x.h = th * k;
+                x.hasSig = false;
             }
             SDL_BlendMode mode = SDL_BLENDMODE_BLEND;
             SDL_GetTextureBlendMode(tex, &mode);
             SDL_Texture* was = SDL_GetRenderTarget(R);
-            if (x.t && SDL_SetRenderTarget(R, x.t) == 0)
+            // A piece the same as when it was last blown up keeps that texture. (Blown up again every frame, each
+            // piece took the graphics chip out of the picture it was drawing and back into it: a battle's command
+            // panel has a dozen such pieces, and on a phone's chip that was most of the frame's time.)
+            if (x.t && sig && x.hasSig && x.sig == *sig)
             {
+                SDL_SetTextureScaleMode(x.t, SDL_ScaleModeLinear);
+                SDL_SetTextureBlendMode(x.t, mode);
+                tex = x.t;
+            }
+            else if (x.t && SDL_SetRenderTarget(R, x.t) == 0)
+            {
+                x.hasSig = false;
                 SDL_SetTextureScaleMode(tex, SDL_ScaleModeNearest);
                 SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
                 const bool copied = SDL_RenderCopy(R, tex, nullptr, nullptr) == 0;
@@ -411,6 +423,7 @@ private:
                     SDL_SetTextureScaleMode(x.t, SDL_ScaleModeLinear);
                     SDL_SetTextureBlendMode(x.t, mode);
                     tex = x.t;
+                    if (sig) { x.sig = *sig; x.hasSig = true; }
                 }
             }
         }

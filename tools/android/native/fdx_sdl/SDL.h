@@ -53,7 +53,7 @@ enum : GLenum {
     TEXTURE_WRAP_S = 0x2802, TEXTURE_WRAP_T = 0x2803, CLAMP_TO_EDGE = 0x812F,
     BLEND = 0x0BE2, ONE = 1, ZERO = 0, SRC_ALPHA = 0x0302, ONE_MINUS_SRC_ALPHA = 0x0303, FUNC_ADD = 0x8006,
     FRAMEBUFFER = 0x8D40, DRAW_FRAMEBUFFER = 0x8CA9, READ_FRAMEBUFFER = 0x8CA8, COLOR_ATTACHMENT0 = 0x8CE0,
-    TRIANGLE_STRIP = 0x0005, VERTEX_SHADER = 0x8B31, FRAGMENT_SHADER = 0x8B30, COMPILE_STATUS = 0x8B81,
+    TRIANGLE_STRIP = 0x0005, TRIANGLES = 0x0004, VERTEX_SHADER = 0x8B31, FRAGMENT_SHADER = 0x8B30, COMPILE_STATUS = 0x8B81,
     LINK_STATUS = 0x8B82, UNPACK_ALIGNMENT = 0x0CF5, UNPACK_ROW_LENGTH = 0x0CF2, COLOR_BUFFER_BIT = 0x4000,
     CURRENT_PROGRAM = 0x8B8D, VERTEX_ARRAY_BINDING = 0x85B5, ARRAY_BUFFER_BINDING = 0x8894, ARRAY_BUFFER = 0x8892,
     ACTIVE_TEXTURE = 0x84E0, TEXTURE_BINDING_2D = 0x8069, DRAW_FRAMEBUFFER_BINDING = 0x8CA6,
@@ -137,6 +137,8 @@ struct SDL_Renderer
     SDL_BlendMode drawBlend = SDL_BLENDMODE_NONE;
     fdxgl::GLuint prog = 0, vao = 0;
     fdxgl::GLint uRect = -1, uUV = -1, uMode = -1, uColor = -1, uMod = -1, uTex = -1;
+    fdxgl::GLuint fillProg = 0; // (many filled rectangles in one draw: DoFill)
+    fdxgl::GLint uFillRects = -1, uFillColor = -1;
     bool failed = false;
     bool clipOn = false;           // SDL_RenderSetClipRect
     SDL_Rect clip = { 0, 0, 0, 0 };
@@ -164,6 +166,7 @@ inline fdxgl::GLuint Compile(fdxgl::GLenum type, const char* src)
     return s;
 }
 
+enum { FILL_BATCH = 128 };
 inline bool Setup(SDL_Renderer* r)
 {
     if (r->prog || r->failed) return !r->failed;
@@ -197,6 +200,30 @@ inline bool Setup(SDL_Renderer* r)
     r->uMod = g.GetUniformLocation(r->prog, "uMod");
     r->uTex = g.GetUniformLocation(r->prog, "uTex");
     g.GenVertexArrays(1, &r->vao);
+    // Filled rectangles, FILL_BATCH to a draw: six vertices each, its rectangle read from an array by the vertex's
+    // number. (A rounded outline is a rectangle for each of its rows: a battle's command panel has 1,600 of them a
+    // frame, and a draw call for each cost the Air X's graphics chip most of that frame.)
+    std::string bvs = std::string(head) +
+        "uniform vec4 uRects[" + std::to_string(FILL_BATCH) + "];\n"
+        "void main() { int k = gl_VertexID % 6; vec4 q = uRects[gl_VertexID / 6];\n"
+        "  vec2 c = vec2((k == 1 || k >= 4) ? 1.0 : 0.0, (k >= 2 && k != 4) ? 1.0 : 0.0);\n"
+        "  gl_Position = vec4(q.xy + c * q.zw, 0.0, 1.0); }\n";
+    std::string bfs = std::string(head) + "uniform vec4 uColor; out vec4 o;\nvoid main() { o = uColor; }\n";
+    r->fillProg = g.CreateProgram();
+    g.AttachShader(r->fillProg, Compile(fdxgl::VERTEX_SHADER, bvs.c_str()));
+    g.AttachShader(r->fillProg, Compile(fdxgl::FRAGMENT_SHADER, bfs.c_str()));
+    g.LinkProgram(r->fillProg);
+    g.GetProgramiv(r->fillProg, fdxgl::LINK_STATUS, &ok);
+    if (ok)
+    {
+        r->uFillRects = g.GetUniformLocation(r->fillProg, "uRects");
+        r->uFillColor = g.GetUniformLocation(r->fillProg, "uColor");
+    }
+    else
+    {
+        fprintf(stderr, "[fdx-view] the rectangles' program did not link: one draw for each\n");
+        r->fillProg = 0;
+    }
     return true;
 }
 
@@ -361,6 +388,30 @@ inline void DoFill(SDL_Renderer* r, SDL_Texture* tgt, const Uint8 c[4], SDL_Blen
     auto& g = fdxgl::gl();
     int w, h;
     Target(r, tgt, w, h);
+    if (n > 1 && r->fillProg)
+    {
+        g.UseProgram(r->fillProg);
+        g.BindVertexArray(r->vao);
+        g.Uniform4f(r->uFillColor, c[0] / 255.0f, c[1] / 255.0f, c[2] / 255.0f, c[3] / 255.0f);
+        Blend(m, false);
+        float q[FILL_BATCH * 4];
+        for (int i = 0; i < n;)
+        {
+            const int k = std::min(n - i, (int)FILL_BATCH);
+            for (int j = 0; j < k; j++, i++)
+            {
+                // (Rect's clip-space rectangle: top-down in the window, the right way up in a target.)
+                const SDL_FRect& a = rects[i];
+                q[j * 4] = 2 * a.x / w - 1;
+                q[j * 4 + 2] = 2 * a.w / w;
+                q[j * 4 + 1] = tgt ? 2 * a.y / h - 1 : 1 - 2 * a.y / h;
+                q[j * 4 + 3] = tgt ? 2 * a.h / h : -2 * a.h / h;
+            }
+            g.Uniform4fv(r->uFillRects, k, q);
+            g.DrawArrays(fdxgl::TRIANGLES, 0, k * 6);
+        }
+        return;
+    }
     g.UseProgram(r->prog);
     g.BindVertexArray(r->vao);
     g.Uniform1i(r->uMode, 0);
