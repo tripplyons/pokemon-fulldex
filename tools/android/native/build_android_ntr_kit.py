@@ -1727,6 +1727,39 @@ def replace_function(s, path, head, body):
     return s[:i] + body + s[j + 3:]
 
 
+def patch_sim_g3_stacks(libntr_dir):
+    """libsim's matrix stacks are std::arrays of 31 (position, vector) and 1 (projection, texture) indexed with what
+    the game sends: a push past the end, or a store or restore at the size itself (its checks are idx > size), is out
+    of bounds, and the NDK's libc++ ends the program there (HeartGold's opening does it). As the DS: 32 position
+    entries addressed by the low 5 bits, and one projection and one texture entry whatever the index."""
+    hp = os.path.join(libntr_dir, "include", "simulator", "sim_g3_GlobalState.hpp")
+    cp = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_g3_GlobalState.cpp")
+    mark = "FULLDEX_MTX_STACK"
+    h = rd(hp)
+    if mark not in h:
+        for old in ("std::array<MtxFx44, 31> mPositionStack = {};", "std::array<MtxFx44, 31> mVectorStack = {};"):
+            if h.count(old) != 1:
+                sys.exit(f"{hp}: expected 1 match for {old!r}")
+            h = h.replace(old, old.replace("31", "32") + " // " + mark)
+        wr(hp, h)
+    c = rd(cp)
+    if mark in c:
+        return
+    for old, new, n in (
+        ("mPositionStack[mPositionVectorMatrixStackPointer]", "mPositionStack[mPositionVectorMatrixStackPointer & 31]", 2),
+        ("mVectorStack[mPositionVectorMatrixStackPointer]", "mVectorStack[mPositionVectorMatrixStackPointer & 31]", 2),
+        ("mProjectionStack[mProjectionMatrixStackPointer]", "mProjectionStack[0]", 2),
+        ("mTextureStack[mTextureMatrixStackPointer]", "mTextureStack[0]", 2),
+        ("        if(idx > mPositionStack.size()) {\n            return;\n        }\n", "        idx &= 31; // " + mark + "\n", 2),
+        ("        if(idx > mProjectionStack.size()) {\n            return;\n        }\n", "        idx = 0;\n", 2),
+        ("        if(idx > mTextureStack.size()) {\n            return;\n        }\n", "        idx = 0;\n", 2),
+    ):
+        if c.count(old) != n:
+            sys.exit(f"{cp}: expected {n} matches for {old[:50]!r}, found {c.count(old)}")
+        c = c.replace(old, new)
+    wr(cp, c)
+
+
 def patch_sim_g3_lighting(libntr_dir):
     p = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_g3_CommandHandler.cpp")
     s = rd(p)
@@ -3317,6 +3350,7 @@ def main():
     patch_g3_client_verts(libntr_dir)
     patch_sim_gui_cpp(libntr_dir)
     patch_sim_g3_lighting(libntr_dir)
+    patch_sim_g3_stacks(libntr_dir)
     patch_gx_bgcnt_c(libntr_dir)
     patch_gx_vramcnt_c(libntr_dir)
     patch_sim_g2_direct_color(libntr_dir)

@@ -9,11 +9,17 @@ linked by ld.lld with the Android kit (android-kit/hgss-<game>) into a shared li
 Android's own SDL2.
 
     hgss_build_android.py --rom PATH --work DIR --kit DIR --ndk DIR --clang EXE --lld EXE [--tgz F] [--jobs N] [--out DIR]
+                          [--hack]
+
+--hack: the ROM is a hack of HeartGold or SoulSilver whose code is the clean game's but for its Poke Mart lists (and
+anti-piracy patches, which the native game has no use for), such as Sacred Gold and Storm Silver. The clean check is
+left out, the Poke Mart lists come from the ROM's ARM9, and the game's other data comes from the ROM's files as ever.
+A hack that changes other code is not built right by this: the native game is the decomp's code.
 
 KIT: the folder holding hgss-heartgold/ and hgss-soulsilver/. The game is a folder: fulldex-native-heartgold.so (or
 -soulsilver: FullDex calls its ntr_main), firmware.bin, roms.txt.
 """
-import argparse, concurrent.futures, hashlib, os, shutil, subprocess, sys
+import argparse, concurrent.futures, hashlib, os, re, shutil, struct, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -124,20 +130,93 @@ def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
     return objs
 
 
+def hack_rom(path):
+    """check_rom without the clean check: the game and header code of a hack's ROM"""
+    step("rom")
+    if not os.path.isfile(path):
+        fail("no ROM at %s" % path)
+    with open(path, "rb") as f:
+        code = f.read(0x10)[0x0C:0x10].decode("ascii", "replace")
+    if code not in hgss_build.GAMES:
+        fail("this ROM is %s; the native game is HeartGold (IPK*) or SoulSilver (IPG*)" % code)
+    return hgss_build.GAMES[code][0], code
+
+
+def rom_arm9(path):
+    """the ROM's ARM9 program as it is in memory at 0x02000000 (the ROM holds it compressed from its end, BLZ)"""
+    with open(path, "rb") as f:
+        r = f.read()
+    o, n = struct.unpack_from("<I", r, 0x20)[0], struct.unpack_from("<I", r, 0x2C)[0]
+    d = r[o:o + n]
+    hdr, inc = struct.unpack_from("<II", d, len(d) - 8)
+    if inc == 0:
+        return d
+    keep = len(d) - (hdr & 0xFFFFFF); src = len(d) - (hdr >> 24); dst = len(d) + inc
+    out = bytearray(dst); out[:keep] = d[:keep]
+    while src > keep:
+        src -= 1; fl = d[src]
+        for _ in range(8):
+            if src <= keep:
+                break
+            if fl & 0x80:
+                src -= 2; v = d[src + 1] << 8 | d[src]
+                for _ in range((v >> 12) + 3):
+                    dst -= 1; out[dst] = out[dst + (v & 0xFFF) + 3]
+            else:
+                src -= 1; dst -= 1; out[dst] = d[src]
+            fl <<= 1
+    return bytes(out)
+
+
+def patch_marts(tree, rom):
+    """The Poke Mart lists of a hack. The decomp names each list by its address (const u16 _020FBA68[] = {...}), the
+    same in HeartGold and SoulSilver, so each list's items are read from the ROM's ARM9 there. A list that does not
+    end with 0xFFFF where the source's does means the ROM's code is laid out another way: that stops the build.
+    rom None: the clean lists back (a work folder a hack was built in)."""
+    p = os.path.join(tree, "src", "scrcmd_mart.c"); clean = p + ".fulldex-clean"
+    if not os.path.exists(clean):
+        if rom is None:
+            return
+        shutil.copyfile(p, clean)
+    with open(clean) as f:
+        s = f.read()
+    n = [0, 0]
+    if rom is not None:
+        a = rom_arm9(rom)
+        def one(m):
+            addr = int(m.group(1), 16) - 0x02000000; k = len([e for e in m.group(2).split(",") if e.strip()])
+            got = struct.unpack_from("<%dH" % k, a, addr) if 0 <= addr and addr + 2 * k <= len(a) else ()
+            if not got or got[-1] != 0xFFFF or 0xFFFF in got[:-1]:
+                fail("this ROM's ARM9 has no Poke Mart list at 0x%s: its code is not laid out as the clean game's" % m.group(1))
+            n[0] += 1
+            return "const u16 _%s[] = { %s };" % (m.group(1), ", ".join("0xFFFF" if v == 0xFFFF else str(v) for v in got))
+        s = re.sub(r"const u16 _(0[0-9A-F]{7})\[\] = \{([^}]*)\};", one, s)
+        if n[0] < 30:
+            fail("src/scrcmd_mart.c is not as FullDex's hack build expects (%d Poke Mart lists found)" % n[0])
+        print("Poke Mart lists from the ROM: %d" % n[0], flush=True)
+    with open(p) as f:
+        if f.read() == s:
+            return
+    with open(p, "w") as f:
+        f.write(s)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--rom", required=True); ap.add_argument("--work", required=True); ap.add_argument("--kit", required=True)
     ap.add_argument("--ndk", required=True); ap.add_argument("--clang", required=True); ap.add_argument("--lld", required=True)
     ap.add_argument("--tgz"); ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
     ap.add_argument("--out", help="the folder to put the game's folder in")
+    ap.add_argument("--hack", action="store_true", help="the ROM is a hack: no clean check, its Poke Mart lists")
     a = ap.parse_args()
     work = os.path.abspath(a.work); os.makedirs(work, exist_ok=True)
-    game, code = check_rom(os.path.abspath(a.rom))
+    game, code = (hack_rom if a.hack else check_rom)(os.path.abspath(a.rom))
     K = os.path.join(os.path.abspath(a.kit), "hgss-" + game)
     if not os.path.exists(os.path.join(K, "lib", "order.txt")):
         fail("no Android kit at %s" % K)
     tree, pin = source(work, os.path.abspath(a.tgz) if a.tgz else None)
     patch_game(tree)
+    patch_marts(tree, os.path.abspath(a.rom) if a.hack else None)
     gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, os.path.abspath(a.ndk), a.clang, game, a.jobs)
     step("link")
