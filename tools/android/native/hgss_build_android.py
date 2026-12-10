@@ -119,6 +119,34 @@ def patch_assert_trace(tree):
         f.write(s)
 
 
+def patch_clear_fast(tree):
+    """FULLDEX_SGH_CLEAR_FAST: MIi_CpuClearFast clears whole words up to the end, as the DS does, so that a size that
+    is not a multiple of 4 clears its last word too.
+
+    The port's C MIi_CpuClearFast (port/fd_hg_pc.c) filled size / 4 words. libntr's ARM code stores words while the
+    address is below dest + size, so it fills (size + 3) / 4 words. The battle's opponent HP box asks for 1 byte
+    (MIi_CpuClearFast(0, hpBar, 1) in battle_controller_opponent.c: OpponentData_HealthbarSlideIn, ..SlideOut,
+    ..RefreshHealthbar), to reset hpBar->script, the step of the slide task. With 1 / 4 = 0 words nothing was reset:
+    after the first Pokemon's box slid out (script 1, slideDone 1), the next Pokemon's slide-in task started at its
+    wait step, saw slideDone and ended without BattleHpBar_StartSlide and BattleHpBar_SetEnabled(TRUE). The box of
+    every Pokemon sent in after the first stayed hidden: the opponent's name, level and HP in a trainer battle.
+    """
+    p = os.path.join(tree, "port", "fd_hg_pc.c")
+    if not os.path.exists(p):
+        return
+    with open(p) as f:
+        s = f.read()
+    if "FULLDEX_SGH_CLEAR_FAST" in s:
+        return
+    old = "    for (u32 i = 0; i < size / 4; i++) d[i] = data;\n"
+    if s.count(old) != 1:
+        print("warning: port/fd_hg_pc.c MIi_CpuClearFast is not as expected; left as it is", flush=True)
+        return
+    s = s.replace(old, "    for (u32 i = 0; i < (size + 3) / 4; i++) d[i] = data; /* FULLDEX_SGH_CLEAR_FAST */\n")
+    with open(p, "w") as f:
+        f.write(s)
+
+
 SOUND_HEAP_EXTRA = 0x80000
 
 
@@ -227,6 +255,7 @@ def main():
     patch_game(tree)
     patch_assert_trace(tree)
     patch_sound_heap(tree)
+    patch_clear_fast(tree)
     patch_marts(tree, os.path.abspath(a.rom) if a.hack else None)
     gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, os.path.abspath(a.ndk), a.clang, game, a.jobs)
