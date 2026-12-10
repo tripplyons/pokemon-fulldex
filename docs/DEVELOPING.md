@@ -20,7 +20,7 @@ guide see [`README.md`](../README.md); the rules every change follows are at the
 | `tools/android/` | Android build and packaging |
 | `tools/apple/`, `tools/mac/`, `tools/ios/` | Apple helpers, Mac app, iOS build |
 | `tools/switch/` | Switch packaging |
-| `tools/native/`, `tools/android/native/`, `tools/linux/native/`, `tools/mac/hgss/`, `tools/mac/plat/` | Native DS builds and ROM hack ports ([NATIVE-HACKS.md](NATIVE-HACKS.md)) |
+| `tools/native/`, `tools/android/native/` | Native DS builds and ROM hack ports ([NATIVE-HACKS.md](NATIVE-HACKS.md)) |
 | `tools/soulsilver/`, `tools/bw1/`, `tools/bw2/`, `tools/platinum/`, `tools/regions/` | Per-game tables and addresses |
 | `tools/localisation/` | Translation and font generators |
 | `tools/updater/` | Release checksums and binary build IDs |
@@ -243,28 +243,25 @@ checks; see `.github/workflows/mac.yml` and `ios.yml`.
 
 ## Native DS hack builds
 
-The native path builds a DS game from its decompilation against the libntr kit, with no emulator.
-These scripts build the Sacred Gold and Renegade Platinum 1.3.0 hacks from the hack's ROM. Each
-exits 0 and prints the output folder:
+The native path builds a Gen 4 DS game from its decompilation against the libntr kit, with no
+emulator. One portable CLI detects HeartGold (`IPKE`), SoulSilver (`IPGE`), or Platinum (`CPUE`)
+from the ROM header and builds both the kit (with FullDex's single-screen widescreen view) and the
+game binary:
 
 ```bash
-# Android: NDK 27.2.12479018, FullDex for Android's arm64 SDL2, upstream's FullDex Native Builder 1.9
-tools/android/native/build_sacred_gold_android.sh "<Sacred Gold.nds>" WORK
-tools/android/native/build_renegade_platinum_android.sh "<Renegade Platinum 1.3.0.nds>" WORK
-# macOS, upstream's prebuilt kit (downloads the Mac builder 1.9.1 when --builder is not given)
-python3 tools/mac/hgss/hgss_build_mac_hack.py --rom "<Sacred Gold.nds>" --work WORK
-python3 tools/mac/plat/build_rp_mac.py --rom "<Renegade Platinum 1.3.0.nds>" --work WORK
-# macOS, the fork's kit: libsim from source and ntr_view.cpp's wide view
-tools/native/desktop/build_sacred_gold_desktop.sh "<Sacred Gold.nds>" WORK
-# Linux x86_64 in Docker (FullDex-Native-Builder-1.9-linux.tar.xz)
-tools/linux/native/hgss/build_sacred_gold_linux.sh --builder <tarball> --rom "<Sacred Gold.nds>" --work WORK
-tools/linux/native/plat/build_renegade_platinum_linux.sh --builder <tarball> --rom "<Renegade Platinum 1.3.0.nds>" --out OUT --clean
+# macOS or Linux desktop (host architecture)
+python3 tools/native/build.py --target desktop --rom "/path/to/hack.nds"
+
+# Android arm64 shared library (.so) for FullDex on Android
+python3 tools/native/build.py --target android --rom "/path/to/hack.nds"
+
+# Linux arm64 or x86_64 built inside Docker
+python3 tools/native/build.py --target linux-docker --rom "/path/to/hack.nds" --out ./out-linux
 ```
 
-What a hack changes in code is ported by `tools/native/hacks/hgss` and `tools/native/hacks/plat`,
-which read every value from the ROM at build time; nothing from the ROM is tracked. Inputs, times,
-headless test runs (hidden window, key and controller injection, Docker with box64, the Android
-emulator) and the hack-by-platform feature matrix are in [NATIVE-HACKS.md](NATIVE-HACKS.md).
+What a hack changes in compiled code is ported at build time by `tools/native/hacks/hgss/` and
+`tools/native/hacks/plat/` directly from the ROM; no ROM data is tracked. Requirements, headless
+test drivers, shared 64-bit fixes, and the feature matrix are in [NATIVE-HACKS.md](NATIVE-HACKS.md).
 
 ## Switch build
 

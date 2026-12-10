@@ -61,8 +61,8 @@ pointers and were checked by their pointer-free runs. The tables that differ:
 
 ### Byte diff against a matching clean build
 
-`analysis/codediff.py ROM BUILD [--asm]` diffs the ROM's ARM9 and overlays against the `.sbin` files of a
-byte-matching clean build and names each range from `main.nef.xMAP`. The clean build used: pret/pokeplatinum
+Diffing the ROM's ARM9 and overlays against the `.sbin` files of a byte-matching clean build and
+naming each range from `main.nef.xMAP` gives the full set of code changes. The clean build used: pret/pokeplatinum
 at 79f40c44 (`make configure`, then `ninja -C build main.nef` in an amd64 Linux container with metroskrew;
 every line of `platinum.us/sbins_shared.sha1` and `sbins_rev1.sha1` passes). The FullDex fork's tree does not
 build matching (its ARM9 is 564 bytes shorter), so it cannot be the reference.
