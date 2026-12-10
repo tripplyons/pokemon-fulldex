@@ -1143,7 +1143,9 @@ struct View
                 memcpy(pal + 0x200, t.objPltt, 0x200);
             }
             BattleWide::Engine be;
-            be.frame = frame;
+            // (The game's vblanks, not the pictures made: fast forward makes a picture for few of them, and the
+            // opponent moved to its place a step a picture, slowly beside everything else.)
+            be.frame = FD_VBlankCount();
             be.dispcnt = t.dispcnt;
             for (int b = 0; b < 4; b++) be.bgcnt[b] = t.bgcnt[b];
             be.winOut = (uint8_t)(t.winout & 0xFF);

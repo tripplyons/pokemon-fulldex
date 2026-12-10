@@ -61,6 +61,8 @@ int FD_ViewRepeat(int winW, int winH);
 /* libsim's frame schedule (sim_main.cpp): the nanoseconds it slept since the last call, time the vblanks had to spare
  * that the swap's wait for the display's refresh did not take up first. */
 unsigned long long FD_TakeSleptNs(void);
+/* The game's vblanks so far, counted whether or not a picture was made for them. */
+unsigned FD_VBlankCount(void);
 
 /* Input (sim_Input.cpp): a touch at (px, py) of a winW x winH window to the touch screen's pixel, 0 if it is not
  * over it. */

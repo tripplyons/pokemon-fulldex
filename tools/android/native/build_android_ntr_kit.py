@@ -1193,6 +1193,11 @@ extern "C" void FD_RepeatNextVBlank(void) { s_fdRepeatVBlank = 1; }
 static bool s_fdLate = false;
 static u64 s_fdSleptNs = 0;
 extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; s_fdSleptNs = 0; return n; }
+/* The game's vblanks, counted whether or not a picture is made: what the view steps its own motion by (the opponent
+   moved to its place in a wide battle), so fast forward, which makes a picture for few of them, moves it as fast as
+   the game. */
+static unsigned s_fdVBlankCount = 0;
+extern "C" unsigned FD_VBlankCount(void) { return s_fdVBlankCount; }
 '''
     patch_once(
         p,
@@ -1399,6 +1404,7 @@ extern "C" unsigned long long FD_TakeSleptNs(void) { const u64 n = s_fdSleptNs; 
         p,
         "    memset(bgtex, 0,\n",
         """    const bool fdFf = sFastForward; /* FULLDEX_FF_SKIP: fast forward is held */
+    s_fdVBlankCount++;
     const bool fdViewOn = s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE && FD_ViewOn() &&
                           !SIM::GUI::IsGameLogicPaused();
     bool fdFfSkip = false;
