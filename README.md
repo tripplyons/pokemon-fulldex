@@ -4,7 +4,7 @@
 
 <a href="../../releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/mamesj/fulldex?style=for-the-badge&label=FullDex&color=7fc3ff&labelColor=111b25"></a>
 <a href="https://fulldex.co.uk"><img alt="Website: fulldex.co.uk" src="https://img.shields.io/badge/website-fulldex.co.uk-7fc3ff?style=for-the-badge&labelColor=111b25"></a>
-<a href="https://discord.gg/pnGeMYyJR"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=111b25"></a>
+<a href="https://discord.gg/ce6gqRrjWq"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&logo=discord&logoColor=white&labelColor=111b25"></a>
 <a href="https://buymeacoffee.com/mamesj"><img alt="Donate" src="https://img.shields.io/badge/donate-%E2%99%A5-ff7a9a?style=for-the-badge&labelColor=111b25"></a>
 
 **All your favourite Pokémon games, on one wide screen at 60 fps.**<br>

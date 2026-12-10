@@ -1898,6 +1898,16 @@ struct App
     }
     bool PadAct(int a) const { return PadIn(ctl.Pad(a, ByLabel())); }
     bool KeyAct(int a) const { return ctl.KeyCustom(a) && ctl.Key(a) > 0 && ctl.Key(a) < SDL_NUM_SCANCODES && key[ctl.Key(a)]; }
+    // A default key (X for A, the arrows, W/S for R, Q/A for L...) held, unless KEYS AND BUTTONS gave that key to an
+    // action of its own (#292): with W A S D made the directions, W also pressed R and A also pressed L, so in the
+    // Pokemon and Bag menus up, down and B were taken with L or R held and did nothing.
+    bool KeyOwnedByCustom(int sc) const
+    {
+        for (int a = 0; a < Controls::COUNT; a++)
+            if (ctl.KeyCustom(a) && ctl.Key(a) == sc) return true;
+        return false;
+    }
+    bool DefaultKey(int sc) const { return key[sc] && !KeyOwnedByCustom(sc); }
     uint32_t GameKeys() const
     {
         uint32_t k = 0;
@@ -1908,16 +1918,16 @@ struct App
                 { Controls::LEFT, K_LEFT }, { Controls::RIGHT, K_RIGHT } };
             for (const auto& c : custom) if (KeyAct(c.first)) on(c.second);
         }
-        if (key[SDL_SCANCODE_X]) on(K_A);
-        if (key[SDL_SCANCODE_Z]) on(K_B);
-        if (key[SDL_SCANCODE_BACKSPACE] || key[SDL_SCANCODE_RSHIFT]) on(K_SELECT);
-        if (key[SDL_SCANCODE_RETURN] || key[SDL_SCANCODE_KP_ENTER]) on(K_START);
-        if (key[SDL_SCANCODE_RIGHT]) on(K_RIGHT);
-        if (key[SDL_SCANCODE_LEFT]) on(K_LEFT);
-        if (key[SDL_SCANCODE_UP]) on(K_UP);
-        if (key[SDL_SCANCODE_DOWN]) on(K_DOWN);
-        if (key[SDL_SCANCODE_W] || key[SDL_SCANCODE_S]) on(K_R);
-        if (key[SDL_SCANCODE_Q] || key[SDL_SCANCODE_A]) on(K_L);
+        if (DefaultKey(SDL_SCANCODE_X)) on(K_A);
+        if (DefaultKey(SDL_SCANCODE_Z)) on(K_B);
+        if (DefaultKey(SDL_SCANCODE_BACKSPACE) || DefaultKey(SDL_SCANCODE_RSHIFT)) on(K_SELECT);
+        if (DefaultKey(SDL_SCANCODE_RETURN) || DefaultKey(SDL_SCANCODE_KP_ENTER)) on(K_START);
+        if (DefaultKey(SDL_SCANCODE_RIGHT)) on(K_RIGHT);
+        if (DefaultKey(SDL_SCANCODE_LEFT)) on(K_LEFT);
+        if (DefaultKey(SDL_SCANCODE_UP)) on(K_UP);
+        if (DefaultKey(SDL_SCANCODE_DOWN)) on(K_DOWN);
+        if (DefaultKey(SDL_SCANCODE_W) || DefaultKey(SDL_SCANCODE_S)) on(K_R);
+        if (DefaultKey(SDL_SCANCODE_Q) || DefaultKey(SDL_SCANCODE_A)) on(K_L);
         const bool byLabel = ByLabel();
         (void)byLabel;
         if (PadAct(Controls::A)) on(K_A);
@@ -1959,7 +1969,7 @@ struct App
     }
     bool FastDown() const
     {
-        return key[SDL_SCANCODE_LSHIFT] || KeyAct(Controls::FAST) || PadAct(Controls::FAST);
+        return DefaultKey(SDL_SCANCODE_LSHIFT) || KeyAct(Controls::FAST) || PadAct(Controls::FAST);
     }
     bool FastForward() const
     {

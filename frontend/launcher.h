@@ -5333,7 +5333,7 @@ inline int ThemePick(const std::string& pick)
     return 0;
 }
 // (The Fulldex Discord: people to trade with, help, news. The Hub's last row.)
-static const char* const kDiscordUrl = "https://discord.gg/pnGeMYyJR";
+static const char* const kDiscordUrl = "https://discord.gg/ce6gqRrjWq";
 static const char* const kReleasesUrl = "https://github.com/mamesj/fulldex/releases";
 #ifdef SSR_POKEMON_HUB
 inline int DexPageRows(); // (dex_page.h)
@@ -7270,7 +7270,7 @@ inline void DrawPage(Canvas& c, const GlassSpots& sp, bool solid, float u)
         else if (F.prow == 3)
         {
             para("Join the Fulldex Discord: find someone to trade with, get help with a game, report a bug and see what's coming next.", text, 14 * u);
-            GT(c, ix, y + 10 * u, "discord.gg/pnGeMYyJR", 16 * u, 0xFF8CC8FFu, true);
+            GT(c, ix, y + 10 * u, "discord.gg/ce6gqRrjWq", 16 * u, 0xFF8CC8FFu, true);
             y += (int)(34 * u);
 #ifdef __ANDROID__
             const int qs = 0; // (no QR codes on Android: the links are there to choose)
