@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""build.py -- unified, portable CLI to build native Gen 4 DS games (clean or ROM hacks) for FullDex.
+"""build.py -- unified, portable CLI to build native DS games (clean or ROM hacks) for FullDex.
 
 Auto-detects HeartGold (IPKE), SoulSilver (IPGE), or Platinum (CPUE) from the ROM header and builds both
 the libntr kit (with FullDex's single-screen widescreen view and DS register layout) and the game binary.
@@ -32,6 +32,7 @@ sys.path.insert(0, DESKTOP_DIR)
 import build_desktop_ntr_kit as dk  # noqa: E402
 
 GAMES_BY_CODE = {
+    "IRBO": ("eidos", "black", "fulldex-native-black"),
     "IPKE": ("hgss", "heartgold", "fulldex-native-heartgold"),
     "IPGE": ("hgss", "soulsilver", "fulldex-native-soulsilver"),
     "CPUE": ("plat", "platinum", "fulldex-native-platinum"),
@@ -56,7 +57,7 @@ def detect_rom(rom_path):
         die("ROM is too small to read DS header: %s" % rom_path)
     code = hdr[0x0C:0x10].decode("ascii", "replace")
     if code not in GAMES_BY_CODE:
-        die("unsupported DS game code %r (supported: IPKE HeartGold, IPGE SoulSilver, CPUE Platinum)" % code)
+        die("unsupported DS game code %r (supported: IPKE HeartGold, IPGE SoulSilver, CPUE Platinum, IRBO Black on Android)" % code)
     kind, kit_game, out_name = GAMES_BY_CODE[code]
     return code, kind, kit_game, out_name
 
@@ -185,11 +186,20 @@ def build_android(args, rom, kind, kit_game, out_name):
     out_dir = os.path.abspath(args.out or os.path.join(work, "out"))
     os.makedirs(work, exist_ok=True)
     ndk = find_ndk(args.ndk)
-    sdl2_so, sdl2_inc = find_android_sdl2(args.sdl2_so, args.sdl2_inc)
     tc_bins = sorted(glob.glob(os.path.join(ndk, "toolchains", "llvm", "prebuilt", "*", "bin")))
     if not tc_bins:
         die("no LLVM toolchain under NDK %s" % ndk)
     tc_bin = tc_bins[0]
+    sys.path.insert(0, ANDROID_DIR)
+    from collection import install
+    target = os.path.join(work, "staging") if args.collection else out_dir
+    if kind == "eidos":
+        from eidos.build import build
+        builder = dk.get_builder(work, args.builder, eidos=True)
+        game = build(builder, work, rom, tc_bin, args.jobs, target)
+        say("done %s" % (install(game, out_dir) if args.collection else game))
+        return
+    sdl2_so, sdl2_inc = find_android_sdl2(args.sdl2_so, args.sdl2_inc)
     builder = stage_builder(work, args.builder)
 
     kit_work = os.path.join(work, "kit-work")
@@ -228,7 +238,7 @@ def build_android(args, rom, kind, kit_game, out_name):
         "--clang", os.path.join(tc_bin, "clang"),
         "--lld", os.path.join(tc_bin, "ld.lld"),
         "--jobs", str(args.jobs),
-        "--out", out_dir,
+        "--out", target,
     ]
     if not args.clean_only:
         game_cmd.append("--hack")
@@ -237,6 +247,9 @@ def build_android(args, rom, kind, kit_game, out_name):
     if kind == "plat" and args.metang_tgz:
         game_cmd += ["--metang-tgz", os.path.abspath(args.metang_tgz)]
     run(game_cmd, env=env)
+    if args.collection:
+        say("done %s" % install(os.path.join(target, out_name), out_dir))
+        return
     say("done %s" % os.path.join(out_dir, out_name))
 
 
@@ -328,6 +341,8 @@ def main():
     ap.add_argument("--rom", required=True, help="path to the DS ROM (clean or hack)")
     ap.add_argument("--work", help="working/cache directory (default: ~/.cache/fulldex-native/<target>-<game>)")
     ap.add_argument("--out", help="output directory for fulldex-native-<game>/ (default: WORK/out)")
+    ap.add_argument("--collection", action="store_true",
+                    help="Android: put each variant in a fingerprint subfolder under --out")
     ap.add_argument("--clean-only", action="store_true", help="enforce upstream clean-ROM checksum (reject hacks)")
     ap.add_argument("--arch", choices=("arm64", "x86_64"), help="target CPU arch for desktop or linux-docker")
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2, help="parallel compile jobs")
@@ -352,6 +367,8 @@ def main():
     code, kind, kit_game, out_name = detect_rom(rom)
     say("ROM %s -> %s (%s, output %s)" % (code, kit_game, "clean-only" if args.clean_only else "hack-enabled", out_name))
 
+    if args.target != "android" and (kind == "eidos" or args.collection):
+        die("Black and --collection require --target android")
     if args.target == "desktop":
         build_desktop(args, rom, kind, kit_game, out_name)
     elif args.target == "android":

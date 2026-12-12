@@ -611,9 +611,9 @@ def _sha256(path):
     return h.hexdigest()
 
 
-def get_builder(work, given=None):
+def get_builder(work, given=None, *, eidos=False):
     """Return a FullDex Native Builder directory holding hgss/ and plat/.
-    Uses given, FULLDEX_NATIVE_BUILDER, or downloads FullDex-Native-Builder-1.9.1-mac into work (only hgss/ and plat/
+    Uses given, FULLDEX_NATIVE_BUILDER, or downloads FullDex-Native-Builder-1.9.1-mac into work (hgss/, plat/ and optionally eidos/
     are extracted, with SHA-256 verification and HTTP Range resume)."""
     given = given or os.environ.get("FULLDEX_NATIVE_BUILDER")
     if given:
@@ -623,7 +623,9 @@ def get_builder(work, given=None):
                 sys.exit("error: no %s in builder %s" % (rel, b))
         return b
     b = os.path.join(work, BUILDER_NAME)
-    if os.path.exists(os.path.join(b, "plat", "plat_flags_linux.json")) and os.path.exists(os.path.join(b, "hgss", "hgss_build.py")):
+    if (os.path.exists(os.path.join(b, "plat", "plat_flags_linux.json"))
+            and os.path.exists(os.path.join(b, "hgss", "hgss_build.py"))
+            and (not eidos or os.path.isfile(os.path.join(b, "eidos", "host", "fulldex_hosted.c")))):
         return b
     print("step: builder", flush=True)
     tar = os.path.join(work, BUILDER_NAME + ".tar.xz")
@@ -641,7 +643,8 @@ def get_builder(work, given=None):
     os.makedirs(tmp)
     with tarfile.open(tar) as t:
         top = t.getmembers()[0].name.split("/")[0]
-        want = [m for m in t.getmembers() if m.name.split("/")[1:2] in (["plat"], ["hgss"])]
+        parts = (["plat"], ["hgss"], ["eidos"]) if eidos else (["plat"], ["hgss"])
+        want = [m for m in t.getmembers() if m.name.split("/")[1:2] in parts]
         if hasattr(tarfile, "data_filter"):
             t.extractall(tmp, members=want, filter="data")
         else:
