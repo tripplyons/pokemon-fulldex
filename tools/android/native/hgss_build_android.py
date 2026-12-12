@@ -126,6 +126,7 @@ def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
     # FullDex's function watch for its layouts (hgss_watch.py): lines in the watched functions, a hook per overlay.
     watch_c = os.path.join(work, "fd_watch.c")
     names, sections, missing = hgss_watch.patch(tree, watch_c)
+    hgss_watch.patch_playback(tree, watch_c)
     print("function watch: %d entries%s" % (len(names), (", not in this tree: " + " ".join(missing)) if missing else ""),
           flush=True)
     srcs = [l.strip() for l in open(os.path.join(HGSS_DATA, "hgss_sources_%s.txt" % game)) if l.strip()]

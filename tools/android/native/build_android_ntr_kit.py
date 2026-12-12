@@ -14,6 +14,7 @@ Usage:
 """
 import argparse
 import glob
+import re
 import os
 import shutil
 import subprocess
@@ -787,67 +788,26 @@ def patch_widescreen_single(libntr_dir):
     )
 # FULLDEX_FF_INPUT: a separate string so a host test can compile this merge logic as it ships.
 FD_FF_INPUT_CODE = r"""
-// FULLDEX_FF_INPUT: fast forward by the pad's right trigger (FullDex's FAST default, frontend/controls.h), left
-// Shift (FullDex's keyboard default) or libsim's own frame cap key is held. Each source keeps its own held flag, and
-// fast forward is on while any of them is held: a second pad at rest, or another source released, does not stop it.
-// While on the swap interval is 0, so the swap no longer waits for the display.
-static int s_fdFastForwardShift = 0;
-static int s_fdFastForwardCapKey = 0;
-static int s_fdFastForwardOn = 0;
-static int s_fdFastForwardHeld = 0;
-// FullDex's FAST FORWARD BUTTON setting (fast_button=toggle in settings.cfg, three folders above the game's own
-// ds/native/<name>): a press starts fast forward and the next press stops it. Read once; FULLDEX_FAST_BUTTON
-// (toggle or hold) comes before the file.
-#include <errno.h>
-#include <stdio.h>
-#include <string.h>
-static int FD_FastForwardToggle(void) {
-  static int mode = -1, told = 0;
-  if (mode >= 0) return mode;
-  if (const char *e = getenv("FULLDEX_FAST_BUTTON")) { mode = !strcmp(e, "toggle"); return mode; }
-  FILE *f = fopen("../../../settings.cfg", "r");
-  if (!f) { /* (not kept: asked again at the next press, in case this one came before the game's folder was set) */
-    if (!told) fprintf(stderr, "[fdinput] fast forward button: hold (no ../../../settings.cfg: %s)\n", strerror(errno));
-    told = 1;
-    return 0;
+// One edge detector across the keyboard, touch and all attached pads.
+static bool s_fdFastKey, s_fdCapKey, s_fdFastTouch;
+static void FD_FastForwardUpdate() {
+  bool held = s_fdFastKey || s_fdCapKey || s_fdFastTouch;
+  for (const FdPad &p : s_fdPads) held |= p.ff;
+  NativePlayback::Current().Input(held);
+}
+static void FD_FastForwardCapKey(bool down) { s_fdCapKey = down; FD_FastForwardUpdate(); }
+extern "C" void FD_FastTouch(bool down) { s_fdFastTouch = down; FD_FastForwardUpdate(); }
+extern "C" void FD_ReleaseInputs(bool focusLost) {
+  if (focusLost) s_fdFastKey = s_fdCapKey = false;
+  s_fdFastTouch = false;
+  for (FdPad &p : s_fdPads) {
+    if (focusLost) {
+      p.ff = false;
+      p.triggers[0] = p.triggers[1] = {};
+    }
+    p.btn = p.stick = 0;
   }
-  char line[256];
-  mode = 0;
-  while (fgets(line, sizeof line, f))
-    if (!strncmp(line, "fast_button=", 12)) mode = !strncmp(line + 12, "toggle", 6);
-  fclose(f);
-  fprintf(stderr, "[fdinput] fast forward button: %s\n", mode ? "toggle" : "hold");
-  return mode;
-}
-static void FD_FastForwardUpdate(void) {
-  int held = s_fdFastForwardShift || s_fdFastForwardCapKey;
-  for (const FdPad &p : s_fdPads) held = held || p.ff;
-  int on = held;
-  if (FD_FastForwardToggle()) on = (held && !s_fdFastForwardHeld) ? !s_fdFastForwardOn : s_fdFastForwardOn;
-  s_fdFastForwardHeld = held;
-  if (on == s_fdFastForwardOn) return;
-  s_fdFastForwardOn = on;
-  SIM_SetFastForward(on);
-  SDL_GL_SetSwapInterval(on ? 0 : SIM_GetConfigPtr()->vsyncInterval);
-  fprintf(stderr, "[fdinput] fast forward %s\n", on ? "on" : "off");
-}
-static void FD_FastForwardPad(FdPad *pad, int held) {
-  if (!pad) return; /* not one of s_fdPads: there is no flag to keep */
-  held = held ? 1 : 0;
-  if ((int)pad->ff == held) return;
-  pad->ff = (unsigned)held;
-  FD_FastForwardUpdate();
-}
-static void FD_FastForwardShift(int held) {
-  held = held ? 1 : 0;
-  if (s_fdFastForwardShift == held) return;
-  s_fdFastForwardShift = held;
-  FD_FastForwardUpdate();
-}
-static void FD_FastForwardCapKey(int held) {
-  held = held ? 1 : 0;
-  if (s_fdFastForwardCapKey == held) return;
-  s_fdFastForwardCapKey = held;
+  FD_ApplyControllerMask();
   FD_FastForwardUpdate();
 }
 """
@@ -862,6 +822,7 @@ def patch_sim_input_cpp(libntr_dir):
         "namespace SIM::Input {\n",
         """#if defined(FD_TOUCHPAD)
 #include "fd_view.h"
+#include "native_playback.h"
 extern "C" void FD_MenuToggle(void) __attribute__((weak));
 #endif
 
@@ -870,7 +831,7 @@ namespace SIM::Input {
 // Every game controller is opened, and their buttons are merged: a handheld such as the
 // Mangmi Air X shows its built-in pad and an Xbox-style pad as two controllers, and SDL
 // only sends events for controllers that are open.
-struct FdPad { SDL_GameController *gc; SDL_JoystickID id; unsigned btn; unsigned stick; unsigned ff; };
+struct FdPad { SDL_GameController *gc; SDL_JoystickID id; unsigned btn; unsigned stick; bool ff; FastForwardTrigger triggers[2]; };
 static FdPad s_fdPads[8];
 static int s_fdJoyCount = -1;
 static unsigned s_fdPadApplied = 0;
@@ -895,24 +856,29 @@ static void FD_ApplyControllerMask() {
   }
   s_fdPadApplied = want;
 }
-static int FD_MapControllerBtn(Uint8 btn) {
-  switch (btn) {
-  case SDL_CONTROLLER_BUTTON_A: return 0;
-  case SDL_CONTROLLER_BUTTON_B: return 1;
-  case SDL_CONTROLLER_BUTTON_BACK: return 2;
-  case SDL_CONTROLLER_BUTTON_START: return 3;
-  case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: return 4;
-  case SDL_CONTROLLER_BUTTON_DPAD_LEFT: return 5;
-  case SDL_CONTROLLER_BUTTON_DPAD_UP: return 6;
-  case SDL_CONTROLLER_BUTTON_DPAD_DOWN: return 7;
-  case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return 8;
-  case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: return 9;
-  case SDL_CONTROLLER_BUTTON_X: return 10;
-  case SDL_CONTROLLER_BUTTON_Y: return 11;
-  default: return -1;
+""" + FD_FF_INPUT_CODE + """
+static void FD_ControllerInput(FdPad *pad, int input, bool down) {
+  if (!pad) return;
+  const auto &cfg = NativePlayback::Current();
+  const int action = cfg.PadAction(input);
+  if (action == Controls::FAST) {
+    pad->ff = down;
+    FD_FastForwardUpdate();
+  } else if (action == Controls::MENU && down) {
+    if (FD_MenuToggle) FD_MenuToggle();
+  } else if (action == Controls::SWAP && down && !cfg.paused) {
+    if (FD_ToggleBottomOverlay) FD_ToggleBottomOverlay();
+  } else if (action >= Controls::A && action <= Controls::RIGHT && !cfg.paused) {
+    // DS register bits in Controls::Action order.
+    static const unsigned bits[] = {0, 1, 10, 11, 9, 8, 3, 2, 6, 7, 5, 4};
+    const unsigned bit = 1u << bits[action];
+    if (down) pad->btn |= bit;
+    else pad->btn &= ~bit;
+    if (down && (bit & 12) && (pad->btn & 12) == 12 && !(pad->btn & 768) && FD_MenuToggle) FD_MenuToggle();
+    FD_ApplyControllerMask();
   }
 }
-""" + FD_FF_INPUT_CODE + """#endif
+#endif
 """,
         "s_fdPads",
     )
@@ -986,27 +952,18 @@ static int FD_MapControllerBtn(Uint8 btn) {
     }""",
         """#if defined(SDK_BUILD_ANDROID) || defined(SDK_BUILD_IOS)
     if (Event.type == SDL_CONTROLLERBUTTONDOWN || Event.type == SDL_CONTROLLERBUTTONUP) {
-      const bool down = (Event.type == SDL_CONTROLLERBUTTONDOWN);
-      const int dsBit = FD_MapControllerBtn(Event.cbutton.button);
-      FdPad *pad = FD_PadFor(Event.cbutton.which);
-      if (dsBit >= 0) {
-        if (pad) {
-          if (down) pad->btn |= (1u << dsBit);
-          else pad->btn &= ~(1u << dsBit);
-          FD_ApplyControllerMask();
-        }
-      } else if (down && Event.cbutton.button == SDL_CONTROLLER_BUTTON_RIGHTSTICK) {
-        if (FD_ToggleBottomOverlay) FD_ToggleBottomOverlay();
-      } else if (down && (Event.cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE || Event.cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK)) {
-        if (FD_MenuToggle) FD_MenuToggle();
-      }
+      if (Event.cbutton.button <= SDL_CONTROLLER_BUTTON_DPAD_RIGHT)
+        FD_ControllerInput(FD_PadFor(Event.cbutton.which), Event.cbutton.button, Event.type == SDL_CONTROLLERBUTTONDOWN);
     }
     if (Event.type == SDL_CONTROLLERAXISMOTION) {
       const int dz = 10000;
       FdPad *pad = FD_PadFor(Event.caxis.which);
-      // (before the pad check: fast forward is not a DS button, and each pad keeps its own trigger flag)
-      if (Event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT) {
-        FD_FastForwardPad(pad, Event.caxis.value > 16383);
+      if (pad && (Event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERLEFT || Event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT)) {
+        const int index = Event.caxis.axis == SDL_CONTROLLER_AXIS_TRIGGERRIGHT;
+        auto &trigger = pad->triggers[index];
+        const bool was = trigger.held;
+        if (trigger.Update(Event.caxis.value / 32767.0f) != was)
+          FD_ControllerInput(pad, Controls::IN_LT + index, trigger.held);
       }
       if (!pad) {
       } else if (Event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX) {
@@ -1119,9 +1076,22 @@ static int FD_MapControllerBtn(Uint8 btn) {
         "extern \"C\" void FD_PadBit(int bit, int down) {\n  if (bit < 0 || bit > 11) return;\n  FD_Merged_NoteKey(bit, down);",
         "FD_Merged_NoteKey(bit, down);",
     )
-    # FULLDEX_FF_INPUT: FullDex's keyboard default for FAST, left Shift, holds fast forward too (adb can hold it with
-    # `input keycombination -t <ms> KEYCODE_SHIFT_LEFT KEYCODE_0`). Each of the two keys keeps its own flag, beside the
-    # pads' trigger flags, so releasing one does not stop fast forward while another is held.
+    # Check the remapped key before libsim's fixed DS keys. Space (libsim's
+    # frame cap key) remains an independent shortcut.
+    patch_once(
+        si,
+        "    if (Event.type == SDL_KEYDOWN) {\n      int keyRead = Event.key.keysym.sym;",
+        """    if ((Event.type == SDL_KEYDOWN || Event.type == SDL_KEYUP) &&
+        Event.key.keysym.scancode != SDL_SCANCODE_UNKNOWN &&
+        Event.key.keysym.scancode == NativePlayback::Current().controls.Key(Controls::FAST)) {
+      s_fdFastKey = Event.type == SDL_KEYDOWN;
+      FD_FastForwardUpdate();
+      continue;
+    }
+    if (Event.type == SDL_KEYDOWN) {
+      int keyRead = Event.key.keysym.sym;""",
+        "s_fdFastKey = Event.type",
+    )
     patch_once(
         si,
         """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
@@ -1129,9 +1099,7 @@ static int FD_MapControllerBtn(Uint8 btn) {
         SDL_GL_SetSwapInterval(0);
       }""",
         """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
-        FD_FastForwardCapKey(1); /* FULLDEX_FF_INPUT */
-      } else if (keyRead == SDLK_LSHIFT) {
-        FD_FastForwardShift(1);
+        FD_FastForwardCapKey(1); /* FULLDEX_FF_INPUT_KEYDOWN */
       }""",
         "FULLDEX_FF_INPUT_KEYDOWN",
     )
@@ -1142,9 +1110,7 @@ static int FD_MapControllerBtn(Uint8 btn) {
         SDL_GL_SetSwapInterval(simConfig->vsyncInterval);
       }""",
         """      } else if(keyRead == simConfig->padSettings.frameCapKey) {
-        FD_FastForwardCapKey(0); /* FULLDEX_FF_INPUT */
-      } else if (keyRead == SDLK_LSHIFT) {
-        FD_FastForwardShift(0);
+        FD_FastForwardCapKey(0); /* FULLDEX_FF_INPUT_KEYUP */
       }""",
         "FULLDEX_FF_INPUT_KEYUP",
     )
@@ -1176,6 +1142,8 @@ def patch_sim_main_cpp(libntr_dir):
     wide_globals = r'''
 #include "fd_view.h"
 #include <errno.h>
+#include "native_playback.h"
+extern "C" unsigned g_fdPlaybackEvents;
 static int s_fdG3Width = SIM_NDS_SCREEN_WIDTH;
 static int s_fdG3Scale = 1;
 static int s_fdViewNow = 0; /* DrawEngine hands its layers to FullDex's view (fd_view.h) instead of drawing them */
@@ -1380,13 +1348,12 @@ extern "C" unsigned FD_VBlankCount(void) { return s_fdVBlankCount; }
         }
       }
 """,
-        """      // 60 Fps: each vblank ends on a schedule 16.6 ms apart (FULLDEX_VBLANK_SCHEDULE)
-      static u64 s_fdVBlankDue = 0;
+        """      // FULLDEX_VBLANK_SCHEDULE
+      static NativePlayback::Schedule schedule;
       const u64 fdNow = (u64)curTime.tv_sec * 1000000000ull + (u64)curTime.tv_nsec;
-      s_fdLate = s_fdVBlankDue && fdNow > s_fdVBlankDue;
-      if (!s_fdVBlankDue || fdNow > s_fdVBlankDue + 2 * 16600000ull) {
-        s_fdVBlankDue = fdNow;
-      } else if (fdNow < s_fdVBlankDue) {
+      const u64 s_fdVBlankDue = schedule.Deadline(fdNow, fdSpeed);
+      s_fdLate = schedule.late;
+      if (fdNow < s_fdVBlankDue) {
         s_fdSleptNs += s_fdVBlankDue - fdNow;
         struct timespec fdDue;
         fdDue.tv_sec = (time_t)(s_fdVBlankDue / 1000000000ull);
@@ -1394,22 +1361,36 @@ extern "C" unsigned FD_VBlankCount(void) { return s_fdVBlankCount; }
         while (clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &fdDue, NULL) == EINTR) {
         }
       }
-      s_fdVBlankDue += 16600000ull;
 """,
         "FULLDEX_VBLANK_SCHEDULE",
     )
+    patch_once(p, "if (s_SIM_config.capFrameRate && !sFastForward) {",
+               "if (s_SIM_config.capFrameRate || fdFf) { /* FULLDEX_SPEED_LIMIT */",
+               "FULLDEX_SPEED_LIMIT")
     # A vblank in which the game drew nothing new: the view's last picture again, no layers cleared or drawn (the view
     # reads them again next time: they stay as drawn). libsim's menu (paused) always draws.
     patch_once(
         p,
         "    memset(bgtex, 0,\n",
-        """    const bool fdFf = sFastForward; /* FULLDEX_FF_SKIP: fast forward is held */
-    s_fdVBlankCount++;
+        """    auto &play = NativePlayback::Current();
+    static NativePlayback::SmartFast smart;
+    const bool paused = SIM::GUI::IsGameLogicPaused();
+    if (!paused) s_fdVBlankCount++;
+    const int fdSpeed = paused ? 1 : play.Speed(smart.Update(g_fdPlaybackEvents));
+    if (!paused) g_fdPlaybackEvents = 0;
+    const bool fdFf = fdSpeed != 1;
+    NativePlayback::gain.store(paused || (fdFf && play.ffMute) ? 0 : play.volume, std::memory_order_relaxed);
+    if (fdFf != sFastForward) {
+      SIM_SetFastForward(fdFf);
+      SDL_GL_SetSwapInterval(fdFf ? 0 : s_SIM_config.vsyncInterval);
+      fprintf(stderr, "[fdinput] fast forward %s (target %d, volume %d)\\n",
+              fdFf ? "on" : "off", fdSpeed, NativePlayback::gain.load());
+    }
     const bool fdViewOn = s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE && FD_ViewOn() &&
                           !SIM::GUI::IsGameLogicPaused();
     bool fdFfSkip = false;
     if (fdFf) {
-      // While fast forward is held the game runs as fast as the device allows and only some pictures are made: one
+      // During fast forward the game runs up to the selected limit. Only some pictures are made: one
       // about every 55 ms (18 a second), on a vblank the game did not mark as the last picture again (a repeat shows
       // the same picture). A vblank the game asked to capture into a VRAM bank is always made: the game reads that
       // bank back, so skipping it would change what the game sees.
@@ -1621,12 +1602,10 @@ FD_GUI_MENU = r'''
 extern "C" void FD_ToggleBottomOverlay(void);
 extern "C" int FD_BottomOverlayOn(void);
 extern "C" int FD_GetOverlayRect(int *x, int *y, int *w, int *h, int *winW, int *winH);
-static bool s_fdMenuOpen = false;
 static ImFont *s_fdFont = nullptr;
-static void FD_MenuSet(bool open) {
-  s_fdMenuOpen = open;
-  SIM::GUI::SetGameLogicPaused(open);
-}
+#include "native_menu.h"
+static bool& s_fdMenuOpen = NativeMenu::menu.open;
+static void FD_MenuSet(bool open) { NativeMenu::Open(open); }
 extern "C" void FD_MenuToggle(void) { FD_MenuSet(!s_fdMenuOpen); }
 static void FD_OverlayFrameDraw() {
   int ox = 0, oy = 0, ow = 0, oh = 0, ww = 1, wh = 1;
@@ -1640,54 +1619,7 @@ static void FD_OverlayFrameDraw() {
   dl->AddRect(ImVec2(p0.x - 3.0f, p0.y - 3.0f), ImVec2(p1.x + 3.0f, p1.y + 3.0f), IM_COL32(0, 0, 0, 170), 6.0f, 0, 6.0f);
   dl->AddRect(p0, p1, IM_COL32(255, 255, 255, 190), 4.0f, 0, 2.5f);
 }
-static void FD_MenuDraw() {
-  FD_OverlayFrameDraw();
-  if (!s_fdMenuOpen) return;
-  ImGuiIO &io = ImGui::GetIO();
-  const float w = io.DisplaySize.x * 0.44f;
-  const float h = io.DisplaySize.y * 0.72f;
-  ImGui::SetNextWindowPos(ImVec2((io.DisplaySize.x - w) * 0.5f, (io.DisplaySize.y - h) * 0.5f), ImGuiCond_Always);
-  ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
-  ImGui::Begin("FullDex Menu", &s_fdMenuOpen,
-               ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse);
-  const ImVec2 btn(w - 32.0f, 50.0f);
-  if (ImGui::Button("Resume", btn)) FD_MenuSet(false);
-  const char *layNames[] = { "Vertical", "Horizontal", "Large", "Single (Wide)" };
-  int lay = (int)s_SIM_config.screenLayout;
-  if (lay < 0 || lay > 3) lay = 3;
-  char layBtn[64];
-  snprintf(layBtn, sizeof(layBtn), "Screen Layout: %s", layNames[lay]);
-  if (ImGui::Button(layBtn, btn)) {
-    s_SIM_config.screenLayout = (SIM_config_screen_layout_type)((lay + 1) % 4);
-    SIM_Config_SaveConfigFile(&s_SIM_config);
-  }
-  if (s_SIM_config.screenLayout == SIM_CONFIG_SCREEN_LAYOUT_SINGLE) {
-    char ovBtn[64];
-    snprintf(ovBtn, sizeof(ovBtn), "Other Screen Large: %s", FD_BottomOverlayOn() ? "ON" : "OFF");
-    if (ImGui::Button(ovBtn, btn)) FD_ToggleBottomOverlay();
-  }
-  char swapBtn[64];
-  snprintf(swapBtn, sizeof(swapBtn), "Swap Screens: %s", s_SIM_config.swapScreens ? "ON" : "OFF");
-  if (ImGui::Button(swapBtn, btn)) {
-    s_SIM_config.swapScreens = !s_SIM_config.swapScreens;
-    SIM_Config_SaveConfigFile(&s_SIM_config);
-  }
-  char resBtn[64];
-  int scale = s_SIM_config.internalResolutionScale;
-  if (scale < 1) scale = 1;
-  snprintf(resBtn, sizeof(resBtn), "3D Resolution: %dx", scale);
-  if (ImGui::Button(resBtn, btn)) {
-    int next = scale >= 3 ? 1 : scale + 1;
-    s_SIM_config.internalResolutionScale = next;
-    SIM_SetInternalResolutionAfterRender(next);
-    SIM_Config_SaveConfigFile(&s_SIM_config);
-  }
-  if (ImGui::Button("Quit Game", btn)) {
-    exit(0);
-  }
-  ImGui::End();
-  if (!s_fdMenuOpen) SIM::GUI::SetGameLogicPaused(false);
-}
+static void FD_MenuDraw() { if (!s_fdMenuOpen) FD_OverlayFrameDraw(); }
 '''
 
 
@@ -2929,37 +2861,10 @@ def patch_sim_gui_cpp(libntr_dir):
         "void Main() {\n    FD_MenuDraw(); /* FULLDEX_MENU */\n",
         "FD_MenuDraw(); /* FULLDEX_MENU */",
     )
-    patch_once(
-        p,
-        "bool ProcessEvent(SDL_Event * event) {\n",
-        """bool ProcessEvent(SDL_Event * event) {
-    if (event->type == SDL_KEYDOWN && (event->key.keysym.sym == SDLK_AC_BACK || event->key.keysym.sym == SDLK_ESCAPE)) {
-        FD_MenuSet(!s_fdMenuOpen);
-        return true;
-    }
-    if (s_fdMenuOpen) {
-        if (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERMOTION || event->type == SDL_FINGERUP) {
-            ImGuiIO &io = ImGui::GetIO();
-            const float mx = event->tfinger.x * io.DisplaySize.x;
-            const float my = event->tfinger.y * io.DisplaySize.y;
-            io.AddMouseSourceEvent(ImGuiMouseSource_TouchScreen);
-            io.AddMousePosEvent(mx, my);
-            if (event->type == SDL_FINGERDOWN) io.AddMouseButtonEvent(0, true);
-            else if (event->type == SDL_FINGERUP) io.AddMouseButtonEvent(0, false);
-            return true;
-        }
-        if (event->type == SDL_CONTROLLERBUTTONDOWN &&
-            (event->cbutton.button == SDL_CONTROLLER_BUTTON_B ||
-             event->cbutton.button == SDL_CONTROLLER_BUTTON_GUIDE ||
-             event->cbutton.button == SDL_CONTROLLER_BUTTON_LEFTSTICK)) {
-            FD_MenuSet(false);
-            return true;
-        }
-        return ImGui_ImplSDL2_ProcessEvent(event);
-    }
-""",
-        "SDLK_AC_BACK",
-    )
+    patch_once(p, "bool ProcessEvent(SDL_Event * event) {\n",
+               "bool ProcessEvent(SDL_Event * event) {\n    if (NativeMenu::Event(*event)) return true;\n",
+               "NativeMenu::Event(")
+    patch_once(p, "    ImGui::Render();", "    NativeMenu::Draw();\n    ImGui::Render();", "NativeMenu::Draw();")
 
 
 def patch_meson_android(src_root):
@@ -3017,6 +2922,9 @@ if (build_target == 'linux')
     # fd_view.h (FullDex's view, ntr_view.cpp: built as libfdview.a, main) into libntr/libraries/sim/src
     sim_src = os.path.join(src_root, "libntr", "libraries", "sim", "src")
     shutil.copyfile(os.path.join(HERE, "fd_view.h"), os.path.join(sim_src, "fd_view.h"))
+    # Generated includes keep Ninja's dependency tracking on the original headers.
+    for name in ("native_playback.h", "native_menu.h"):
+        wr(os.path.join(sim_src, name), '#include "%s"\n' % os.path.join(HERE, name))
     smb = os.path.join(sim_src, "meson.build")
     patch_once(
         smb,
@@ -3226,6 +3134,7 @@ def patch_fulldex_audio(libntr_dir):
     tempo step a callback, and a device-chosen 256 frames would play the music 10% slow.
     """
     sim_audio = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_audio.cpp")
+    wr(sim_audio, '#include "native_playback.h"\n' + rd(sim_audio))
     sim_main = os.path.join(libntr_dir, "libraries", "sim", "src", "sim_main.cpp")
     patch_once(
         sim_main,
@@ -3260,6 +3169,8 @@ def patch_fulldex_audio(libntr_dir):
         "    blip_read_samples(s_BlipRight, tempbuf+1, avail, TRUE);\n",
         "    blip_read_samples(s_BlipRight, tempbuf+1, avail, TRUE);\n"
         "#ifdef __ANDROID__\n"
+        "    const int gain = NativePlayback::gain.load(std::memory_order_relaxed);\n"
+        "    if (gain != 100) for (int i = 0; i < avail * 2; ++i) tempbuf[i] = tempbuf[i] * gain / 100;\n"
         "    /* FULLDEX_SGA_AUDIO_PEAK: a test can read that the device gets sound, not silence. About every 10 s\n"
         "     * for the first 60 reports, log the peak sample size, the callbacks with any nonzero sample and the\n"
         "     * most DS sound channels on at once. It only reads the buffer: the driver, the buffer size and the\n"
@@ -3479,6 +3390,13 @@ def patch_rpv_uniform_cache(libntr_dir):
             continue
         if s.count(anchor) != 1:
             sys.exit(f"{p}: expected 1 match for {anchor!r}, found {s.count(anchor)}")
+        if name == "sim_g3_GlRenderer.cpp":
+            # sim_main selects g3shaderProgramID before returning to the game.
+            # Draw uses that same program for glDrawArrays. Update it directly
+            # instead of querying GL_CURRENT_PROGRAM for each uniform on GLES.
+            s, count = re.subn(r"glProgramUniform(1i|1fv|4f)\(mShaderProgramId, ", r"glUniform\1(", s)
+            if count != 8:
+                sys.exit(f"{p}: expected 8 current-program uniforms, found {count}")
         s = s.replace("glGetUniformLocation(", "FD_RpvUniformLoc(")
         # (the cache itself asks the driver: put in after the calls were turned into the cache's)
         s = s.replace(anchor, anchor + "#include <string.h>\n" + RPV_UNIFORM_CACHE, 1)
@@ -3657,7 +3575,10 @@ def main():
     ])
     if os.path.exists(fd_view_a):
         os.remove(fd_view_a)
-    run([ar, "rcs", fd_view_a, fd_view_o])
+    font = os.path.join(work, "launcher_cjk.o")
+    run([os.path.join(tc_bin, "clang++"), f"--target=aarch64-linux-android{API}",
+         f"--sysroot={sysroot}", "-fPIC", "-c", os.path.join(REPO, "frontend", "launcher_cjk.cpp"), "-o", font])
+    run([ar, "rcs", fd_view_a, fd_view_o, font])
 
     cross_file = os.path.join(work, "android-arm64.cross")
     write_cross_file(cross_file, tc_bin, sysroot, deps_inc)

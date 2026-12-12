@@ -23,7 +23,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 import sys
 sys.path.insert(0, HERE)
 import hgss_watch
-from hgss_watch import MARK, find_definitions
+from hgss_watch import MARK, STAMP, find_definitions
 
 # The functions the view looks up beside PtFuncs's (fdx_view.cpp's lists in upstream's eidos: the touch-only and
 # large-touch applications, the contest's dress-up).
@@ -60,9 +60,6 @@ def names_all():
         if n not in names:
             names.append(n)
     return names
-
-
-STAMP = re.compile(r" \{ extern unsigned g_fdWatchLast\[\], g_fdWatchFrame; [^{}]*\} " + re.escape(MARK))
 
 
 def find_in_text(text, wanted):

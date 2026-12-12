@@ -32,6 +32,7 @@ sys.path.insert(0, HERE)
 import plat_build
 from plat_build import check_rom, source, gen          # (the same ROM check, source and headers as the Switch's)
 from hgss_build import code_fingerprint, step, fail, run
+import hgss_watch
 import plat_watch  # FULLDEX_RPV_WATCH: FullDex's function watch for the wide view's layouts
 PLAT_DATA = HERE if os.path.exists(os.path.join(HERE, "plat_flags_linux.json")) else os.path.dirname(os.path.abspath(plat_build.__file__))
 
@@ -227,6 +228,7 @@ def compile_game(work, tree, kit, ndk, clang, jobs):
     # fd_watch.c, which turns the kit's wide view on for this game (ntr_view.cpp, FD_ViewOn).
     watch_c = os.path.join(work, "fd_watch.c")
     names, missing = plat_watch.patch(tree, watch_c)
+    hgss_watch.patch_playback(tree, watch_c, platinum=True)
     print("function watch: %d entries%s" % (len(names), (", not in this tree: " + " ".join(missing)) if missing else ""),
           flush=True)
     step("compile")

@@ -42,6 +42,14 @@ Pass `--clean-only` to enforce upstream's clean-ROM checksum check. Run `python3
 - **Desktop (`fulldex-native-heartgold`, `fulldex-native-soulsilver`, or `fulldex-native-platinum`):** Standalone executable, `firmware.bin`, `roms.txt` (plus `header.bin` and `language.csv` for Platinum). Run from that folder with `FULLDEX_ROM` and `FULLDEX_SAVE` set.
 - **Android:** Shared library `fulldex-native-<game>.so`, `firmware.bin`, `roms.txt` (plus `header.bin` and `language.csv` for Platinum). Copy the folder beside the ROM on the device (for example `/sdcard/roms/fulldex-native-heartgold/`).
 
+### Android playback
+
+Update both the APK and the native folder beside the ROM. The folder contains the game's pause menu and playback code.
+
+Tap the menu button, then **Settings > Playback**. Recompiled HeartGold, SoulSilver and Platinum share FullDex's saved speed, Hold or Toggle behavior and Smart Fast setting. Tap **Fast** to use the selected behavior. **Max** runs the native game as fast as the device allows and keeps the last numeric speed for emulation. Selecting a numeric speed in either mode clears Max.
+
+Smart Fast slows down for text, the in-game menu and battle commands. **Settings > Sound** controls volume and whether audio plays during fast forward. Native music keeps its normal tempo. If the game already has its own settings file, changes apply to that game. Otherwise they apply to all games using the shared settings.
+
 ### Headless desktop test runs
 
 `tools/native/desktop/fd_desktop.cpp` compiles test hooks into the desktop kit so both macOS and Linux builds can be driven without opening a visible window:

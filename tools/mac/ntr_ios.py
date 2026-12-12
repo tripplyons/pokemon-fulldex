@@ -55,7 +55,7 @@ TOUCHPAD = r'''
 #if defined(FD_TOUCHPAD) /* FULLDEX_TOUCHPAD: on-screen buttons (iPhone, iPad) */
 extern "C" void FD_PadBit(int bit, int down);
 // (what: 0 to 11 a DS button, as FD_PadBit's bits; TP_DPAD the D-pad, its directions in dirs; TP_MENU the pause menu; TP_TOUCH toggle 2nd screen)
-enum { TP_A, TP_B, TP_SEL, TP_START, TP_RIGHT, TP_LEFT, TP_UP, TP_DOWN, TP_R, TP_L, TP_X, TP_Y, TP_DPAD, TP_MENU, TP_TOUCH };
+enum { TP_A, TP_B, TP_SEL, TP_START, TP_RIGHT, TP_LEFT, TP_UP, TP_DOWN, TP_R, TP_L, TP_X, TP_Y, TP_DPAD, TP_MENU, TP_TOUCH, TP_FAST };
 extern "C" void FD_ToggleBottomOverlay(void) __attribute__((weak));
 extern "C" int FD_IsSingleLayout(void) __attribute__((weak));
 extern "C" int FD_BottomOverlayOn(void) __attribute__((weak));
@@ -107,6 +107,10 @@ static int FD_TpHit(float x, float y, unsigned *dirs) {
   if (FD_TpIn(x, y, l.side, l.sy - l.u * 0.03f, l.side + l.sw + l.u * 0.03f, l.H)) return TP_SEL;
   if (FD_TpIn(x, y, l.W - l.side - l.sw - l.u * 0.03f, l.sy - l.u * 0.03f, l.W - l.side, l.H)) return TP_START;
   if (FD_TpIn(x, y, (l.W - l.mw) / 2 - l.u * 0.03f, 0, (l.W + l.mw) / 2 + l.u * 0.03f, l.ly + l.mh + l.u * 0.04f)) return TP_MENU;
+#if defined(FD_NATIVE_PLAYBACK)
+  const float fx = (l.W - l.mw) / 2 - l.u * 0.03f;
+  if (FD_TpIn(x, y, fx - l.mw - l.u * 0.03f, 0, fx, l.ly + l.mh + l.u * 0.04f)) return TP_FAST;
+#endif
   if (FD_IsSingleLayout && FD_IsSingleLayout()) {
     const float tx = (l.W + l.mw) / 2 + l.u * 0.03f;
     if (FD_TpIn(x, y, tx, 0, tx + l.mw + l.u * 0.03f, l.ly + l.mh + l.u * 0.04f)) return TP_TOUCH;
@@ -137,9 +141,17 @@ static void FD_TpUpdate() {
   unsigned held = 0;
   for (int i = 0; i < s_fdTpCount; i++)
     held |= s_fdTp[i].what == TP_DPAD ? s_fdTp[i].dirs : s_fdTp[i].what < 12 ? 1u << s_fdTp[i].what : 0;
+#if defined(FD_NATIVE_PLAYBACK)
+  bool fast = false;
+  for (int i = 0; i < s_fdTpCount; i++) fast |= s_fdTp[i].what == TP_FAST;
+  FD_FastTouch(fast);
+#endif
   FD_TpSet(held);
 }
 static void FD_TpReleaseAll() {
+#if defined(FD_NATIVE_PLAYBACK)
+  FD_FastTouch(false);
+#endif
   s_fdTpCount = 0;
   for (int b = 0; b < 12; b++) if ((s_fdTpHeld >> b) & 1) FD_PadBit(b, 0);
   s_fdTpHeld = 0; s_fdTpLate = 0;
@@ -228,6 +240,10 @@ static void FD_TouchPadDraw() {
   pill(l.W - l.side - l.sw, l.sy, l.sw, l.sh, held(TP_START), "START", l.sh * 0.6f);
   // the pause menu's button: three lines
   const float mx = (l.W - l.mw) / 2;
+#if defined(FD_NATIVE_PLAYBACK)
+  const auto &play = NativePlayback::Current();
+  pill(mx - l.mw - l.u * 0.03f, l.ly, l.mw, l.mh, play.fastLock || play.held, "FAST", l.mh * 0.55f);
+#endif
   pill(mx, l.ly, l.mw, l.mh, false, nullptr, 0);
   for (int i = -1; i <= 1; i++) {
     const float y = l.ly + l.mh / 2 + i * l.mh * 0.2f;

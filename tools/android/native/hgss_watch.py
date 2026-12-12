@@ -21,6 +21,7 @@ import os, re
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 MARK = "/* FULLDEX_WATCH */"
+STAMP = re.compile(r" \{ extern unsigned g_fdWatchLast\[\], g_fdWatchFrame; [^{}]*\} " + re.escape(MARK))
 
 # The emulated build's names (an older decompilation) for functions the native tree names otherwise.
 # (sub_0203D264 to sub_0203D304: the save chosen on the X menu, start_menu.c; ov27_0225C434: the YES / NO or list
@@ -107,7 +108,8 @@ def find_definitions(tree, wanted):
     names = "|".join(re.escape(n) for n in sorted(wanted, key=len, reverse=True))
     pat = re.compile(r"^(?!extern\b)[A-Za-z_][\w \t\*]*?\b(" + names + r")\s*\(([^;{}]*?)\)\s*\{", re.M)
     for rel in c_files(tree):
-        text = open(os.path.join(tree, rel), encoding="utf-8", errors="replace").read()
+        with open(os.path.join(tree, rel), encoding="utf-8", errors="replace", newline="") as f:
+            text = f.read()
         for m in pat.finditer(text):
             if m.group(1) not in found:
                 found[m.group(1)] = (rel, m.end())
@@ -203,3 +205,30 @@ def watch_flags(work, names, sections, rel):
     if not os.path.exists(hook) or open(hook).read() != HOOK_H:
         open(hook, "w").write(HOOK_H)
     return ["-finstrument-function-entry-bare", "-DFD_WATCH_SECTION=%d" % sid, "-include", hook]
+
+
+def patch_playback(tree, out_c, platinum=False):
+    """Stamp game steps independently of displayed pictures for Android Smart Fast."""
+    # FieldInput_Update runs only when the player can move. Text and command
+    # prompts take precedence if they run during the same game step.
+    probes = {"FieldInput_Update": 1, "Battle_Main" if platinum else "Battle_BattleMain": 1,
+              "BattleSystem_MenuInput" if platinum else "BattleInput_CheckTouch": 2,
+              "SysTask_RunTextPrinter" if platinum else "RunTextPrinter": 2,
+              "StartMenu_Main" if platinum else "Task_StartMenu": 2}
+    found = find_definitions(tree, probes)
+    missing = probes.keys() - found.keys()
+    if missing:
+        raise SystemExit("Smart Fast probes missing: " + ", ".join(sorted(missing)))
+    with open(out_c, "a", encoding="utf-8") as f:
+        f.write("unsigned g_fdPlaybackEvents;\n")
+    for name, (rel, at) in sorted(found.items(), key=lambda pair: -pair[1][1]):
+        path = os.path.join(tree, rel)
+        with open(path, encoding="utf-8", newline="") as f:
+            text = f.read()
+        line = " { extern unsigned g_fdPlaybackEvents; g_fdPlaybackEvents |= %d; }" % probes[name]
+        # plat_watch may have put its own stamp back ahead of this one.
+        watch = STAMP.match(text, at)
+        if text.startswith(line, watch.end() if watch else at):
+            continue
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(text[:at] + line + text[at:])
