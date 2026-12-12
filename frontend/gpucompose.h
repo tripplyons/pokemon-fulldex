@@ -400,9 +400,8 @@ private:
             SDL_BlendMode mode = SDL_BLENDMODE_BLEND;
             SDL_GetTextureBlendMode(tex, &mode);
             SDL_Texture* was = SDL_GetRenderTarget(R);
-            // A piece the same as when it was last blown up keeps that texture. (Blown up again every frame, each
-            // piece took the graphics chip out of the picture it was drawing and back into it: a battle's command
-            // panel has a dozen such pieces, and on a phone's chip that was most of the frame's time.)
+            // Reuse the integer-upscaled target when the piece's signature is unchanged, avoiding
+            // a render-target switch per static UI piece on tiled mobile GPUs.
             if (x.t && sig && x.hasSig && x.sig == *sig)
             {
                 SDL_SetTextureScaleMode(x.t, SDL_ScaleModeLinear);

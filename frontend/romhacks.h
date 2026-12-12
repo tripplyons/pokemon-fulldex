@@ -919,7 +919,7 @@ inline bool IsGbaVcdiff(const std::vector<uint8_t>& patch)
         if (!num(len) || len > n - i) return false;
         const std::string names = Lower(std::string((const char*)p + i, (size_t)len));
         i += (size_t)len;
-        if (names.find(".gba") != std::string::npos || names.find(".agb") != std::string::npos) return true;
+        if (names.find(".gba") != std::string::npos || names.find(".agb") != std::string::npos || names.find(".gb") != std::string::npos) return true;
     }
     return false; // (no names: the DS list tries it first)
 }

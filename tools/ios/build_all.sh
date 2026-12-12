@@ -187,6 +187,14 @@ if [ -n "$ICON" ]; then
 <key>CFBundleIcons~ipad</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string><string>AppIcon76x76</string><string>AppIcon83.5x83.5</string></array><key>CFBundleIconName</key><string>AppIcon</string></dict></dict>"
 fi
 PLATFORM=iPhoneOS; [ "$SDK" = iphonesimulator ] && PLATFORM=iPhoneSimulator
+# FullDex #341: iOS shows an app built with an SDK older than the phone letterboxed, at an old phone's
+# size (1.9 and 1.9.1, built with the Intel Macs' iOS 18 SDK, on the iPhone Duo). A download is built
+# with iOS 27's SDK or newer; SSR_IOS_OLD_SDK_OK=1 allows an older one for a test build.
+SDK_VERSION="$(xcrun --sdk "$SDK" --show-sdk-version 2>/dev/null || echo 0)"
+say "iOS SDK $SDK_VERSION"
+if [ "$TARGET" = device ] && [ "${SDK_VERSION%%.*}" -lt 27 ] && [ "${SSR_IOS_OLD_SDK_OK:-0}" != 1 ]; then
+    fail "the iOS SDK is $SDK_VERSION: newer iPhones would show FullDex letterboxed (#341). Build with Xcode 27 or newer, or set SSR_IOS_OLD_SDK_OK=1 for a test build"
+fi
 cat > "$APP/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

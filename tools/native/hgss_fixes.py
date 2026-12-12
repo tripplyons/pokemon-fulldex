@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""hgss_fixes.py -- 64-bit native source fixes for HeartGold / SoulSilver, shared by Android and desktop builds.
+"""hgss_fixes.py -- 64-bit native source fixes for HeartGold / SoulSilver builds.
 
 These fixes apply to both clean HeartGold / SoulSilver builds and ROM hacks:
   - patch_sound_heap: grow SND_WORK.heap_buf by 0x80000 bytes (native NNSSndHeapBlock is 96 bytes vs 32 on DS,
@@ -12,8 +12,14 @@ These fixes apply to both clean HeartGold / SoulSilver builds and ROM hacks:
     preventing out-of-bounds writes when the wireless manager starts (for example in the Battle Factory).
   - patch_bg_scr_guard: guard LoadBgVramScr against NULL data or NULL BG screen pointers.
   - patch_bg_char_guard: guard LoadBgVramChar against NULL data or NULL BG character pointers.
+  - patch_watch: FullDex's single-screen layouts (frontend/scene_gen4.h, as the emulator lays HeartGold and
+    SoulSilver out) told what runs: FD_Watch at the top of the functions the emulator's probes are on
+    (tools/focus_symbols.txt), of each application's start, per-frame and end functions ("app:<Name>",
+    "appmain:<Name>") and of every function of the overlays the layouts look at ("sec:<Name>"), FD_GameCode and
+    FD_AppSections (a weak FD_Watch: a kit's simulator from before the layouts has none, and the game still plays).
 """
 import os
+import re
 import sys
 
 SOUND_HEAP_EXTRA = 0x80000
@@ -121,7 +127,8 @@ def _kit_wm_buf_size(kit_dir):
     wm_h = os.path.join(kit_dir, "inc", "subprojects", "libntr", "include", "nitro", "wm", "common", "wm.h")
     if not os.path.exists(wm_h):
         return None
-    h = open(wm_h).read()
+    with open(wm_h) as f:
+        h = f.read()
     i = h.find("#define WM_ARM9WM_BUF_SIZE")
     if i < 0 or "#else" not in h[i:]:
         return None
@@ -148,7 +155,8 @@ def patch_wm_buffers(tree, kit_dir, fail=None):
     changed = 0
     for rel, old in WM_BUFFERS:
         path = os.path.join(tree, rel)
-        d = open(path).read()
+        with open(path) as f:
+            d = f.read()
         new = old.replace("[0xF00]", "[0x%X]" % size)
         if new in d:
             continue
@@ -163,7 +171,8 @@ def patch_wm_buffers(tree, kit_dir, fail=None):
 def patch_bg_scr_guard(tree, fail=None):
     fail = fail or _fail
     p = os.path.join(tree, "src", "bg_window.c")
-    d = open(p).read()
+    with open(p) as f:
+        d = f.read()
     if "FULLDEX_HGSS_BG_SCR_GUARD" in d or "sgmScr[8]" in d:
         return
     if d.count(_BG_SCR_OLD) != 1:
@@ -176,7 +185,8 @@ def patch_bg_scr_guard(tree, fail=None):
 def patch_bg_char_guard(tree, fail=None):
     fail = fail or _fail
     p = os.path.join(tree, "src", "bg_window.c")
-    d = open(p).read()
+    with open(p) as f:
+        d = f.read()
     if "FULLDEX_HGSS_BG_CHAR_GUARD" in d or "fdChr[8]" in d:
         return
     if d.count(_BG_CHAR_OLD) != 1:
@@ -186,7 +196,149 @@ def patch_bg_char_guard(tree, fail=None):
     print("bg_window.c: LoadBgVramChar guards NULL character pointers", flush=True)
 
 
-def apply_all(tree, kit_dir=None, fail=None):
+
+# --- FullDex's single-screen layouts (patch_watch) ---
+FOCUS = ("Task_StartMenu", "Task_StartMenu_WaitApp", "BattleInput_CheckTouch", "TouchscreenListMenu_HandleInput",
+         "sub_0203D264", "sub_0203D288", "sub_0203D2CC", "sub_0203D2EC", "sub_0203D304",
+         "TouchSaveApp_HandleSaveConfirmation", "ov27_0225C434", "ov31_0225D7A0",
+         "TouchscreenHitbox_FindRectAtTouchHeld", "TouchscreenHitbox_FindRectAtTouchNew",
+         "TouchscreenHitbox_FindHitboxAtTouchNew", "TouchscreenHitbox_FindHitboxAtTouchHeld",
+         "TouchscreenHitbox_TouchHeldIsIn", "TouchscreenHitbox_TouchNewIsIn", "FieldMap_Main", "EvolutionScene_Task",
+         "HandleWriteSaveAsync_NormalData", "HandleWriteSaveAsync_PCBoxes", "Task_LeavesEffect")
+# The overlays the layouts ask about (scene_gen4.h's sectionActive and main.cpp's work between frames).
+SECTIONS = ("OVY_12", "OVY_108", "OVY_120", "OVY_29", "OVY_68", "OVY_40", "OVY_8", "OVY_6", "OVY_7", "field",
+            "touch_save_app")
+# Focus probes on functions the decompilation has named since (the emulator's names, from SoulSilver's addresses:
+# the start menu's save, the overworld question's answer buttons, the Poke Mart's buy list).
+ALIASES = {"sub_0203D264": "Task_StartMenu_HandleSelection_Save", "sub_0203D288": "Task_StartMenu_WaitSaveAppOpen",
+           "sub_0203D2CC": "Task_StartMenu_WaitSaveAppClose", "sub_0203D2EC": "Task_StartMenu_WaitSaveAppClose",
+           "sub_0203D304": "Task_StartMenu_WaitSaveAppOpen", "ov27_0225C434": "TouchscreenChoiceMenu_Task",
+           "ov31_0225D7A0": "TouchMartApp_RunTask"}
+WATCH_MARK = "FULLDEX_WATCH"
+_TEMPLATE = re.compile(r"OverlayManagerTemplate\s+[gs](?:OverlayTemplate|Application|App)_(\w+?)(?:\[\])?\s*=\s*\{\s*"
+                       r"\.?(?:init\s*=\s*)?(\w+)\s*,\s*\.?(?:exec\s*=\s*|main\s*=\s*)?(\w+)\s*,\s*\.?(?:exit\s*=\s*)?(\w+)\s*,"
+                       r"\s*\.?(?:ovyId\s*=\s*|overlay\s*=\s*)?(FS_OVERLAY_ID\((\w+)\)|FS_OVERLAY_ID_NONE)", re.S)
+
+
+def _c_files(tree):
+    for d, _, files in os.walk(os.path.join(tree, "src")):
+        for fn in files:
+            if fn.endswith(".c"):
+                yield os.path.join(d, fn)
+
+
+def _apps(tree):
+    """[(name, init, main, exit, section)] from the source's OverlayManagerTemplates"""
+    out = []
+    for p in _c_files(tree):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            s = f.read()
+        for m in _TEMPLATE.finditer(s):
+            out.append((m.group(1), m.group(2), m.group(3), m.group(4), m.group(6) or "main"))
+    return out
+
+
+def _overlay_files(tree, names):
+    """{overlay: [.c files]} from main.lsf"""
+    want, out, cur = set(names), {}, None
+    lsf = os.path.join(tree, "main.lsf")
+    if not os.path.isfile(lsf):
+        return out
+    for line in open(lsf, encoding="utf-8", errors="replace"):
+        m = re.match(r"\s*Overlay\s+(\w+)", line)
+        if m:
+            cur = m.group(1) if m.group(1) in want else None
+            continue
+        m = re.match(r"\s*Object\s+(src/\S+)\.o", line)
+        if cur and m and os.path.isfile(os.path.join(tree, m.group(1) + ".c")):
+            out.setdefault(cur, []).append(os.path.join(tree, m.group(1) + ".c"))
+    return out
+
+
+_DEF = re.compile(r"^(?:static\s+)?(?:inline\s+)?(?:const\s+)?[A-Za-z_][\w\s\*]*?\b([A-Za-z_]\w*)\s*\(([^;]*)$")
+_NOT_FUNCS = {"if", "for", "while", "switch", "return", "sizeof"}
+
+
+def _definitions(lines):
+    """[(name, index of the line with the opening brace)] of the function definitions in a file's lines"""
+    out = []
+    for i, l in enumerate(lines):
+        if l.startswith((" ", "\t", "#", "/", "*", "}")) or "=" in l:
+            continue
+        m = _DEF.match(l)
+        if not m or m.group(1) in _NOT_FUNCS:
+            continue
+        j = i
+        while j < len(lines) and ")" not in lines[j] and j < i + 12:
+            j += 1
+        if j < len(lines) and lines[j].rstrip().endswith("{") and not lines[j].rstrip().endswith(";"):
+            out.append((m.group(1), j))
+        elif j + 1 < len(lines) and lines[j + 1].strip() == "{":
+            out.append((m.group(1), j + 1))
+    return out
+
+
+def patch_watch(tree, fail=None):
+    """FD_Watch where the layouts look; True when a file changed"""
+    apps = _apps(tree)
+    want = {}  # function -> [watch names]
+    for f in FOCUS:
+        want.setdefault(ALIASES.get(f, f), []).append(f)
+    for name, init, main, exit_, sec in apps:
+        for fn in (init, main, exit_):
+            if fn != "NULL":
+                want.setdefault(fn, []).append("app:" + name)
+        want.setdefault(main, []).append("appmain:" + name)
+    app_secs = sorted({a[4] for a in apps if a[4] != "main"})
+    files_by_sec = _overlay_files(tree, list(SECTIONS) + app_secs)
+    sec_of_file = {}
+    for sec, files in files_by_sec.items():
+        for p in files:
+            sec_of_file.setdefault(p, []).append("sec:" + sec)
+    changed = False
+    seen = set()
+    for p in _c_files(tree):
+        with open(p, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        if WATCH_MARK in text:
+            continue
+        lines = text.split("\n")
+        hooks = []
+        for name, at in _definitions(lines):
+            names = list(want.get(name, [])) + sec_of_file.get(p, [])
+            if names:
+                hooks.append((at, name, names))
+                seen.add(name)
+        if not hooks:
+            continue
+        for at, name, names in sorted(hooks, reverse=True):
+            for n in reversed(names):
+                lines.insert(at + 1, '    { static int fdw = -1; if (FD_Watch) FD_Watch("%s", &fdw); } /* %s */' % (n, WATCH_MARK))
+        lines.insert(0, "extern void FD_Watch(const char *name, int *slot) __attribute__((weak)); /* %s */" % WATCH_MARK)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        changed = True
+    missing = [f for f in want if f not in seen]
+    if missing:
+        print("hgss fixes: not in this source (left out): %s" % ", ".join(sorted(missing)), flush=True)
+    main_c = os.path.join(tree, "src", "main.c")
+    if not os.path.exists(main_c):  # (no src/main.c: no FD_GameCode, the layouts stay off)
+        print("hgss fixes: no src/main.c, FD_GameCode left out", flush=True)
+        return changed
+    with open(main_c, encoding="utf-8") as f:
+        s = f.read()
+    if "FD_GameCode" not in s:
+        table = ";".join("%s=%s" % (a[0], a[4]) for a in apps)
+        s = s.rstrip("\n") + ("\n\n/* %s: the game for FullDex's layouts, and each application's overlay */\n"
+                              "const char *FD_GameCode(void) { return GAME_VERSION == VERSION_SOULSILVER ? \"IPGE\" : \"IPKE\"; }\n"
+                              "const char *FD_AppSections(void) { return \"%s\"; }\n" % (WATCH_MARK, table))
+        with open(main_c, "w", encoding="utf-8") as f:
+            f.write(s)
+        changed = True
+    return changed
+
+
+def apply_all(tree, kit_dir=None, fail=None, *, watch=True):
     """Apply every shared 64-bit native HGSS fix to an unpacked pokeheartgold-pc tree."""
     patch_sound_heap(tree, fail=fail)
     patch_clear_fast(tree, fail=fail)
@@ -195,3 +347,13 @@ def apply_all(tree, kit_dir=None, fail=None):
         patch_wm_buffers(tree, kit_dir, fail=fail)
     patch_bg_scr_guard(tree, fail=fail)
     patch_bg_char_guard(tree, fail=fail)
+    # The wide kit instruments its own indexed probes through hgss_watch.py.
+    if watch and patch_watch(tree, fail=fail):
+        print("hgss fixes: the functions FullDex's single-screen layouts watch", flush=True)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print("usage: hgss_fixes.py TREE [KIT]", flush=True)
+        sys.exit(1)
+    apply_all(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None, fail=_fail)

@@ -238,7 +238,7 @@ def main():
     tree, pin = hgss_build.source(work, os.path.abspath(a.tgz) if a.tgz else None)
     hga.patch_game(tree)
     hgss_hack.apply(tree, rom if a.hack else None, hgss_build.fail)
-    hgss_fixes.apply_all(tree, kit_dir=K, fail=hgss_build.fail)
+    hgss_fixes.apply_all(tree, kit_dir=K, fail=hgss_build.fail, watch=False)
     hgss_build.gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, game, t, a.cc, a.jobs, hgss_build, hgss_watch)
     made, exe = link(work, objs, K, game, t, a.cxx, hgss_build)

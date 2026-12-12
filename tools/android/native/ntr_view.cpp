@@ -3,7 +3,7 @@
  * Android kit, built by build_android_ntr_kit.py; libsim calls it through fd_view.h).
  *
  * The layouts are FullDex's own code, as in upstream's native Black and White (eidos host/fdx_view.cpp):
- * frontend/scene_gen4.h (main.cpp's pickScene for SoulSilver and HeartGold, written by tools/native/make_scene_gen4.py),
+ * frontend/scene_gen4_wide.h (main.cpp's pickScene for SoulSilver and HeartGold, written by tools/native/make_scene_gen4_wide.py),
  * merged.h (the picture made from the pieces), gpucompose.h (drawn by the graphics chip) and battlewide.h (the battle
  * drawn out to the view's edges from the engine's own layers). What main.cpp reads from
  * melonDS comes from libsim instead:
@@ -16,7 +16,7 @@
  */
 #define FULLDEX_NO_MELONDS
 #include "SDL.h" // fdx_sdl/, first on the include path: the part of SDL's renderer gpucompose.h draws with
-#include "scene_gen4.h"
+#include "scene_gen4_wide.h"
 #include "scene_gen5.h" // FULLDEX_RPV_VIEW: main.cpp's Platinum layouts (pickSceneBw2 with PtFuncs)
 #include "gpucompose.h"
 #include "battlewide.h"

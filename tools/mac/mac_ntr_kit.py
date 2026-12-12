@@ -121,6 +121,11 @@ clk = "#if defined(__aarch64__)\nstatic inline Uint64 fdNs() { Uint64 v; __asm__
 if clk in d:
     open(p, "w").write(d.replace(clk, clk.replace("#if defined(__aarch64__)", "#if defined(__aarch64__) && defined(SDK_BUILD_NX)"), 1))
 
+# FullDex's single-screen layouts in the simulator (tools/native/ntr_scenes.py: the emulator's own, from the game
+# functions that ran), as in the PC's, the Switch's and Android's kits
+sim = os.path.join(ntr, "S", "subprojects", "libntr", "libraries", "sim")
+subprocess.check_call([sys.executable, os.path.join(os.path.dirname(HERE), "native", "ntr_scenes.py"), sim])
+
 # libntr and its libraries
 spec = json.load(open(os.path.join(ntr, "ntr.json")))
 deps = os.path.join(out, "inc", "deps")

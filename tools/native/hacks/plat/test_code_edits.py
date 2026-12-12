@@ -5,8 +5,8 @@
 
 Builds a small code area with BattleSystem_TypeMatchup's shape (cmp r1,#n; bcc; bl; movs r1,#n; a literal
 pool with chart, chart+1, chart+2) and checks that find_typematchup_limit finds n, that a second look-alike
-makes it refuse, and that the source edit caps the upstream limit. With --ov16 (a dumped battle overlay, for
-example from analysis/dump_areas.py) it also prints what it finds there. Exit 0 when every check holds.
+makes it refuse, and that the source edit caps the upstream limit. With --ov16 (a dumped battle overlay)
+it also prints what it finds there. Exit 0 when every check holds.
 """
 import argparse
 import importlib.util

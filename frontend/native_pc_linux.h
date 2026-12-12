@@ -879,6 +879,14 @@ inline void SetupOpen(const std::string& appDir, const Launcher::Game& g, int ki
         RunInBackground([dir]() { int n = 0; unsigned long long b = 0; TexFolderScan(dir, n, b, nullptr); SJ().installed = n; });
     }
 }
+// Delete Native Build (Game Options, a DS game built for this PC): the dialog's question, nothing built
+inline void SetupOpenDeleteNative(const std::string& appDir, const Launcher::Game& g)
+{
+    SetupOpen(appDir, g, 6);
+    SetupJob& j = SJ();
+    std::lock_guard<std::mutex> l(j.m);
+    if (!j.running) j.screen = 7;
+}
 inline void SetupOpenAndGo(const std::string& appDir, const Launcher::Game& g, int kind)
 {
     SetupOpen(appDir, g, kind);
@@ -1570,6 +1578,16 @@ inline void SetupFill(Launcher::GlassFocus& F)
     F.dPaths.clear();
     if (j.kind == 5) { SetupTexFill(F, v, j); return; }
     if (j.kind == 1 || j.kind == 2 || j.kind == 3) { Setup3dsFill(F, v, j); return; }
+    // (Delete Native Build, from Game Options: the question first)
+    if (j.kind == 6 && j.screen == 7)
+    {
+        const std::string nm = j.name;
+        F.dTitle = "Delete " + nm + "'s Native Build?";
+        F.dMsg = "FullDex goes back to playing " + nm + " in the emulator, as it did before it was built. Your save stays. Put On This PC builds it again whenever you like.";
+        F.dItems = { "Delete Native Build", "Cancel" };
+        F.dPaths = { "#deletenative", "#close" };
+        return;
+    }
     const std::string n = j.name;
     const bool sw = j.kind == 4, mob = j.kind == 7 || j.kind == 8;
     v.steps = sw ? std::vector<std::string> { "Pick Where It Goes", "Build", "Done" }
@@ -1706,6 +1724,14 @@ inline bool SetupPick(const std::string& pick)
         }
         j.open = false;
         j.told = true;
+        return false;
+    }
+    if (pick == "#deletenative")
+    {
+        std::string dir;
+        { std::lock_guard<std::mutex> l(j.m); dir = NativePcDir(j.appDir, j.code); j.open = false; j.told = true; }
+        std::error_code ec;
+        std::filesystem::remove_all((dir), ec); // (the native program and its own settings; the save is FullDex's, kept)
         return false;
     }
     if (pick == "#texadd") { SetupTexStart(false); return true; }

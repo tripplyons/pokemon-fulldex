@@ -32,7 +32,7 @@ import hgss_fixes
 import hgss_watch
 import hgss_hack
 from hgss_build import check_rom, source, gen, code_fingerprint, step, fail, run
-from plat_build_android import TARGET, DEFS, ndk_parts, link_so
+from plat_build_android import TARGET, DEFS, ndk_parts, kit_inc_hash, link_so
 HGSS_DATA = HERE if os.path.exists(os.path.join(HERE, "hgss_sources_soulsilver.txt")) else os.path.dirname(os.path.abspath(hgss_build.__file__))
 
 
@@ -132,16 +132,7 @@ def compile_game(work, tree, pin, K, ndk, clang, game, jobs):
     fl = flags(tree, pin, K, game, ndk); log = os.path.join(work, "compile_android_%s.log" % game)
     # (The objects of other flags, another watch or other kit headers are kept apart: a source's time alone would not
     # tell. The kit's headers hold code too, such as backup.h's save writes.)
-    kh = hashlib.sha1()
-    inc = os.path.join(K, "inc")
-    for d, dirs, files in sorted(os.walk(inc)):
-        dirs.sort()
-        for n in sorted(files):
-            p = os.path.join(d, n)
-            kh.update(os.path.relpath(p, inc).encode() + b"\0")
-            with open(p, "rb") as fh:
-                kh.update(fh.read())
-    key = hashlib.sha1(("\0".join(fl) + "\0" + "\0".join(names) + hgss_watch.HOOK_H + kh.hexdigest()).encode()
+    key = hashlib.sha1(("\0".join(fl) + "\0" + "\0".join(names) + hgss_watch.HOOK_H + kit_inc_hash(K)).encode()
                        ).hexdigest()[:10]
     out = os.path.join(work, "obj_android_%s_%s" % (game, key)); os.makedirs(out, exist_ok=True)
     def one(rel):
@@ -200,7 +191,7 @@ def main():
     tree, pin = source(work, os.path.abspath(a.tgz) if a.tgz else None)
     patch_game(tree)
     patch_assert_trace(tree)
-    hgss_fixes.apply_all(tree, kit_dir=K, fail=fail)
+    hgss_fixes.apply_all(tree, kit_dir=K, fail=fail, watch=False)
     patch_marts(tree, os.path.abspath(a.rom) if a.hack else None)
     gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, os.path.abspath(a.ndk), a.clang, game, a.jobs)

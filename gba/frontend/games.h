@@ -461,6 +461,77 @@ inline bool LooksLikeGba(const std::vector<uint8_t>& rom)
 {
     return rom.size() >= 0x200 && rom.size() <= (32u << 20) && rom[0xB2] == 0x96;
 }
+// A Game Boy (or Game Boy Color) ROM: the start of the Nintendo logo and a right header checksum.
+inline bool LooksLikeGb(const std::vector<uint8_t>& rom)
+{
+    if (rom.size() < 0x8000 || rom.size() > (8u << 20)) return false;
+    if (rom[0x104] != 0xCE || rom[0x105] != 0xED || rom[0x106] != 0x66 || rom[0x107] != 0x66) return false;
+    uint8_t x = 0;
+    for (size_t i = 0x134; i <= 0x14C; i++) x = (uint8_t)(x - rom[i] - 1);
+    return x == rom[0x14D];
+}
+inline bool IsGbFileName(const std::string& n) { return EndsWith(n, ".gb") || EndsWith(n, ".gbc"); }
+// The Game Boy games this program knows: Red, Blue, Yellow (and Japan's Green) in each language,
+// by the title in the cartridge header (0x134, 11 to 16 letters) and its region byte (0x14A).
+// key: the save (red, redde, redfr, redes, redit, redjp...); false if it is none of them.
+inline bool KnownGb(const std::vector<uint8_t>& rom, std::string& key, std::string& name, uint32_t& colour)
+{
+    std::string t;
+    for (size_t i = 0x134; i < 0x143 && rom[i] >= 0x20 && rom[i] < 0x7F; i++) t += (char)rom[i];
+    while (!t.empty() && t.back() == ' ') t.pop_back();
+    // Gold, Silver (POKEMON_GLD, POKEMON_SLV) and Crystal (PM_CRYSTAL): a Game Boy Color title of 11
+    // letters, then the game code (AAUE, AAXD, BYTF...), whose last letter is the language.
+    {
+        struct Gen2 { const char* title; const char* game; const char* name; uint32_t colour; };
+        static const Gen2 gen2[] = {
+            { "POKEMON_GLD", "gold", "POKEMON GOLD", 0xFFC9A227 }, { "POKEMON_SLV", "silver", "POKEMON SILVER", 0xFF9EA7B4 },
+            { "PM_CRYSTAL", "crystal", "POKEMON CRYSTAL", 0xFF4FA9D0 },
+        };
+        for (const Gen2& x : gen2)
+        {
+            if (t.rfind(x.title, 0) != 0) continue;
+            const char l = (char)rom[0x142];
+            const char* lang = l == 'D' ? "de" : l == 'F' ? "fr" : l == 'S' ? "es" : l == 'I' ? "it" : l == 'J' ? "jp" : l == 'K' ? "ko" : "";
+            key = std::string(x.game) + lang;
+            name = x.name;
+            colour = x.colour;
+            return true;
+        }
+    }
+    if (t.rfind("POKEMON ", 0) != 0) return false;
+    const std::string v = t.substr(8);
+    struct Title { const char* title; const char* game; const char* lang; uint32_t colour; };
+    static const Title titles[] = {
+        { "RED", "red", "", 0xFFC8382A }, { "BLUE", "blue", "", 0xFF2452B0 }, { "YELLOW", "yellow", "", 0xFFD8A81E },
+        { "GREEN", "green", "jp", 0xFF4FA83A },
+        { "ROT", "red", "de", 0xFFC8382A }, { "BLAU", "blue", "de", 0xFF2452B0 }, { "GELB", "yellow", "de", 0xFFD8A81E },
+        { "ROUGE", "red", "fr", 0xFFC8382A }, { "BLEU", "blue", "fr", 0xFF2452B0 }, { "JAUNE", "yellow", "fr", 0xFFD8A81E },
+        { "ROJO", "red", "es", 0xFFC8382A }, { "AZUL", "blue", "es", 0xFF2452B0 }, { "AMARILLO", "yellow", "es", 0xFFD8A81E },
+        { "ROSSO", "red", "it", 0xFFC8382A }, { "BLU", "blue", "it", 0xFF2452B0 }, { "GIALLO", "yellow", "it", 0xFFD8A81E },
+    };
+    for (const Title& x : titles)
+    {
+        // (A Game Boy Color title can run into the maker code, POKEMON YELAPSE: matched by its first letters.)
+        const size_t n = strlen(x.title);
+        const bool same = v == x.title || ((rom[0x143] & 0x80) && n >= 6 && v.size() >= 3 && !v.compare(0, 3, x.title, 3));
+        if (!same) continue;
+        std::string lang = x.lang;
+        if (lang.empty() && rom[0x14A] == 0) lang = "jp"; // (the Japanese games have the English titles)
+        key = std::string(x.game) + lang;
+        name = t;
+        colour = x.colour;
+        return true;
+    }
+    return false;
+}
+// A file name that says it is a hack (a Game Boy hack keeps the game's own header title).
+inline bool IsHackFileName(const std::string& file)
+{
+    const std::string n = Lower(file);
+    for (const char* w : { "hack", "kaizo", "plus", "+", "remaster", "redux", "chaos", "brown", "prism", "maize", "orange" })
+        if (n.find(w) != std::string::npos) return true;
+    return false;
+}
 inline std::string KeyFromFile(const std::string& file)
 {
     std::string k;
@@ -474,6 +545,28 @@ inline std::string KeyFromFile(const std::string& file)
 inline void Identify(Game& g, const std::vector<uint8_t>& rom)
 {
     g.sha1 = Sha1(rom);
+    if (LooksLikeGb(rom))
+    {
+        // A Game Boy game: no widescreen (yet); one of ours by its header, else a hack named by its file.
+        std::string key, name;
+        uint32_t colour = 0xFF505A70;
+        if (KnownGb(rom, key, name, colour) && !IsHackFileName(g.fileName))
+        {
+            g.known = true;
+            g.key = key;
+            g.name = name;
+            g.colour = colour;
+        }
+        else
+        {
+            g.key = "hack-" + KeyFromFile(g.fileName);
+            g.name = g.fileName.substr(0, g.fileName.rfind('.'));
+            for (char& c : g.name) c = (char)toupper((unsigned char)c);
+            g.colour = colour;
+        }
+        g.why = "GAME BOY";
+        return;
+    }
     for (const Known& k : KnownGames())
         if (g.sha1 == k.sha1)
         {
@@ -562,7 +655,8 @@ inline const std::string& ScanCacheVersion()
             for (const char* c = p.safety; *c; c++) h = (h ^ (unsigned char)*c) * 16777619u;
         }
         char b[24];
-        snprintf(b, sizeof b, "5-%08lx", h & 0xFFFFFFFFul);
+        // (6: Gold, Silver and Crystal known by their headers; a list made before took them as hacks.)
+        snprintf(b, sizeof b, "6-%08lx", h & 0xFFFFFFFFul);
         return std::string(b);
     }();
     return v;
@@ -677,7 +771,7 @@ inline std::vector<Game> Scan(const std::string& romsDir, const std::string& sav
         {
             const std::string n = e->d_name;
             if (n.empty() || n[0] == '.') continue;
-            if (EndsWith(n, ".gba") || EndsWith(n, ".agb") || EndsWith(n, ".bin")) gba.push_back(n);
+            if (EndsWith(n, ".gba") || EndsWith(n, ".agb") || EndsWith(n, ".bin") || IsGbFileName(n)) gba.push_back(n);
             else if (IsPatchFile(n)) ips.push_back(n);
         }
         closedir(d);
@@ -699,11 +793,13 @@ inline std::vector<Game> Scan(const std::string& romsDir, const std::string& sav
         else
         {
             std::vector<uint8_t> rom;
-            if (!ReadFile(g.rom, rom) || !LooksLikeGba(rom)) continue;
+            if (!ReadFile(g.rom, rom) || !(LooksLikeGba(rom) || LooksLikeGb(rom))) continue;
+            // (Game Boy: Pokemon games only, by the title in the header)
+            if (LooksLikeGb(rom) && Header(rom, 0x134, 11).find("POKEMON") == std::string::npos && Header(rom, 0x134, 11).find("PM_") != 0) continue;
             Identify(g, rom);
             cache.Put(stamp, g);
         }
-        if (g.known && g.ips.empty()) bases.push_back(g);
+        if (g.known && g.ips.empty() && !IsGbFileName(g.fileName)) bases.push_back(g);
         games.push_back(g);
     }
     // The likeliest first: the game its file name says (Pokemon Ultra Violet (FireRed).ips), then

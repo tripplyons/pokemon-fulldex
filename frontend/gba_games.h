@@ -2,6 +2,7 @@
 // The GBA games in the all-games list (launcher.h), from Pokemon GBA Widescreen built in
 // (embed.h, SSR_GBA): each as a Launcher::Game of the GBA section, with its box art.
 #ifdef SSR_GBA
+#include <cstring>
 #include <dirent.h>
 #include <map>
 #include <string>
@@ -50,6 +51,9 @@ inline std::string CodeOf(const std::string& key)
     if (key == "leafgreende") return "BPGD";
     if (key == "leafgreenes") return "BPGS";
     if (key == "leafgreenit") return "BPGI";
+    // (Game Boy: Red, Blue, Yellow, Green, Gold, Silver, Crystal in their languages)
+    for (const char* gb : { "red", "blue", "yellow", "green", "gold", "silver", "crystal" })
+        if (key.rfind(gb, 0) == 0 && key.size() <= strlen(gb) + 2) return "GB-" + key;
     return "GBA-" + key;
 }
 

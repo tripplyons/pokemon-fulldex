@@ -17,10 +17,10 @@ guide see [`README.md`](../README.md); the rules every change follows are at the
 | `layouts/` | ROM layouts used by `tools/recomp.py` |
 | `localisation/` | Translation catalogues (`*.json`) and their README |
 | `tools/pc/` | PC/Steam Deck build and packaging |
-| `tools/android/` | Android build and packaging |
+| `tools/android/` | Android build and packaging (`native/` holds native DS Android builders; see [`NATIVE-HACKS.md`](NATIVE-HACKS.md) for `--hack` builds) |
+| `tools/native/` | Native DS helpers (`hacks/` for Gen 4 ROM hack ports, `hgss_fixes.py` for 64-bit HGSS fixes) |
 | `tools/apple/`, `tools/mac/`, `tools/ios/` | Apple helpers, Mac app, iOS build |
 | `tools/switch/` | Switch packaging |
-| `tools/native/`, `tools/android/native/` | Native DS builds and ROM hack ports ([NATIVE-HACKS.md](NATIVE-HACKS.md)) |
 | `tools/soulsilver/`, `tools/bw1/`, `tools/bw2/`, `tools/platinum/`, `tools/regions/` | Per-game tables and addresses |
 | `tools/localisation/` | Translation and font generators |
 | `tools/updater/` | Release checksums and binary build IDs |

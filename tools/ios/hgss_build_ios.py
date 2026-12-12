@@ -22,6 +22,11 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "plat"))
 from hgss_build import check_rom, source, gen, code_fingerprint, step, fail, run
 from plat_build_ios import TARGET, DEFS, EXE, headers, ld64, run_env
+try:                                                    # (tools/native/hgss_fixes.py: the 64-bit fixes and the layouts' watch)
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "native"))
+    import hgss_fixes
+except ImportError:
+    hgss_fixes = None
 
 
 def flags(tree, pin, K, game):
@@ -114,6 +119,8 @@ def main():
     if not os.path.exists(os.path.join(K, "lib", "order.txt")):
         fail("no iPhone kit at %s" % K)
     tree, pin = source(work, os.path.abspath(a.tgz) if a.tgz else None)
+    if hgss_fixes:
+        hgss_fixes.apply_all(tree, kit_dir=K, fail=fail)
     gen(work, tree, pin)
     objs = compile_game(work, tree, pin, K, os.path.abspath(a.ios_kit), a.clang, game, a.jobs)
     made = link(work, objs, K, os.path.abspath(a.ios_kit), a.clang, a.lld, os.path.abspath(a.loader), game)

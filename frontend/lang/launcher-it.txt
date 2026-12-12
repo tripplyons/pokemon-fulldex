@@ -988,3 +988,8 @@ A save found later counts until you say otherwise.	Una partita trovata in seguit
 A counted save can't be read, so the counts are partial.	Una partita conteggiata non si può leggere, quindi i totali sono parziali.
 Choose which regions count in the National total. A region left out is still shown on its own.	Scegli quali regioni contano nel totale nazionale. Una regione esclusa resta visibile da sola.
 None caught yet	Nessuno catturato
+Play (Native)	Gioca (nativo)
+Play (Emulator)	Gioca (emulatore)
+Delete Native Build	Elimina versione nativa
+Delete {}'s Native Build?	Eliminare la versione nativa di {}?
+FullDex goes back to playing {} in the emulator, as it did before it was built. Your save stays. Put On This PC builds it again whenever you like.	FullDex torna a giocare a {} nell'emulatore, come prima della compilazione. Il salvataggio resta. Metti su questo PC lo ricompila quando vuoi.

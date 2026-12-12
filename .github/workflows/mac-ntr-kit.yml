@@ -18,6 +18,11 @@ on:
       - tools/ios/ios_decomp_check.py
       - tools/ios/ios_tbd.py
       - tools/mac/ntr-kit-src.txt
+      - tools/native/ntr_*.h
+      - tools/native/ntr_scenes.py
+      - tools/native/plat_fixes.py
+      - tools/native/hgss_fixes.py
+      - frontend/scene_gen*.h
       - .github/workflows/mac-ntr-kit.yml
 
 permissions:

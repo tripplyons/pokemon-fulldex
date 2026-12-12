@@ -18,6 +18,7 @@
 #include <mgba/core/log.h>
 #include <mgba/core/serialize.h>
 #include <mgba/internal/gba/gba.h>
+#include <mgba/internal/gb/gb.h>
 #include <mgba-util/audio-buffer.h>
 #include <mgba-util/audio-resampler.h>
 #include <mgba-util/vfs.h>
@@ -95,6 +96,7 @@ extern "C" int pk_wide_take_fail;   // pk_wide.c, test log only
 #include "gameplay.h"
 #include "ff_music_gba.h"
 #include "follower_hgss.h"
+#include "gb_wide.h" // (Game Boy widescreen: the map either side, from the game)
 #include "fly_gba.h"
 #include "flight_records.h"
 #include "sinnoh_names.h"
@@ -123,6 +125,8 @@ namespace
 {
 
 constexpr int GbaW = 240, GbaH = 160;
+constexpr int GbW = 160, GbH = 144; // (a Game Boy game's picture)
+constexpr int GbMaxExtra = 48;          // (and the most columns it gets each side: 256 x 144, 16:9)
 constexpr int MaxExtra = 112;                 // the most the game patches support a side
 constexpr int MaxW = GbaW + 2 * MaxExtra;     // 464
 constexpr double Fps = 60.0;                  // the GBA's 59.73 is run at the screen's 60
@@ -803,6 +807,11 @@ struct App
     bool sceneFresh = false;
     int wideExtra = -1;
     int narrowFrames = 0; // (frames the game has drawn only its 240 columns of a wide picture: #303)
+    int wideAgainFrames = 0; // (frames since, centred, the wide columns had a picture again: #271)
+    GbWide::Layer gbWide; // (a Game Boy game's columns either side, from its map)
+    bool gbWidePatched = false; // (its wide patch applied: its states are made with it)
+    std::string gbCart; // (the cartridge's SHA-1, before any patch)
+    bool gb = false; // the game is a Game Boy one (Red, Blue, Yellow): mGBA's GB core, none of the GBA extras
     bool paused = false;
     Menu pause;
     bool fastToggle = false;
@@ -1350,7 +1359,7 @@ struct App
         std::vector<uint8_t> rom, sold;
         std::string error;
 #ifdef GBAW_EMBEDDED
-        const bool wantRa = ra && ra->begin;
+        bool wantRa = ra && ra->begin; // (not for a Game Boy game yet: below)
 #else
         const bool wantRa = false;
         (void)sold;
@@ -1378,7 +1387,12 @@ struct App
             snprintf(buf, sizeof buf, "%016llx", (unsigned long long)h);
             romMark = buf;
         }
-        core = mCoreCreate(mPLATFORM_GBA);
+        gb = Games::LooksLikeGb(rom);
+        gbCart = gb ? (g.sha1.empty() ? Games::Sha1(rom) : g.sha1) : std::string();
+#ifdef GBAW_EMBEDDED
+        if (gb) wantRa = false;
+#endif
+        core = mCoreCreate(gb ? mPLATFORM_GB : mPLATFORM_GBA);
         if (!core || !core->init(core))
         {
             Toast("CAN'T START THE EMULATOR");
@@ -1394,19 +1408,41 @@ struct App
         opts.audioBuffers = 4096;
         mCoreConfigLoadDefaults(&core->config, &opts);
         mCoreConfigSetDefaultValue(&core->config, "idleOptimization", "detect");
+        if (gb)
+        {
+            // As on a Game Boy Color: Yellow in colour, Red and Blue with the GBC's own palettes for
+            // them (gb.colors 1: the CGB boot ROM's), no Super Game Boy border.
+            for (const char* m : { "gb.model", "sgb.model", "cgb.model", "cgb.hybridModel", "cgb.sgbModel" })
+                mCoreConfigSetDefaultValue(&core->config, m, "CGB");
+            mCoreConfigSetDefaultIntValue(&core->config, "gb.colors", 1);
+            mCoreConfigSetDefaultIntValue(&core->config, "sgb.borders", 0);
+        }
         wideExtra = WantedExtra();
         // (The game takes its width as it starts and keeps it: a state made from a game started at 4:3
         // stays at 240 columns, centred, when resumed wide. The width it started with goes in the mark.)
-        sessionMark = romMark + ":" + std::to_string(wideExtra);
+        // (A Game Boy game draws the same whatever the width: the renderer adds the columns.)
+        sessionMark = romMark + ":" + (gb ? std::string(gbWidePatched ? "w" : "0") : std::to_string(wideExtra));
         {
             int ow = 0, oh = 0;
             if (ren) SDL_GetRendererOutputSize(ren, &ow, &oh);
             fprintf(stderr, "[gba] wide columns each side at the start: %d (ASPECT RATIO %s, window %dx%d, patch %s)\n", wideExtra, set.Get("widescreen").c_str(), ow, oh, noPatch ? "none" : "on");
         }
-        mCoreConfigSetIntValue(&core->config, "gba.wideExtra", wideExtra);
+        mCoreConfigSetIntValue(&core->config, gb ? "gb.wideExtra" : "gba.wideExtra", wideExtra);
         mCoreLoadConfig(core);
         core->setVideoBuffer(core, video.data(), MaxW);
         core->setAudioBufferSize(core, 4096);
+        // (A Game Boy game in widescreen: its people logic widened (wide-patches/<game>-wide.ips, made from
+        // pret's source), so people beyond the 160 are there; chosen by the cartridge, before it changes.)
+        const std::string& cartSha1 = gbCart;
+        gbWidePatched = false;
+        if (gb && wideExtra > 0 && !getenv("GBAW_GB_NOPATCH"))
+            if (const char* pn = GbWide::PatchFor(cartSha1))
+                for (const WidePatch& p : kWidePatches)
+                    if (!strcmp(p.name, pn) && Games::ApplyIps(rom, p.ips, p.ipsSize))
+                    {
+                        gbWidePatched = true;
+                        fprintf(stderr, "[gb wide] %s-wide.ips applied\n", pn);
+                    }
         struct VFile* vf = VFileMemChunk(rom.data(), rom.size());
         if (!vf || !core->loadROM(core, vf))
         {
@@ -1425,7 +1461,9 @@ struct App
         }
         if (struct VFile* sv = VFileOpen(save.c_str(), O_CREAT | O_RDWR)) core->loadSave(core, sv);
         core->reset(core);
+        if (gb) gbWide.Attach(core, cartSha1);
 #ifdef GBAW_CHEATS
+        if (!gb) {
         cheatBus.core = core;
         cheatsFile = GbaCheats::FolderFor(saves) + "/" + g.key + "-on.txt";
         // (Test scripts play test builds of the games, which no one else has: taken as known.)
@@ -1436,6 +1474,7 @@ struct App
         }
         userCheatsFile = GbaCheats::FolderFor(saves) + "/" + g.key + "-codes-on.txt";
         LoadUserCheats(GbaCheats::FolderFor(saves), g.rom, Games::Header(rom, 0xAC, 4));
+        } // (!gb)
         CheatsToHost();
 #endif
         SetVolume();
@@ -1447,9 +1486,9 @@ struct App
         {
             // (A known hack by its SHA-1 first: its RAM is its own. The ROM as sold, before the widescreen patch.)
             const std::vector<uint8_t>& id = sold.empty() ? rom : sold;
-            compConfig = id.size() > 0xBD ? GbaCompanion::ConfigFor((const char*)id.data() + 0xAC, id[0xBC], g.sha1.empty() ? Games::Sha1(id) : g.sha1, id.data(), id.size()) : nullptr;
+            compConfig = !gb && id.size() > 0xBD ? GbaCompanion::ConfigFor((const char*)id.data() + 0xAC, id[0xBC], g.sha1.empty() ? Games::Sha1(id) : g.sha1, id.data(), id.size()) : nullptr;
         }
-        gameCode = rom.size() > 0xB0 ? std::string((const char*)rom.data() + 0xAC, 4) : std::string();
+        gameCode = gb ? std::string("DMG") : rom.size() > 0xB0 ? std::string((const char*)rom.data() + 0xAC, 4) : std::string();
         guideShown.assign(GbaGuides::For(gameCode.c_str()).size(), false);
         comp = GbaCompanion::Snapshot();
         dex = GbaDex::Data();
@@ -1457,7 +1496,7 @@ struct App
         CompanionTypes::fairy = false;
         CompanionTypes::romChart.clear();
         dexPicFor = -1;
-        pkWide = pk_wide_configure(doCrc32(sold.data(), sold.size())) != 0;
+        pkWide = !gb && pk_wide_configure(doCrc32(sold.data(), sold.size())) != 0;
         if (!pkWide && !g.patch.empty())
         {
             // (A hack whose patch is a known build's but whose CRC isn't, Monomyth made from another Emerald: Zoom and
@@ -1466,7 +1505,7 @@ struct App
                 { "monomyth10", 0x8441c61b }, { "monomyth", 0x6ea29055 }, { "monomyth12", 0xc17b3cf0 } };
             const uint32_t crc = doCrc32(sold.data(), sold.size());
             for (const auto& k : kSameAs)
-                if (g.patch == k.patch && pk_wide_add_same_as(crc, k.crc)) pkWide = pk_wide_configure(crc) != 0;
+                if (g.patch == k.patch && pk_wide_add_same_as(crc, k.crc)) pkWide = !gb && pk_wide_configure(crc) != 0;
         }
         expandOnly = noPatch && pkWide && !ownShape;
         {
@@ -1487,17 +1526,20 @@ struct App
             followShown = false;
             followTick = 0;
             pk_follower_set(nullptr, nullptr);
-            gpField = pk_field_configure(doCrc32(id.data(), id.size())) != 0;
-            fly.Find(core);
+            gpField = !gb && pk_field_configure(doCrc32(id.data(), id.size())) != 0;
             flyStage = 0;
-            FlightFind(sold.empty() ? rom : sold);
-            boxes.Find(core, sold.empty() ? rom : sold, fly.Table());
-            items.Find(core, sold.empty() ? rom : sold, fly.Table());
+            if (!gb)
+            {
+                fly.Find(core);
+                FlightFind(sold.empty() ? rom : sold);
+                boxes.Find(core, sold.empty() ? rom : sold, fly.Table());
+                items.Find(core, sold.empty() ? rom : sold, fly.Table());
+            }
             if (gpField) pk_field_wild(gpWild, WildKeep() == 0);
             ApplyGameplay();
             ffKey = 0;
             ffPlayer = GbaFfMusic::Player();
-            if (audio)
+            if (audio && !gb)
             {
                 char sub[24];
                 snprintf(sub, sizeof sub, "/ffmusic/%08x", (unsigned)doCrc32(rom.data(), rom.size()));
@@ -1526,7 +1568,7 @@ struct App
         }
         if (noPatch) fprintf(stderr, "[gba] no widescreen patch: %s%s\n", g.why.c_str(), expandOnly ? " (the map in widescreen)" : "");
         if (expandOnly) Toast("WIDESCREEN ON THE MAP: BATTLES AND MENUS IN THE GBA'S SHAPE", 4000);
-        else if (g.patch.empty()) Toast("NO WIDESCREEN FOR THIS ROM: " + g.why, 4000);
+        else if (g.patch.empty() && !gb) Toast("NO WIDESCREEN FOR THIS ROM: " + g.why, 4000); // (a Game Boy game never has one)
         else if (g.forced && !ownShape) Toast("ROM HACK: GLITCHY SIDES? TRY ASPECT RATIO 3:2", 6000);
 #ifdef GBAW_EMBEDDED
         // The ROM RetroAchievements knows is the one sold (sold), not the widescreen patch.
@@ -1573,6 +1615,8 @@ struct App
         ffPlayer = GbaFfMusic::Player();
         if (followFind.joinable()) followFind.join(); // (the look for HeartGold: a second or so at most)
         cable.Stop(); // (LINK CABLE: the second game's save written too)
+        if (gbWide.g2 || gbWide.g1) fprintf(stderr, "[gb wide] frames with the map either side: %u, without: %u\n", gbWide.framesOn, gbWide.framesOff);
+        gbWide.Detach();
         core->deinit(core); // (writes the save)
         core = nullptr;
         if (embedded)
@@ -1762,6 +1806,23 @@ struct App
     // never goes back over a save that changed since, on another device or from a backup.)
     std::string SaveMark() const
     {
+        if (core && core->platform(core) == mPLATFORM_GB)
+        {
+            // (A Game Boy game: its cartridge RAM, through mGBA's own copy (the core's structs may be
+            // laid out otherwise here), without the clock after it.)
+            void* sram = nullptr;
+            size_t n = core->savedataClone(core, &sram);
+            static const size_t kRam[] = { 0, 2048, 8192, 32768, 131072, 65536 };
+            const uint8_t ramCode = (uint8_t)core->rawRead8(core, 0x0149, 0);
+            if (ramCode < 6 && kRam[ramCode] && kRam[ramCode] < n) n = kRam[ramCode];
+            if (!sram || !n) { free(sram); return ""; }
+            uint64_t h = 1469598103934665603ull;
+            for (size_t i = 0; i < n; i++) { h ^= ((const uint8_t*)sram)[i]; h *= 1099511628211ull; }
+            free(sram);
+            char buf[24];
+            snprintf(buf, sizeof buf, "%016llx", (unsigned long long)h);
+            return buf;
+        }
         if (!core || core->platform(core) != mPLATFORM_GBA) return "";
         const struct GBA* gba = (const struct GBA*)core->board;
         if (!gba->memory.savedata.data) return "";
@@ -1865,6 +1926,7 @@ struct App
     // How many columns the picture gets on each side: the window's shape, or WIDESCREEN.
     int WantedExtra() const
     {
+        if (gb) return GbWantedExtra();
         if (noPatch) return 0; // (no patch: the game draws its own 240; EXPAND, if any, fills the sides)
         const std::string w = set.Get("widescreen");
         double aspect;
@@ -1882,6 +1944,25 @@ struct App
         }
         const int e = (int)lround((GbaH * aspect - GbaW) / 2);
         return std::max(0, std::min(MaxExtra, e));
+    }
+    // A Game Boy game's: the same, from its 160 x 144, at most 48 each side, for the games the wide
+    // layer knows (gb_wide.h: their map either side); any other keeps its 160 (a hack, another language).
+    int GbWantedExtra() const
+    {
+        if (!GbWide::PatchFor(gbCart)) return 0;
+        const std::string w = set.Get("widescreen");
+        if (w == "off" || w == "3:2" || w == "4:3") return 0;
+        double aspect = 16.0 / 9;
+        if (w == "auto")
+        {
+            int ow = 16, oh = 9;
+            if (ren) SDL_GetRendererOutputSize(ren, &ow, &oh);
+            if (oh > 0) aspect = (double)ow / oh;
+        }
+        else if (w.find(':') != std::string::npos)
+            aspect = atof(w.c_str()) / atof(w.c_str() + w.find(':') + 1);
+        const int e = (int)lround((GbH * aspect - GbW) / 2);
+        return std::max(0, std::min(GbMaxExtra, e));
     }
 
     // Keys held for the game.
@@ -2099,14 +2180,15 @@ struct App
 
     void RunFrame(bool sound, bool ff = false, bool shown = true)
     {
+        gbWide.frame++;
         const int e = WantedExtra();
         if (e != wideExtra)
         {
             // (In game.log: how wide the picture is asked to be, and why, for reports like #303.)
             fprintf(stderr, "[gba] wide columns each side: %d (was %d; ASPECT RATIO %s, patch %s)\n", e, wideExtra, set.Get("widescreen").c_str(), noPatch ? "none" : "on");
             wideExtra = e;
-            mCoreConfigSetIntValue(&core->config, "gba.wideExtra", wideExtra);
-            core->reloadConfigOption(core, "gba.wideExtra", nullptr);
+            mCoreConfigSetIntValue(&core->config, gb ? "gb.wideExtra" : "gba.wideExtra", wideExtra);
+            core->reloadConfigOption(core, gb ? "gb.wideExtra" : "gba.wideExtra", nullptr);
         }
         uint32_t keys = paused ? 0 : GameKeys();
 #ifdef GBAW_EMBEDDED
@@ -5101,7 +5183,7 @@ struct App
                 }
                 else if (l == "FAST FORWARD") t.icon = IC_FAST;
                 else if (l == "RETROACHIEVEMENTS") t.label = "ACHIEVEMENTS", t.icon = IC_TROPHY, t.disabled = !raReady;
-                else if (l == "POKEDEX") t.icon = IC_POKEBALL;
+                else if (l == "POKEDEX") t.icon = IC_POKEBALL, t.disabled = gb; // (Gen 1 and 2: no Pokedex yet)
                 else if (l == "COMPANION") t.icon = IC_PEOPLE, t.disabled = !compConfig;
                 else if (l == "SETTINGS") t.icon = IC_GEAR;
                 else if (l == "QUIT") t.label = "QUIT GAME", t.icon = IC_POWER;
@@ -6329,8 +6411,9 @@ struct App
         // widescreen patch not running, for whatever reason) stood at the left of a wide frame, black
         // on its right. Where the columns right of the 240 stay black for a second while those at
         // the left of a wide picture don't (a dark cave is black on both sides), the 240 are shown
-        // centred instead, until the wide columns have a picture again.)
-        if (wideExtra > 0)
+        // centred instead, until the wide columns have a picture again. Not a Game Boy game: the
+        // renderer draws its columns.)
+        if (wideExtra > 0 && !gb)
         {
             bool rightBlack = true, leftBlack = true;
             for (int y = 0; y < GbaH && (rightBlack || leftBlack); y += 4)
@@ -6340,8 +6423,12 @@ struct App
                 for (int x = 0; x < 2 * wideExtra && leftBlack; x += 2)
                     if (video[(size_t)y * MaxW + x] & 0xFFFFFF) leftBlack = false;
             }
-            if (rightBlack && !leftBlack) { if (narrowFrames < 1000) narrowFrames++; }
-            else narrowFrames = 0;
+            // (#271: once centred, back to wide only after the right columns have had a picture for
+            // half a second: a phone's wide picture flipped between centred and wide many times a
+            // second where the right columns went black for a moment, the picture jumping side to side.)
+            if (rightBlack && !leftBlack) { if (narrowFrames < 1000) narrowFrames++; wideAgainFrames = 0; }
+            else if (narrowFrames >= 60 && ++wideAgainFrames < 30) {} // (centred a moment longer)
+            else { narrowFrames = 0; wideAgainFrames = 0; }
             // (Both sides black for two seconds just after a state was loaded: a state made before the
             // widescreen patch ran (an older one, from before its mark was kept). Not kept again as the
             // automatic state, so the next start, from the save, is wide again.)
@@ -6374,22 +6461,23 @@ struct App
             if (narrowFrames == 60) fprintf(stderr, "[gba] the game draws 240 columns, not the wide picture: shown centred (#303)\n");
         }
         else narrowFrames = 0;
-        const int w = narrowFrames >= 60 ? GbaW : GbaW + 2 * wideExtra;
+        const int w = gb ? GbW + 2 * wideExtra : narrowFrames >= 60 ? GbaW : GbaW + 2 * wideExtra;
+        const int H = gb ? GbH : GbaH;
         int ow, oh;
         SDL_GetRendererOutputSize(ren, &ow, &oh);
         const std::string scaling = set.Get("scaling");
         const bool hd = set.Get("hd_filter") == "1", colour = set.Get("colour") == "1", lcd = set.Get("lcd") == "1";
-        double scale = std::min((double)ow / w, (double)oh / GbaH);
+        double scale = std::min((double)ow / w, (double)oh / H);
         if (scaling == "whole") scale = std::max(1.0, std::floor(scale));
-        const int dw = (int)lround(w * scale), dh = (int)lround(GbaH * scale);
+        const int dw = (int)lround(w * scale), dh = (int)lround(H * scale);
         const SDL_Rect dst = { (ow - dw) / 2, (oh - dh) / 2, dw, dh };
-        const SDL_Rect src = { 0, 0, w, GbaH };
+        const SDL_Rect src = { 0, 0, w, H };
         if (hd || colour)
         {
             // The picture's w columns, colour corrected; for xBRZ as ARGB (it weighs the channels).
             if (colour && colourLut.empty()) BuildColourLut();
-            fxSrc.resize((size_t)w * GbaH);
-            for (int y = 0; y < GbaH; y++)
+            fxSrc.resize((size_t)w * H);
+            for (int y = 0; y < H; y++)
                 for (int x = 0; x < w; x++)
                 {
                     uint32_t p = video[(size_t)y * MaxW + x];
@@ -6410,11 +6498,11 @@ struct App
                 workers.Start((int)std::min(3u, cores > 1 ? cores - 1 : 0u));
 #endif
             }
-            fxOut.resize((size_t)w * HdFactor * GbaH * HdFactor);
+            fxOut.resize((size_t)w * HdFactor * H * HdFactor);
             const int slices = 8;
             workers.Run(slices, [&](int i) {
-                xbrz::scale(HdFactor, fxSrc.data(), fxOut.data(), w, GbaH, xbrz::ColorFormat::RGB, xbrz::ScalerCfg(),
-                            GbaH * i / slices, GbaH * (i + 1) / slices);
+                xbrz::scale(HdFactor, fxSrc.data(), fxOut.data(), w, H, xbrz::ColorFormat::RGB, xbrz::ScalerCfg(),
+                            H * i / slices, H * (i + 1) / slices);
             });
             if (!hdTex)
             {
@@ -6423,15 +6511,15 @@ struct App
             }
             if (hdTex)
             {
-                const SDL_Rect r = { 0, 0, w * HdFactor, GbaH * HdFactor };
+                const SDL_Rect r = { 0, 0, w * HdFactor, H * HdFactor };
                 SDL_UpdateTexture(hdTex, &r, fxOut.data(), w * HdFactor * 4);
                 SDL_RenderCopy(ren, hdTex, &r, &dst);
-                if (lcd) DrawLcd(dst, w);
+                if (lcd) DrawLcd(dst, w, H);
                 return;
             }
         }
         if (colour) SDL_UpdateTexture(gameTex, &src, fxSrc.data(), w * 4);
-        else SDL_UpdateTexture(gameTex, nullptr, video.data(), MaxW * 4);
+        else SDL_UpdateTexture(gameTex, gb ? &src : nullptr, video.data(), MaxW * 4);
         if (scaling == "sharp" && scale > 1)
         {
             // Sharp: first a whole-number zoom with square pixels, then smoothly to the screen,
@@ -6449,17 +6537,17 @@ struct App
             if (bigTex)
             {
                 SDL_SetRenderTarget(ren, bigTex);
-                const SDL_Rect bd = { 0, 0, w * n, GbaH * n };
+                const SDL_Rect bd = { 0, 0, w * n, H * n };
                 SDL_RenderCopy(ren, gameTex, &src, &bd);
                 SDL_SetRenderTarget(ren, nullptr);
                 SDL_RenderCopy(ren, bigTex, &bd, &dst);
-                if (lcd) DrawLcd(dst, w);
+                if (lcd) DrawLcd(dst, w, H);
                 return;
             }
         }
         SDL_SetTextureScaleMode(gameTex, scaling == "smooth" ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
         SDL_RenderCopy(ren, gameTex, &src, &dst);
-        if (lcd) DrawLcd(dst, w);
+        if (lcd) DrawLcd(dst, w, H);
     }
 
     std::string Hint(const char* keys, const char* pad, const char* touch = nullptr) const
@@ -7502,6 +7590,19 @@ struct App
                     {
                         run = 4; // (after a stall: carry on rather than racing to catch up)
                         due = 0;
+                    }
+                    // #271, #296: paced by the clock (a phone's 120 Hz screen whose vsync returns at once, the
+                    // Switch), the sound guards the pace too, as with vsync above. The clock's 60 a second and
+                    // the sound device's own clock drift apart by more than the small rate nudge in Sound()
+                    // can make up, and a picture that blocks now and then loses frames the clock never gives
+                    // back: the buffer ran dry, heard as slow, crackly sound at normal speed while fast
+                    // forward (its own clock: the queue) sounded right.
+                    if (audio && !FastForward() && SceneSpeed() <= 1)
+                    {
+                        const int g = AudioGuard();
+                        if (g < 0 && catchUps < 2) { run += 1; catchUps++; }
+                        else if (g > 0 && run > 0) { run -= 1; due = 0; }
+                        if (g >= 0) catchUps = 0;
                     }
                 }
                 // SAVE STATE, LOAD STATE and RESET GAME as KEYS AND BUTTONS sets them, as in the DS games (a

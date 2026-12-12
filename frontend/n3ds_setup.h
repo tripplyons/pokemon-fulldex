@@ -879,6 +879,14 @@ inline void SetupOpen(const std::string& appDir, const Launcher::Game& g, int ki
     }
 }
 inline void SetupStart(const std::string& drive, bool toFolder);
+// Delete Native Build (Game Options, a DS game built for this PC): the dialog's question, nothing built
+inline void SetupOpenDeleteNative(const std::string& appDir, const Launcher::Game& g)
+{
+    SetupOpen(appDir, g, 6);
+    SetupJob& j = SJ();
+    std::lock_guard<std::mutex> l(j.m);
+    if (!j.running) j.screen = 7;
+}
 inline void SetupOpenAndGo(const std::string& appDir, const Launcher::Game& g, int kind)
 {
     SetupOpen(appDir, g, kind);
@@ -1374,6 +1382,16 @@ inline void SetupFill(Launcher::GlassFocus& F)
     F.dItems.clear();
     F.dPaths.clear();
     if (j.kind == 5) { SetupTexFill(F, v, j); return; }
+    // (Delete Native Build, from Game Options: the question first)
+    if (j.kind == 6 && j.screen == 7)
+    {
+        const std::string nm = j.name;
+        F.dTitle = "Delete " + nm + "'s Native Build?";
+        F.dMsg = "FullDex goes back to playing " + nm + " in the emulator, as it did before it was built. Your save stays. Put On This PC builds it again whenever you like.";
+        F.dItems = { "Delete Native Build", "Cancel" };
+        F.dPaths = { "#deletenative", "#close" };
+        return;
+    }
     const std::string n = j.name;
     const bool sw = SetupForSwitch(j.kind), ios = j.kind == 3 || j.kind == 7, pc = j.kind == 6, nat = j.kind == 4 || pc || j.kind == 7 || j.kind == 8;
     if (j.screen != 4) v.steps = sw ? std::vector<std::string> { "Pick Where It Goes", "Build", "Done" }
@@ -1522,6 +1540,14 @@ inline bool SetupPick(const std::string& pick)
     SetupJob& j = SJ();
     if (pick.rfind("#card:", 0) == 0) { SetupStart(pick.substr(6), false); return true; }
     if (pick == "#folder") { SetupStart("", true); return true; }
+    if (pick == "#deletenative")
+    {
+        std::string dir;
+        { std::lock_guard<std::mutex> l(j.m); dir = NativePcDir(j.appDir, j.code); j.open = false; j.told = true; }
+        std::error_code ec;
+        std::filesystem::remove_all(W(dir), ec); // (the native program and its own settings; the save is FullDex's, kept)
+        return false;
+    }
     if (pick == "#texadd") { SetupTexStart(false); return true; }
     if (pick == "#texremove") { SetupTexStart(true); return true; }
     if (pick == "#nopacks") { std::lock_guard<std::mutex> l(j.m); if (!j.running) j.packs.clear(); return true; }

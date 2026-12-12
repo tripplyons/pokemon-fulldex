@@ -22,6 +22,11 @@ import argparse, concurrent.futures, json, os, shutil, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from plat_build import check_rom, source, gen          # (the same ROM check, source and headers as the Switch's)
+try:                                                    # (tools/native/plat_fixes.py: the introduction's A and B)
+    sys.path.insert(0, os.path.join(os.path.dirname(HERE), "native"))
+    import plat_fixes
+except ImportError:
+    plat_fixes = None
 from hgss_build import code_fingerprint, step, fail, run
 
 NAME = "fulldex-native-platinum"
@@ -206,6 +211,8 @@ def main():
         fail("no iPhone kit at %s" % kit)
     code = check_rom(os.path.abspath(a.rom))
     tree = source(work, os.path.abspath(a.tgz) if a.tgz else None, os.path.abspath(a.metang_tgz) if a.metang_tgz else None)
+    if plat_fixes:
+        plat_fixes.apply_all(tree, fail=fail)
     gen(tree)
     groups, ai = compile_game(work, tree, kit, os.path.abspath(a.ios_kit), a.clang, a.jobs)
     made = link(work, tree, groups, ai, kit, os.path.abspath(a.ios_kit), a.clang, a.lld, os.path.abspath(a.loader))

@@ -988,3 +988,8 @@ A save found later counts until you say otherwise.	Ein später gefundener Spiels
 A counted save can't be read, so the counts are partial.	Ein gezählter Spielstand ist nicht lesbar, die Zahlen sind daher unvollständig.
 Choose which regions count in the National total. A region left out is still shown on its own.	Wähle, welche Regionen im nationalen Gesamtwert zählen. Eine ausgelassene Region wird weiter einzeln gezeigt.
 None caught yet	Noch keins gefangen
+Play (Native)	Spielen (nativ)
+Play (Emulator)	Spielen (Emulator)
+Delete Native Build	Native Version löschen
+Delete {}'s Native Build?	Native Version von {} löschen?
+FullDex goes back to playing {} in the emulator, as it did before it was built. Your save stays. Put On This PC builds it again whenever you like.	FullDex spielt {} wieder im Emulator, wie vor dem Erstellen. Dein Spielstand bleibt. Mit „Auf diesen PC“ kannst du es jederzeit neu erstellen.

@@ -1,4 +1,4 @@
-// frontend/scene_gen4.h -- written by tools/native/make_scene_gen4.py from main.cpp and its template
+// frontend/scene_gen4_wide.h -- written by tools/native/make_scene_gen4_wide.py from main.cpp and its template
 // tools/native/scene_gen4_template.h: do not edit, run it again.
 //
 // The layouts of SoulSilver and HeartGold chosen from the game functions, applications and overlays that ran, as

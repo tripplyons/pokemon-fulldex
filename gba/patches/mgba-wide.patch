@@ -1,5 +1,32 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2fc642f..a481447 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -256,7 +256,10 @@ if(APPLE)
+ 		add_link_options(LINKER:-no_warn_duplicate_libraries)
+ 	endif()
+ 
+-	if(NOT CMAKE_SYSTEM_VERSION VERSION_LESS "10.0") # Darwin 10.x is Mac OS X 10.6
++	# A Mac build with no target of its own stays at 10.6, as mGBA has long built.
++	# An iPhone build (or any build that already chose a target) must keep it:
++	# 10.6 is not an iOS version, and the compile would be rejected.
++	if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT CMAKE_OSX_DEPLOYMENT_TARGET AND NOT CMAKE_SYSTEM_VERSION VERSION_LESS "10.0")
+ 		set(CMAKE_OSX_DEPLOYMENT_TARGET "10.6")
+ 	endif()
+ 	# Not supported until Xcode 9
+@@ -273,7 +276,9 @@ if(NOT HAIKU AND NOT MSVC AND NOT PSP2)
+ endif()
+ list(APPEND OS_LIB ${M_LIBRARY})
+ 
+-if(APPLE OR CMAKE_C_COMPILER_ID STREQUAL "GNU" AND BUILD_LTO)
++# iOS keeps the flags the app already chose. AND binds tighter than OR, so this
++# is "Apple, and not iOS, or GCC with LTO".
++if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_C_COMPILER_ID STREQUAL "GNU" AND BUILD_LTO)
+ 	set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -flto")
+ 	set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -flto")
+ endif()
 diff --git a/include/mgba/gba/interface.h b/include/mgba/gba/interface.h
-index 6edb38e6b..2cc4b2496 100644
+index 6edb38e..2cc4b24 100644
 --- a/include/mgba/gba/interface.h
 +++ b/include/mgba/gba/interface.h
 @@ -17,6 +17,11 @@ CXX_GUARD_START
@@ -14,8 +41,49 @@ index 6edb38e6b..2cc4b2496 100644
  	GBA_VIDEO_VERTICAL_PIXELS = 160,
  };
  
+diff --git a/include/mgba/internal/gb/renderers/software.h b/include/mgba/internal/gb/renderers/software.h
+index 4ca4c1c..7c93675 100644
+--- a/include/mgba/internal/gb/renderers/software.h
++++ b/include/mgba/internal/gb/renderers/software.h
+@@ -63,10 +63,23 @@ struct GBVideoSoftwareRenderer {
+ 	uint32_t sgbBorderMask[18];
+ 
+ 	uint8_t lastHighlightAmount;
++
++	// Widescreen (FullDex): columns drawn on each side of the 160 (0 = off); the picture is then
++	// 160 + 2 * wideExtra wide, the game's own columns starting at wideExtra.
++	int wideExtra;
++	// The game's own background beyond the 160, if the frontend knows it: the tile and attributes
++	// (CGB attribute byte) at screen pixel x, y with the background scrolled to scx, scy: 1 with them,
++	// 0 for the background map's own (VRAM), -1 for nothing there (the background colour, no sprites).
++	int (*wideTile)(void* context, int x, int y, int scx, int scy, uint8_t* tile, uint8_t* attr);
++	void* wideContext;
+ };
+ 
+ void GBVideoSoftwareRendererCreate(struct GBVideoSoftwareRenderer*);
+ 
++// Widescreen (FullDex): sets the software renderer's wideTile from outside the core, which may be built
++// with another colour format (and so another layout of these structs).
++void GBCoreSetWideTile(struct mCore* core, int (*wideTile)(void* context, int x, int y, int scx, int scy, uint8_t* tile, uint8_t* attr), void* context);
++
+ CXX_GUARD_END
+ 
+ #endif
+diff --git a/include/mgba/internal/gb/video.h b/include/mgba/internal/gb/video.h
+index fc0f650..21cda16 100644
+--- a/include/mgba/internal/gb/video.h
++++ b/include/mgba/internal/gb/video.h
+@@ -18,6 +18,8 @@ mLOG_DECLARE_CATEGORY(GB_VIDEO);
+ 
+ enum {
+ 	GB_VIDEO_HORIZONTAL_PIXELS = 160,
++	// Widescreen (FullDex): the most columns the software renderer adds on each side; 48 makes 256 x 144, 16:9.
++	GB_VIDEO_WIDE_MAX_EXTRA = 48,
+ 	GB_VIDEO_VERTICAL_PIXELS = 144,
+ 	GB_VIDEO_VBLANK_PIXELS = 10,
+ 	GB_VIDEO_VERTICAL_TOTAL_PIXELS = 154,
 diff --git a/include/mgba/internal/gba/io.h b/include/mgba/internal/gba/io.h
-index 2891c650c..5ec5a94a3 100644
+index 2891c65..5ec5a94 100644
 --- a/include/mgba/internal/gba/io.h
 +++ b/include/mgba/internal/gba/io.h
 @@ -59,6 +59,31 @@ enum GBAIORegisters {
@@ -51,7 +119,7 @@ index 2891c650c..5ec5a94a3 100644
  	GBA_REG_SOUND1CNT_LO = 0x060,
  	GBA_REG_SOUND1CNT_HI = 0x062,
 diff --git a/include/mgba/internal/gba/renderers/common.h b/include/mgba/internal/gba/renderers/common.h
-index ed16917b6..64861b6a3 100644
+index ed16917..64861b6 100644
 --- a/include/mgba/internal/gba/renderers/common.h
 +++ b/include/mgba/internal/gba/renderers/common.h
 @@ -10,6 +10,7 @@
@@ -83,7 +151,7 @@ index ed16917b6..64861b6a3 100644
  CXX_GUARD_END
  
 diff --git a/include/mgba/internal/gba/renderers/video-software.h b/include/mgba/internal/gba/renderers/video-software.h
-index ce918775a..54ecb4f32 100644
+index ce91877..54ecb4f 100644
 --- a/include/mgba/internal/gba/renderers/video-software.h
 +++ b/include/mgba/internal/gba/renderers/video-software.h
 @@ -40,6 +40,7 @@ struct GBAVideoSoftwareBackground {
@@ -135,7 +203,7 @@ index ce918775a..54ecb4f32 100644
  
  	// BLDCNT
 diff --git a/include/mgba/internal/gba/video.h b/include/mgba/internal/gba/video.h
-index 289689446..c80402a10 100644
+index 2896894..c80402a 100644
 --- a/include/mgba/internal/gba/video.h
 +++ b/include/mgba/internal/gba/video.h
 @@ -212,6 +212,15 @@ struct GBAVideoRenderer {
@@ -154,8 +222,226 @@ index 289689446..c80402a10 100644
  };
  
  struct GBAVideo {
+diff --git a/src/gb/core.c b/src/gb/core.c
+index fb8a40c..eba4dd5 100644
+--- a/src/gb/core.c
++++ b/src/gb/core.c
+@@ -203,6 +203,16 @@ static void _GBCoreLoadConfig(struct mCore* core, const struct mCoreConfig* conf
+ 	UNUSED(config);
+ 
+ 	struct GB* gb = core->board;
++	// Widescreen (FullDex): columns added on each side of the picture ("gb.wideExtra", 0 = off).
++	int wideExtra = 0;
++	if (mCoreConfigGetIntValue(config, "gb.wideExtra", &wideExtra)) {
++		if (wideExtra < 0) {
++			wideExtra = 0;
++		} else if (wideExtra > GB_VIDEO_WIDE_MAX_EXTRA) {
++			wideExtra = GB_VIDEO_WIDE_MAX_EXTRA;
++		}
++		((struct GBCore*) core)->renderer.wideExtra = wideExtra;
++	}
+ 	if (core->opts.mute) {
+ 		gb->audio.masterVolume = 0;
+ 	} else {
+@@ -289,6 +299,21 @@ static void _GBCoreReloadConfigOption(struct mCore* core, const char* option, co
+ 		return;
+ 	}
+ 
++	if (strcmp("gb.wideExtra", option) == 0) {
++		// Widescreen width changed while running (the window was resized): takes effect on the
++		// next line. The frontend's video buffer must already be wide enough.
++		int wideExtra;
++		if (mCoreConfigGetIntValue(config, "gb.wideExtra", &wideExtra)) {
++			if (wideExtra < 0) {
++				wideExtra = 0;
++			} else if (wideExtra > GB_VIDEO_WIDE_MAX_EXTRA) {
++				wideExtra = GB_VIDEO_WIDE_MAX_EXTRA;
++			}
++			((struct GBCore*) core)->renderer.wideExtra = wideExtra;
++		}
++		return;
++	}
++
+ 	if (strcmp("mute", option) == 0) {
+ 		if (mCoreConfigGetBoolValue(config, "mute", &core->opts.mute)) {
+ 			if (core->opts.mute) {
+@@ -385,7 +410,7 @@ static void _GBCoreBaseVideoSize(const struct mCore* core, unsigned* width, unsi
+ static void _GBCoreCurrentVideoSize(const struct mCore* core, unsigned* width, unsigned* height) {
+ 	const struct GB* gb = core->board;
+ 	if (gb && (!(gb->model & GB_MODEL_SGB) || !gb->video.sgbBorders)) {
+-		*width = GB_VIDEO_HORIZONTAL_PIXELS;
++		*width = GB_VIDEO_HORIZONTAL_PIXELS + 2 * ((const struct GBCore*) core)->renderer.wideExtra;
+ 		*height = GB_VIDEO_VERTICAL_PIXELS;
+ 	} else {
+ 		*width = SGB_VIDEO_HORIZONTAL_PIXELS;
+@@ -409,6 +434,12 @@ static size_t _GBCoreScreenRegions(const struct mCore* core, const struct mCoreS
+ 	}
+ }
+ 
++void GBCoreSetWideTile(struct mCore* core, int (*wideTile)(void* context, int x, int y, int scx, int scy, uint8_t* tile, uint8_t* attr), void* context) {
++	struct GBCore* gbcore = (struct GBCore*) core;
++	gbcore->renderer.wideTile = wideTile;
++	gbcore->renderer.wideContext = context;
++}
++
+ static void _GBCoreSetVideoBuffer(struct mCore* core, mColor* buffer, size_t stride) {
+ 	struct GBCore* gbcore = (struct GBCore*) core;
+ 	gbcore->renderer.outputBuffer = buffer;
+diff --git a/src/gb/renderers/software.c b/src/gb/renderers/software.c
+index 08e703b..b5c198e 100644
+--- a/src/gb/renderers/software.c
++++ b/src/gb/renderers/software.c
+@@ -46,7 +46,7 @@ static void _clearScreen(struct GBVideoSoftwareRenderer* renderer) {
+ 	for (y = 0; y < GB_VIDEO_VERTICAL_PIXELS; ++y) {
+ 		mColor* row = &renderer->outputBuffer[renderer->outputBufferStride * y + sgbOffset];
+ 		int x;
+-		for (x = 0; x < GB_VIDEO_HORIZONTAL_PIXELS; x += 4) {
++		for (x = 0; x < GB_VIDEO_HORIZONTAL_PIXELS + 2 * renderer->wideExtra; x += 4) {
+ 			row[x + 0] = renderer->palette[0];
+ 			row[x + 1] = renderer->palette[0];
+ 			row[x + 2] = renderer->palette[0];
+@@ -220,6 +220,9 @@ void GBVideoSoftwareRendererCreate(struct GBVideoSoftwareRenderer* renderer) {
+ 	renderer->d.highlightAmount = 0;
+ 
+ 	renderer->temporaryBuffer = 0;
++	renderer->wideExtra = 0;
++	renderer->wideTile = NULL;
++	renderer->wideContext = NULL;
+ }
+ 
+ static void GBVideoSoftwareRendererInit(struct GBVideoRenderer* renderer, enum GBModel model, bool sgbBorders) {
+@@ -668,7 +671,7 @@ static void GBVideoSoftwareRendererDrawRange(struct GBVideoRenderer* renderer, i
+ 	if (softwareRenderer->model & GB_MODEL_SGB && softwareRenderer->sgbBorders) {
+ 		sgbOffset = softwareRenderer->outputBufferStride * 40 + 48;
+ 	}
+-	mColor* row = &softwareRenderer->outputBuffer[softwareRenderer->outputBufferStride * y + sgbOffset];
++	mColor* row = &softwareRenderer->outputBuffer[softwareRenderer->outputBufferStride * y + sgbOffset + (sgbOffset ? 0 : softwareRenderer->wideExtra)];
+ 	int x = startX;
+ 	int p = 0;
+ 	switch (softwareRenderer->d.sgbRenderMode) {
+@@ -789,9 +792,120 @@ static void GBVideoSoftwareRendererDrawRange(struct GBVideoRenderer* renderer, i
+ 	}
+ }
+ 
++// Widescreen (FullDex): one side's extra columns of line y, drawn as the game's own would be if the
++// screen were wider: the background map (it is 256 wide, so it has them) and the sprites there (to
++// the left, at the X positions that wrap round, 208 to 255). Side -1: the columns left of the 160,
++// side 1: those right of it. The row buffer is borrowed and given back as it was.
++static void _drawWideSide(struct GBVideoSoftwareRenderer* r, int y, int side) {
++	int extra = r->wideExtra;
++	int base = side < 0 ? -extra : GB_VIDEO_HORIZONTAL_PIXELS;
++	if (!GBRegisterLCDCIsEnable(r->lcdc)) {
++		return;
++	}
++	uint8_t* maps = &r->d.vram[GB_BASE_MAP];
++	if (GBRegisterLCDCIsTileMap(r->lcdc)) {
++		maps += GB_SIZE_MAP;
++	}
++	if (!r->d.disableBG && (GBRegisterLCDCIsBgEnable(r->lcdc) || r->model >= GB_MODEL_CGB)) {
++		GBVideoSoftwareRendererDrawBackground(r, maps, 0, extra, r->scx - r->offsetScx + base, r->scy + y - r->offsetScy, r->d.highlightBG);
++		if (r->wideTile) {
++			// The game's own background there, where the frontend knows it.
++			int scx = r->scx - r->offsetScx, scy = r->scy - r->offsetScy;
++			int py = (scy + y) & 7;
++			uint8_t tile = 0, attr = 0;
++			int known = 0;
++			int x;
++			for (x = 0; x < extra; ++x) {
++				int px = (scx + base + x) & 7;
++				if (x == 0 || px == 0) {
++					known = r->wideTile(r->wideContext, base + x, y, scx, scy, &tile, &attr);
++				}
++				if (known < 0) {
++					r->row[x] = 0xFFFF; // (nothing there: the background colour, no sprites)
++					continue;
++				}
++				if (!known) {
++					continue;
++				}
++				uint8_t* data = r->d.vram;
++				int t = tile;
++				if (!GBRegisterLCDCIsTileData(r->lcdc)) {
++					data += 0x1000;
++					t = (int8_t) tile;
++				}
++				int p = r->d.highlightBG ? PAL_HIGHLIGHT_BG : PAL_BG;
++				int ly = py;
++				int bit = 7 - px;
++				if (r->model >= GB_MODEL_CGB) {
++					p |= GBObjAttributesGetCGBPalette(attr) * 4;
++					if (GBObjAttributesIsPriority(attr) && GBRegisterLCDCIsBgEnable(r->lcdc)) {
++						p |= OBJ_PRIORITY;
++					}
++					if (GBObjAttributesIsBank(attr)) {
++						data += GB_SIZE_VRAM_BANK0;
++					}
++					if (GBObjAttributesIsYFlip(attr)) {
++						ly = 7 - py;
++					}
++					if (GBObjAttributesIsXFlip(attr)) {
++						bit = px;
++					}
++				}
++				uint8_t lo = data[(t * 8 + ly) * 2];
++				uint8_t hi = data[(t * 8 + ly) * 2 + 1];
++				r->row[x] = p | (((hi >> bit) & 1) << 1) | ((lo >> bit) & 1);
++			}
++		}
++	} else {
++		memset(r->row, 0, (extra + 8) * sizeof(r->row[0]));
++	}
++	if (GBRegisterLCDCIsObjEnable(r->lcdc) && !r->d.disableOBJ) {
++		int16_t objOffsetX = r->objOffsetX;
++		int i;
++		for (i = 0; i < r->objMax; ++i) {
++			r->objOffsetX = objOffsetX - base;
++			GBVideoSoftwareRendererDrawObj(r, &r->obj[i], 0, extra, y);
++			if (side < 0 && r->obj[i].obj.x >= 220) { // (the games' wide patches: -44 to 211 on screen, OAM X 220 up wraps left)
++				r->objOffsetX = objOffsetX - base - 256;
++				GBVideoSoftwareRendererDrawObj(r, &r->obj[i], 0, extra, y);
++			}
++		}
++		r->objOffsetX = objOffsetX;
++	}
++	mColor* out = &r->outputBuffer[r->outputBufferStride * y + extra + base];
++	int x;
++	switch (r->d.sgbRenderMode) {
++	case 0:
++		for (x = 0; x < extra; ++x) {
++			out[x] = r->palette[r->row[x] == 0xFFFF ? 0 : r->lookup[r->row[x] & OBJ_PRIO_MASK]]; // (nothing there: the background colour)
++		}
++		break;
++	case 2:
++		for (x = 0; x < extra; ++x) {
++			out[x] = 0;
++		}
++		break;
++	case 3:
++		for (x = 0; x < extra; ++x) {
++			out[x] = r->palette[0];
++		}
++		break;
++	default:
++		break;
++	}
++}
++
+ static void GBVideoSoftwareRendererFinishScanline(struct GBVideoRenderer* renderer, int y) {
+ 	struct GBVideoSoftwareRenderer* softwareRenderer = (struct GBVideoSoftwareRenderer*) renderer;
+ 
++	if (softwareRenderer->wideExtra > 0 && !(softwareRenderer->model & GB_MODEL_SGB && softwareRenderer->sgbBorders) && softwareRenderer->outputBuffer) {
++		uint16_t kept[GB_VIDEO_HORIZONTAL_PIXELS + 8];
++		memcpy(kept, softwareRenderer->row, sizeof(kept));
++		_drawWideSide(softwareRenderer, y, -1);
++		_drawWideSide(softwareRenderer, y, 1);
++		memcpy(softwareRenderer->row, kept, sizeof(kept));
++	}
++
+ 	softwareRenderer->lastX = 0;
+ 	softwareRenderer->currentWx = 0;
+ 
 diff --git a/src/gba/core.c b/src/gba/core.c
-index 6bfc518bb..8a34e3b81 100644
+index 6bfc518..8a34e3b 100644
 --- a/src/gba/core.c
 +++ b/src/gba/core.c
 @@ -394,6 +394,18 @@ static void _GBACoreLoadConfig(struct mCore* core, const struct mCoreConfig* con
@@ -221,7 +507,7 @@ index 6bfc518bb..8a34e3b81 100644
  }
  
 diff --git a/src/gba/io.c b/src/gba/io.c
-index 658036e4c..d2b746957 100644
+index 658036e..d2b7469 100644
 --- a/src/gba/io.c
 +++ b/src/gba/io.c
 @@ -299,7 +299,18 @@ void GBAIOInit(struct GBA* gba) {
@@ -256,7 +542,7 @@ index 658036e4c..d2b746957 100644
  		return GBALoadBad(gba->cpu);
  	}
 diff --git a/src/gba/renderers/common.c b/src/gba/renderers/common.c
-index e8018928b..d8047d02b 100644
+index e801892..d8047d0 100644
 --- a/src/gba/renderers/common.c
 +++ b/src/gba/renderers/common.c
 @@ -8,6 +8,10 @@
@@ -296,7 +582,7 @@ index e8018928b..d8047d02b 100644
  			}
  			int y = GBAObjAttributesAGetY(obj.a) + offsetY;
 diff --git a/src/gba/renderers/software-mode0.c b/src/gba/renderers/software-mode0.c
-index 4aada17b0..e0abcd5f8 100644
+index 4aada17..e0abcd5 100644
 --- a/src/gba/renderers/software-mode0.c
 +++ b/src/gba/renderers/software-mode0.c
 @@ -8,12 +8,16 @@
@@ -364,7 +650,7 @@ index 4aada17b0..e0abcd5f8 100644
  	int localX;
  	int localY;
 diff --git a/src/gba/renderers/software-obj.c b/src/gba/renderers/software-obj.c
-index 186db388d..1599a6825 100644
+index 186db38..1599a68 100644
 --- a/src/gba/renderers/software-obj.c
 +++ b/src/gba/renderers/software-obj.c
 @@ -161,9 +161,8 @@ int GBAVideoSoftwareRendererPreprocessSprite(struct GBAVideoSoftwareRenderer* re
@@ -380,7 +666,7 @@ index 186db388d..1599a6825 100644
  	unsigned align = GBAObjAttributesAIs256Color(sprite->a) && !GBARegisterDISPCNTIsObjCharacterMapping(renderer->dispcnt);
  	unsigned charBase = (GBAObjAttributesCGetTile(sprite->c) & ~align) * 0x20;
 diff --git a/src/gba/renderers/software-private.h b/src/gba/renderers/software-private.h
-index 4f7e9f8d6..f314e7983 100644
+index 4f7e9f8..f314e79 100644
 --- a/src/gba/renderers/software-private.h
 +++ b/src/gba/renderers/software-private.h
 @@ -171,8 +171,9 @@ static inline void _compositeNoBlendNoObjwin(struct GBAVideoSoftwareRenderer* re
@@ -407,7 +693,7 @@ index 4f7e9f8d6..f314e7983 100644
  		localX = -(inY % mosaicV) * background->dmx;                                                                  \
  		localY = -(inY % mosaicV) * background->dmy;                                                                  \
 diff --git a/src/gba/renderers/video-software.c b/src/gba/renderers/video-software.c
-index c5bc37b18..64d9fa160 100644
+index c5bc37b..64d9fa1 100644
 --- a/src/gba/renderers/video-software.c
 +++ b/src/gba/renderers/video-software.c
 @@ -48,7 +48,7 @@ static void _updatePalettes(struct GBAVideoSoftwareRenderer* renderer);
@@ -946,30 +1232,3 @@ index c5bc37b18..64d9fa160 100644
  			}
  			renderer->spriteCyclesRemaining -= sprite->cycles;
  		}
-diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 2fc642f18..a4814475b 100644
---- a/CMakeLists.txt
-+++ b/CMakeLists.txt
-@@ -256,7 +256,10 @@ if(APPLE)
- 		add_link_options(LINKER:-no_warn_duplicate_libraries)
- 	endif()
- 
--	if(NOT CMAKE_SYSTEM_VERSION VERSION_LESS "10.0") # Darwin 10.x is Mac OS X 10.6
-+	# A Mac build with no target of its own stays at 10.6, as mGBA has long built.
-+	# An iPhone build (or any build that already chose a target) must keep it:
-+	# 10.6 is not an iOS version, and the compile would be rejected.
-+	if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS" AND NOT CMAKE_OSX_DEPLOYMENT_TARGET AND NOT CMAKE_SYSTEM_VERSION VERSION_LESS "10.0")
- 		set(CMAKE_OSX_DEPLOYMENT_TARGET "10.6")
- 	endif()
- 	# Not supported until Xcode 9
-@@ -273,7 +276,9 @@ if(NOT HAIKU AND NOT MSVC AND NOT PSP2)
- endif()
- list(APPEND OS_LIB ${M_LIBRARY})
- 
--if(APPLE OR CMAKE_C_COMPILER_ID STREQUAL "GNU" AND BUILD_LTO)
-+# iOS keeps the flags the app already chose. AND binds tighter than OR, so this
-+# is "Apple, and not iOS, or GCC with LTO".
-+if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS" OR CMAKE_C_COMPILER_ID STREQUAL "GNU" AND BUILD_LTO)
- 	set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -flto")
- 	set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -flto")
- endif()
