@@ -12,8 +12,13 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#ifndef FULLDEX_NO_MELONDS
 #include "NDS.h"
 #include "GPU2D_Soft.h"
+#else
+// (A program with no melonDS, the native game on Android: its own 2D engine's state goes to GrabEngine.)
+namespace melonDS { class NDS; }
+#endif
 #include "GPU3D_Wide.h"
 #include "merged.h"
 
@@ -56,49 +61,65 @@ public:
         melonDS::u16 lineScrollCopy[192][4][2];
         melonDS::u16 lineBlendCopy[192][3];
         melonDS::u8 palCopy[0x400], oamCopy[0x400];
+        // (GrabEngine: the engine's VRAM where it is, each a power of two in size)
+        const uint8_t* bgDirect = nullptr;
+        const uint8_t* objDirect = nullptr;
+        melonDS::u32 bgDirectSize = 0, objDirectSize = 0;
 
         melonDS::u16 Bg16(melonDS::u32 a) const
         {
+#ifndef FULLDEX_NO_MELONDS
             if (nds) return unitNum == 0 ? nds->GPU.ReadVRAM_ABG<melonDS::u16>(a) : nds->GPU.ReadVRAM_BBG<melonDS::u16>(a);
+#endif
             melonDS::u16 v;
-            memcpy(&v, &bgVram[a & (bgVram.size() - 1) & ~1u], 2);
+            if (bgDirect) memcpy(&v, &bgDirect[a & (bgDirectSize - 1) & ~1u], 2);
+            else memcpy(&v, &bgVram[a & (bgVram.size() - 1) & ~1u], 2);
             return v;
         }
         melonDS::u8 Bg8(melonDS::u32 a) const
         {
+#ifndef FULLDEX_NO_MELONDS
             if (nds) return unitNum == 0 ? nds->GPU.ReadVRAM_ABG<melonDS::u8>(a) : nds->GPU.ReadVRAM_BBG<melonDS::u8>(a);
+#endif
+            if (bgDirect) return bgDirect[a & (bgDirectSize - 1)];
             return bgVram[a & (bgVram.size() - 1)];
         }
         melonDS::u8 Obj8(melonDS::u32 a) const
         {
+#ifndef FULLDEX_NO_MELONDS
             if (nds) return nds->GPU.ReadVRAM_OBJ<melonDS::u8>(a);
+#endif
+            if (objDirect) return objDirect[a & (objDirectSize - 1)];
             return objVram[a & (objVram.size() - 1)];
         }
     };
 
-    // Builds the picture for a view `extend` base pixels wider than the screen on each side.
-    // `world` is the widescreen 3D picture across the whole view (`viewWidth` base pixels),
-    // if there is one: beside the screen the 3D parts of the battle come from it (the grass
-    // sweeping past as a battle opens, a Pokémon or trainer crossing the edge). Returns
-    // false (and the battle is drawn as before) if the top screen is not built the way
-    // described above.
-    bool Build(melonDS::NDS& nds, const ScreenImage& top, int extend, const WideImage* world, float viewWidth, WideImage& out, int unitNum)
+    // A 2D engine's frame as a program with no melonDS has it (GrabEngine): its registers, its
+    // memory, and what each of its lines was drawn with. All of it stays put until Render.
+    struct Engine
     {
-        if (!Grab(nds, top, extend, world, viewWidth, unitNum, false)) return false;
-        Render(out);
-        return true;
-    }
+        unsigned frame = 0;
+        melonDS::u32 dispcnt = 0;
+        melonDS::u16 bgcnt[4] = {};
+        melonDS::u8 winOut = 0;             // WINOUT's outside byte
+        const uint8_t* bgVram = nullptr;    // the background VRAM as the engine sees it (512 or 128 KB)
+        const uint8_t* objVram = nullptr;   // and the sprites' (256 or 128 KB)
+        melonDS::u32 bgVramSize = 0, objVramSize = 0;
+        const melonDS::u8* objPrio = nullptr;
+        const melonDS::u16 (*lineScroll)[4][2] = nullptr;
+        const melonDS::u16 (*lineBlend)[3] = nullptr;
+        const melonDS::u8* pal = nullptr;   // BG at 0, sprites at 0x200
+        const melonDS::u8* oam = nullptr;
+    };
 
-    // The two halves of Build. Grab returns false if the top screen is not a battle's (Render
-    // must then not be called); the capture stays valid until the next Grab.
-    bool Grab(melonDS::NDS& nds, const ScreenImage& top, int extend, const WideImage* world, float viewWidth, int unitNum, bool keep)
+    // The layers beside the screen (Grab, GrabEngine): false if the top screen is not a battle's.
+    // `bg16` reads the engine's background VRAM.
+    template <typename ReadBg16>
+    bool FindLayers(melonDS::u32 dispcnt, const melonDS::u16* bgcnt, melonDS::u8 winOut, const ScreenImage& top, int extend,
+                    float viewWidth, int unitNum, ReadBg16 bg16)
     {
         using namespace melonDS;
         Capture& C = Cap;
-        GrabFrame.store(nds.NumFrames, std::memory_order_relaxed);
-        if (extend <= 0 || !top.flags) return false;
-        const GPU2D::Unit& unit = unitNum == 0 ? nds.GPU.GPU2D_A : nds.GPU.GPU2D_B;
-        const u32 dispcnt = unit.DispCnt;
         if ((dispcnt & 7) != 0 || ((dispcnt >> 16) & 3) != 1) return false; // all text layers, normal display
 
         if ((dispcnt & (1u << 30))) return false;                   // extended palettes: not handled
@@ -109,13 +130,13 @@ public:
         // With windows on, the area beside the screen is outside them all, and shows only what
         // the game lets through there (a move's effect is shown through a window shaped like
         // the Pokémon, with its background hidden elsewhere).
-        const u8 shown = (dispcnt & 0xE000) ? unit.WinCnt[2] : 0x3F;
+        const u8 shown = (dispcnt & 0xE000) ? winOut : 0x3F;
         Layer* layers = C.layers;
         int nLayers = 0;
         for (int prio = 0; prio < 4; prio++)
             for (int b = 0; b < 4; b++)
             {
-                const u16 cnt = unit.BGCnt[b];
+                const u16 cnt = bgcnt[b];
                 if (!(dispcnt & (0x100 << b)) || !(shown & (1 << b)) || (b == 0 && (dispcnt & 8)) || (cnt & 3) != prio || !(cnt & 0x4000)) continue;
                 Layer& l = layers[nLayers++];
                 l.num = b;
@@ -193,7 +214,7 @@ public:
                     for (int tx = 0; tx < 32; tx++)
                     {
                         const u32 a = l.mapBase + (half + ((ty >> 5) << 1)) * 0x800 + ((ty & 31) * 32 + tx) * 2;
-                        const u16 e = unitNum == 0 ? nds.GPU.ReadVRAM_ABG<u16>(a) : nds.GPU.ReadVRAM_BBG<u16>(a);
+                        const u16 e = bg16(a);
                         if (ty == 0 && tx == 0) first[half] = e;
                         else if (e != first[half]) one[half] = false;
                         bool known = false;
@@ -213,11 +234,41 @@ public:
         C.extend = extend;
         C.viewWidth = viewWidth;
         C.dispcnt = dispcnt;
-        for (int b = 0; b < 4; b++) C.bgcnt[b] = unit.BGCnt[b];
+        for (int b = 0; b < 4; b++) C.bgcnt[b] = bgcnt[b];
         C.shown = shown;
         C.nLayers = nLayers;
         C.windowLayers = windowLayers;
         C.layerMask = layerMask;
+        return true;
+    }
+
+    // Builds the picture for a view `extend` base pixels wider than the screen on each side.
+    // `world` is the widescreen 3D picture across the whole view (`viewWidth` base pixels),
+    // if there is one: beside the screen the 3D parts of the battle come from it (the grass
+    // sweeping past as a battle opens, a Pokémon or trainer crossing the edge). Returns
+    // false (and the battle is drawn as before) if the top screen is not built the way
+    // described above.
+#ifndef FULLDEX_NO_MELONDS
+    bool Build(melonDS::NDS& nds, const ScreenImage& top, int extend, const WideImage* world, float viewWidth, WideImage& out, int unitNum)
+    {
+        if (!Grab(nds, top, extend, world, viewWidth, unitNum, false)) return false;
+        Render(out);
+        return true;
+    }
+
+    // The two halves of Build. Grab returns false if the top screen is not a battle's (Render
+    // must then not be called); the capture stays valid until the next Grab.
+    bool Grab(melonDS::NDS& nds, const ScreenImage& top, int extend, const WideImage* world, float viewWidth, int unitNum, bool keep)
+    {
+        using namespace melonDS;
+        Capture& C = Cap;
+        GrabFrame.store(nds.NumFrames, std::memory_order_relaxed);
+        if (extend <= 0 || !top.flags) return false;
+        const GPU2D::Unit& unit = unitNum == 0 ? nds.GPU.GPU2D_A : nds.GPU.GPU2D_B;
+        C.bgDirect = C.objDirect = nullptr;
+        if (!FindLayers(unit.DispCnt, unit.BGCnt, unit.WinCnt[2], top, extend, viewWidth, unitNum,
+                        [&](u32 a) { return unitNum == 0 ? nds.GPU.ReadVRAM_ABG<u16>(a) : nds.GPU.ReadVRAM_BBG<u16>(a); }))
+            return false;
         // The palettes, the scroll, the blending and the sprites the frame was drawn with
         // (the game changes them for the next one before this runs; with the current ones the
         // sides of the view would be a frame ahead of the screen in a fade).
@@ -264,9 +315,9 @@ public:
         const u32 bgSize = unitNum == 0 ? 512 * 1024 : 128 * 1024, objSize = unitNum == 0 ? 256 * 1024 : 128 * 1024;
         C.bgVram.resize(bgSize);
         bool page[32] = {};
-        for (int i = 0; i < nLayers; i++)
+        for (int i = 0; i < C.nLayers; i++)
         {
-            const Layer& l = layers[i];
+            const Layer& l = C.layers[i];
             auto mark = [&](u32 from, u32 len) {
                 for (u32 a = from & ~0x3FFFu; a < from + len; a += 0x4000) page[(a & (bgSize - 1)) >> 14] = true;
             };
@@ -329,6 +380,35 @@ public:
                         [&](u32 a) { return nds.GPU.ReadVRAM_OBJ<u32>(objBase + a); }, p << 14);
             }
         }
+        return true;
+    }
+
+#endif // FULLDEX_NO_MELONDS
+
+    // Grab for a program with no melonDS: the engine's frame as it drew it (no copies: Render
+    // must run before the engine draws again).
+    bool GrabEngine(const Engine& e, const ScreenImage& top, int extend, const WideImage* world, float viewWidth, int unitNum)
+    {
+        Capture& C = Cap;
+        GrabFrame.store(e.frame, std::memory_order_relaxed);
+        if (extend <= 0 || !top.flags || !e.bgVram || !e.objVram || !e.objPrio || !e.lineScroll || !e.lineBlend || !e.pal || !e.oam)
+            return false;
+        C.nds = nullptr;
+        C.bgDirect = e.bgVram;
+        C.bgDirectSize = e.bgVramSize;
+        C.objDirect = e.objVram;
+        C.objDirectSize = e.objVramSize;
+        if (!FindLayers(e.dispcnt, e.bgcnt, e.winOut, top, extend, viewWidth, unitNum, [&](melonDS::u32 a) { return C.Bg16(a); }))
+            return false;
+        C.wideEntry = false;   // (no 3D drawn wider for the opening: see GPU3D_Wide.h's BattleEntryWidth)
+        C.world = world ? *world : WideImage();
+        C.pixels = top.pixels;
+        C.flags = top.flags;
+        C.objPrio = e.objPrio;
+        C.lineScroll = e.lineScroll;
+        C.lineBlend = e.lineBlend;
+        C.pal = e.pal;
+        C.oam = e.oam;
         return true;
     }
 
