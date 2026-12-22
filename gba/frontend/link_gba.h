@@ -58,7 +58,7 @@ struct Link
         opts.audioBuffers = 4096;
         mCoreConfigLoadDefaults(&other->config, &opts);
         mCoreConfigSetDefaultValue(&other->config, "idleOptimization", "detect");
-        mCoreLoadConfig(other);
+        mCoreLoadForeignConfig(other, &other->config); // (not the mGBA program's config.ini: main.cpp)
         video.assign(240 * 160, 0xFF000000u);
         other->setVideoBuffer(other, video.data(), 240);
         other->setAudioBufferSize(other, 4096);

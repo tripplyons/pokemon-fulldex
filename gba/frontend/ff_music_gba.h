@@ -643,7 +643,7 @@ private:
         opts.sampleRate = 48000;
         opts.audioBuffers = 4096;
         mCoreConfigLoadDefaults(&c->core->config, &opts);
-        mCoreLoadConfig(c->core);
+        mCoreLoadForeignConfig(c->core, &c->core->config); // (not the mGBA program's config.ini: main.cpp)
         c->video.assign((size_t)1024 * 512, 0); // (never looked at; room for any width the core draws)
         c->core->setVideoBuffer(c->core, c->video.data(), 1024);
         c->core->setAudioBufferSize(c->core, 4096);

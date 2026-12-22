@@ -1727,7 +1727,9 @@ struct App
             fprintf(stderr, "[gba] wide columns each side at the start: %d (ASPECT RATIO %s, window %dx%d, patch %s)\n", wideExtra, set.Get("widescreen").c_str(), ow, oh, noPatch ? "none" : "on");
         }
         mCoreConfigSetIntValue(&core->config, gb ? "gb.wideExtra" : "gba.wideExtra", wideExtra);
-        mCoreLoadConfig(core);
+        // (Not mCoreLoadConfig: it reads the config.ini of the mGBA program, if the player has that too, and first
+        // clears every value set above, so the game lost its widescreen; its mute, volume, BIOS or model came with it.)
+        mCoreLoadForeignConfig(core, &core->config);
         core->setVideoBuffer(core, video.data(), MaxW);
         core->setAudioBufferSize(core, 4096);
         // (A Game Boy game in widescreen: its people logic widened (wide-patches/<game>-wide.ips, made from
