@@ -321,6 +321,12 @@ patch("libraries/sim/src/sim_main.cpp", "      SDL_WINDOW_SHOWN | SDL_WINDOW_OPE
 
 
 
+# The rest hooks into the Mac kit's libntr: its pause menu, and an iPhone's save states. The Android kit built from source
+# (tools/android/native) has FullDex's menu built in and no save states, so it is done here.
+if '#include "native_menu.h"' in rd(os.path.join(L, "libraries/sim/src/sim_gui.cpp")):
+    print("sim_gui.cpp: the kit's own menu kept")
+    sys.exit(0)
+
 # --- sim_gui.cpp: FullDex's own pause menu (the app's: fdx_ntr_pause, in the eidos kit's host), when the program
 # this game is played in has it (FullDex for iPhone and Android); else libntr's own list as before
 FDXPAUSE = r'''

@@ -335,6 +335,32 @@ int main() {
                     continue
                 self.assertNotIn(mi, mj, f"patch_sim_main_cpp mark collision: {mi!r} (L{li}) in {mj!r} (L{lj})")
 
+    def test_android_kit_keeps_its_own_menu(self):
+        # ntr_ios.py's last hooks need the Mac kit's pause menu, which the Android kit replaces with native_menu.h: with
+        # that menu the script has to end before them. A libntr of marks alone stands in: a hook whose mark is there is done.
+        import ast
+        script = ROOT / "tools/mac/ntr_ios.py"
+        source = script.read_text(encoding="utf-8")
+        menu = '#include "native_menu.h"'
+        self.assertIn(menu, (ROOT / "tools/android/native/build_android_ntr_kit.py").read_text(encoding="utf-8"))
+        hooks = [n.value for n in ast.parse(source).body if isinstance(n, ast.Expr) and isinstance(n.value, ast.Call)
+                 and getattr(n.value.func, "id", "") == "patch"]
+        shared = source[:source.index("\nFDXPAUSE = ")].count("\n")
+        files = {}
+        for hook in hooks:
+            files.setdefault(hook.args[0].value, []).extend([hook.args[3].value] if hook.lineno <= shared else [])
+        for own in (True, False):
+            with self.subTest(own_menu=own), tempfile.TemporaryDirectory() as work:
+                for rel, marks in files.items():
+                    path = Path(work) / rel
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text("\n".join(marks + ["FULLDEX_TOUCHPAD"] + [menu] * (own and rel.endswith("sim_gui.cpp"))))
+                done = subprocess.run([sys.executable, str(script), work], capture_output=True, text=True)
+                if own:
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                else:  # (the Mac kit's hooks still run, and still fail loudly without their menu)
+                    self.assertIn("FD_MenuDraw", done.stderr)
+
     def test_eidos_host_patch_hunks_valid(self):
         import re
         lines = (ROOT / "tools/android/native/eidos/host.patch").read_text().splitlines()
