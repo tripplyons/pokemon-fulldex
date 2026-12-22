@@ -58,6 +58,21 @@ int main()
     std::fill_n(obj, sizeof(obj), 0x11);
     palette[257] = 31;
 
+    // A cold restore has no preceding frames to advance the opponent's slide.
+    for (const char* menu : {"battle-cmd", "battle-moves"})
+    {
+        clear();
+        battle.ObserveBattleMenu(menu);
+        assert(!battle.Opening());
+        pixels[56 * 256 + 192] = 0x00FF00;
+        flags[56 * 256 + 192] = 0x5F; // opaque 3D opponent
+        draw(6001);
+        assert(!at(192, 56) && at(192 + extra, 56) == 0x00FF00);
+        battle.Reset();
+    }
+    battle.ObserveBattleMenu("battle");
+    assert(battle.Opening());
+
     // The first visible trainer rows lie outside the DS. One flat sky
     // stripe through the sprite must not erase the corresponding row.
     clear();

@@ -1441,6 +1441,17 @@ public:
 
     bool Opening() const { return !Opened.load(std::memory_order_relaxed); }
 
+    // Save states contain the game, but not our history of the opening slide.
+    // By the first command or move selection the opponent is already in place.
+    void ObserveBattleMenu(const char* scene)
+    {
+        if (scene && (!strcmp(scene, "battle-cmd") || !strcmp(scene, "battle-moves")))
+        {
+            Glide = 1;
+            Opened = true;
+        }
+    }
+
     // Between battles: the next one opens with the wild Pokémon in its place on the screen.
     void Reset()
     {

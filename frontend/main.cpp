@@ -15568,6 +15568,7 @@ int main(int argc, char** argv)
             // A battle on a wide view: the screen widened (battlewide.h) instead of the bars.
             if (scene.edgeFill && cfg.wide && !opt.noWide)
             {
+                if (!funcWatchOn) battleWide.ObserveBattleMenu(scene.name);
                 WideImage world;
                 if (wideFrames > 3 && melonDS::Wide.Front)
                 {
