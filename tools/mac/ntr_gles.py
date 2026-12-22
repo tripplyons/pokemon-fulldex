@@ -27,18 +27,15 @@ GLES_H = r'''// simulator/sim_gles.h -- libntr on OpenGL ES 3.0 (SIM_GLES: FullD
 #define SIM_GLES_H
 #if defined(SIM_GLES)
 
-// (OpenGL ES 3.0 has no glProgramUniform*: track the current program through glUseProgram to avoid per-uniform glGetIntegerv)
-#ifdef __cplusplus
-extern "C" {
-#endif
-__attribute__((weak)) GLuint g_sim_gles_prog = 0;
-#ifdef __cplusplus
-}
-#endif
+// (OpenGL ES 3.0 has no glProgramUniform*: the program made current for the call, then the one before again. The current
+// program is noted as glUseProgram sets it, so OpenGL ES is not asked for it at every call. Code with its
+// own OpenGL pointers must put the program back when it is done, as FullDex's does. Hidden: a game's own, not shared
+// with the next game's library.)
+__attribute__((weak, visibility("hidden"))) GLuint g_sim_gles_prog = 0;
 static inline void sim_gles_use_program(GLuint p) { g_sim_gles_prog = p; glad_glUseProgram(p); }
 #undef glUseProgram
 #define glUseProgram sim_gles_use_program
-#define SIM_GLES_ON(_p) GLuint _c = g_sim_gles_prog; if (_c != (_p)) glad_glUseProgram(_p)
+#define SIM_GLES_ON(_p) const GLuint _c = g_sim_gles_prog; if (_c != (_p)) glad_glUseProgram(_p)
 #define SIM_GLES_OFF(_p) if (_c != (_p)) glad_glUseProgram(_c)
 static inline void sim_gles_pu1i(GLuint p, GLint l, GLint v) { SIM_GLES_ON(p); glUniform1i(l, v); SIM_GLES_OFF(p); }
 static inline void sim_gles_pu1f(GLuint p, GLint l, GLfloat v) { SIM_GLES_ON(p); glUniform1f(l, v); SIM_GLES_OFF(p); }
@@ -70,6 +67,7 @@ static inline void sim_gles_pu4fv(GLuint p, GLint l, GLsizei n, const GLfloat *v
 // OpenGL ES 3.0 has them: loaded after gladLoadGLLoader)
 static inline void SIM_GlesLoad(void *(*load)(const char *))
 {
+    g_sim_gles_prog = 0; // (a new context has no program)
 #define SIM_GLES_LOAD(_f) if (!glad_##_f) glad_##_f = (decltype(glad_##_f))load(#_f)
     SIM_GLES_LOAD(glGenSamplers); SIM_GLES_LOAD(glDeleteSamplers); SIM_GLES_LOAD(glBindSampler);
     SIM_GLES_LOAD(glSamplerParameteri); SIM_GLES_LOAD(glSamplerParameterf); SIM_GLES_LOAD(glVertexAttribDivisor);
