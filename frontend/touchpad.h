@@ -169,7 +169,8 @@ struct TouchPad
                 const float slack = std::min(w, h) * 0.02f;
                 if (fabsf(x - b.x) <= b.w / 2 + slack && fabsf(y - b.y) <= b.h / 2 + slack) return b.pad;
             }
-            else if ((x - b.x) * (x - b.x) + (y - b.y) * (y - b.y) <= b.r * b.r * 1.3f) return b.pad;
+            // The outer disc or ring ends at r. Leave taps beyond it to the DS screen.
+            else if ((x - b.x) * (x - b.x) + (y - b.y) * (y - b.y) <= b.r * b.r) return b.pad;
         }
         float dx = x - dpadX, dy = y - dpadY;
         if (!dpadHidden && dx * dx + dy * dy <= dpadR * dpadR * 1.2f) return DPAD;
