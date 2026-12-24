@@ -58,6 +58,39 @@ int main()
         for (int x = 0; x < 256; x++)
             fl[y * 256 + x] = y == 144 || x < 2 || x > 253 ? LAYER_BG0 : LAYER_BG1, px[y * 256 + x] = y < 147 || y > 188 ? 0x404040 : x < 10 || x > 234 || y < 150 || y > 185 ? 0x606068 : 0xF8F8F8;
     assert(!HgssWide::OverBox(none, LAYER_BG1, 100, 144) && !HgssWide::OverBox(none, LAYER_BG1, 255, 150));
+    // A sprite in the box's first row only, clear above its frame, is the picture behind it (the light on the first Pokemon):
+    // left out of the wider box, not moved to its right end as a gauge is.
+    for (int x = 60; x < 196; x++) fl[144 * 256 + x] = LAYER_OBJ;
+    {
+        Scene sc;
+        assert(HgssWide::WidenBox(sc, screens, 0, 341.33f));
+        for (const Element& e : sc.items) assert(e.sh > 1 && (e.drop & LAYER_OBJ));
+    }
+    // A question's answers: each button's rows reach under the next, so that no line of the world shows between them.
+    {
+        std::vector<uint32_t> ap(256 * 192, 0x28DB92);
+        std::vector<uint8_t> af(256 * 192, LAYER_BG3);
+        for (int top : { 27, 75, 123 })
+            for (int y = top; y < top + 42; y++)
+                for (int x = 3; x < 253; x++)
+                {
+                    ap[y * 256 + x] = x >= 16 && x < 90 && y >= top + 15 && y < top + 27 ? 0x414141 : 0xFBFBFB;
+                    af[y * 256 + x] = LAYER_BG0;
+                }
+        const ScreenImage bars = { ap.data(), af.data() };
+        HgssWide::Answers answers;
+        Scene sc;
+        assert(HgssWide::FindAnswers(bars, answers) && answers.n == 3);
+        HgssWide::AddAnswers(sc, answers, 341.33f);
+        assert(sc.items.size() == 30);
+        for (int i = 0; i < 30; i += 10)
+        {
+            const Element &head = sc.items[i], &middle = sc.items[i + 3], &foot = sc.items[i + 7];
+            assert(head.dy + head.sh == middle.dy + 1 && middle.dy + middle.sh == foot.dy + 1);
+            assert(foot.sy + foot.sh == 27 + 48 * (i / 10) + 42); // (nothing past the button itself)
+            assert(i == 20 || foot.dy + foot.sh < sc.items[i + 10].dy);
+        }
+    }
     // A double battle's targets: a press in the middle of each button is in that button's box on the touch screen.
     for (float width : { 307.2f, 341.33f, 448.0f })
     {
@@ -109,7 +142,7 @@ int main()
                 const Element &left = sc.items[i], &right = sc.items[i + 1];
                 const float x0 = left.dx, x1 = right.dx + right.sw, y0 = left.dy, y1 = left.dy + left.sh;
                 assert(x0 >= 128 - width / 2 && x1 <= 128 + width / 2 && y0 >= 0 && y1 <= 144);
-                assert(left.sw >= 63 && std::abs(left.dx + left.sw - right.dx) < 0.01f); // the whole word; no gap
+                assert(left.sw >= 63 && std::abs(left.dx + left.sw - 1 - right.dx) < 0.01f); // the whole word; no gap, at any size
                 // A press anywhere on it is in the game's own button.
                 int found = -1;
                 for (float fx : { 0.05f, 0.5f, 0.95f })

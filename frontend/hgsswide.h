@@ -121,6 +121,9 @@ inline bool WidenBox(Scene& sc, const ScreenImage* screens, int screen, float vi
     for (int r = kBoxTop; r < kBoxTop + 24; r++)
         for (int x = 0; x < 256; x++)
             if (OverBox(s, layer, x, r)) { over = std::min(over, x); end = std::max(end, x + 1); foot = r + 1; }
+    // (Only in the box's first row, clear above its frame: the picture behind it, the light on the first Pokemon.)
+    const bool behind = foot == kBoxTop + 1;
+    if (behind) over = 256;
     for (int x = kBoxR - 1; x > (over < 256 ? kBoxL + 8 : 200); x--)
         if (bare(x)) { plain = x; break; }
     if (bare(kBoxR - 1) && !bare(218))
@@ -130,7 +133,7 @@ inline bool WidenBox(Scene& sc, const ScreenImage* screens, int screen, float vi
             if (run == 7) { cut = x + 7; plain = x + 3; break; }
         }
     auto add = [&](Element e) {
-        e.drop = layer ? (uint8_t)(0x7F & ~(layer | LAYER_OBJ)) : (uint8_t)LAYER_3D;
+        e.drop = layer ? (uint8_t)(0x7F & ~(layer | (behind ? 0 : LAYER_OBJ))) : (uint8_t)LAYER_3D;
         sc.items.push_back(e);
     };
     const float x0 = L + cut, gap = viewWidth - 256;
@@ -259,13 +262,14 @@ inline void AddAnswers(Scene& sc, const Answers& a, float viewWidth)
         const int rows[3][2] = { { a.y0[i], a.y0[i] + corner }, { top(i), foot(i) }, { a.y1[i] - corner, a.y1[i] } };
         for (const auto& r : rows)
         {
-            const int h = r[1] - r[0];
+            // (A row more than each part's own, under the next: at a size between whole pixels they do not quite meet.)
+            const int h = r[1] - r[0] + (&r != &rows[2]);
             auto add = [&](Element e) { e.drop = LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP; sc.items.push_back(e); };
             add(Across(Crop(1, kAnswerPlain, r[0], 1, h), x + end - 0.25f, y, w - 2 * end + 0.5f));
             add(At(Crop(1, a.x0, r[0], end, h), x, y));
             add(At(Crop(1, a.x1 - end, r[0], end, h), x + w - end, y));
             if (&r == &rows[1]) add(At(Crop(1, a.lx0, r[0], a.lx1 - a.lx0, h), x + (w - word) / 2, y));
-            y += h;
+            y += r[1] - r[0];
         }
         y += gap;
     }
@@ -324,7 +328,7 @@ inline bool AddGrid(Scene& sc, const ScreenImage& s, float viewWidth)
         const Cell& c = cells[i];
         const float cx = x + c.col * (w + gap), cy = top + c.row * (high + gap);
         auto add = [&](Element e) { e.drop = LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP; sc.items.push_back(e); };
-        add(At(Crop(1, c.x0, c.y0, w - end, c.y1 - c.y0), cx, cy));
+        add(At(Crop(1, c.x0, c.y0, w - end + 1, c.y1 - c.y0), cx, cy)); // (a column more, under the next piece)
         add(At(Crop(1, c.x1 - end, c.y0, end, c.y1 - c.y0), cx + w - end, cy));
     }
     return true;
@@ -667,22 +671,15 @@ inline Scene Box(const ScreenImage* screens, float viewWidth)
     return sc;
 }
 
-// The choice of the first Pokemon: the professor's table goes on to the right edge (mirrored: the picture is a
-// table across the screen) under the tray of Poke Balls, and his words across the view.
+// The choice of the first Pokemon: the stage it stands on goes on level from the picture's last column to the right
+// edge, under the tray of Poke Balls, and the professor's words go across the view.
 inline void StarterTable(Scene& sc, const ScreenImage* screens, float viewWidth)
 {
     const float R = ViewR(viewWidth);
-    float x = sc.items[0].dx + 256;
+    const float x = sc.items[0].dx + 256;
     // (Round his words' box: the picture's first column, left of it.)
     sc.items.push_back(Across(Crop(0, 0, 144, 1, 48), x, 144, R - x + 1));
-    for (bool flip = true; x < R; flip = !flip)
-    {
-        const int w = std::min(256, (int)std::ceil(R - x) + 1);
-        Element more = At(Crop(0, flip ? 256 - w : 0, 0, w, 144), x, 0);
-        more.flipX = flip;
-        sc.items.push_back(more);
-        x += w;
-    }
+    sc.items.push_back(Across(Crop(0, 255, 0, 1, 144), x, 0, R - x + 1));
     WidenBox(sc, screens, 0, viewWidth);
 }
 
