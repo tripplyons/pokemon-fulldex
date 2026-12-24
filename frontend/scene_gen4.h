@@ -813,6 +813,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
             if (screens[1].pixels)
                 sc.items.insert(sc.items.begin(), FillRect(128 - viewWidth / 2 - 1, -1, (int)std::ceil(viewWidth) + 3, 194,
                                                            screens[1].pixels[100 * 256 + 4] & 0xFFFFFF));
+            if (appActive("GearMap")) HgssWide::CaseToEdges(sc, viewWidth); // (over it, the case's own stripes)
         }
             sc.bgScreen = 0;
             sc.bgX = 128;
@@ -833,8 +834,8 @@ struct Gen4ScenePicker : Gen4PickerEnv
             only("call", 0);
             HgssWide::CaseToEdges(sc, viewWidth);
         }
-        else if (appActive("GearPhone"))
-            // The clock and call text from the other screen above the contact list.
+        else if (appActive("GearPhone") || appActive("GearConfigure"))
+            // The clock and call text from the other screen above the contact list, or the choice of the case's look.
         {
             sc = Stack("phone", { Crop(0, 0, 16, 256, 58), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
             HgssWide::CaseToEdges(sc, viewWidth);
@@ -1010,6 +1011,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
             sc.bgScreen = 1;
             sc.bgX = 6;
             sc.bgY = 100;
+            HgssWide::CaseToEdges(sc, viewWidth);
         }
         else if (std::any_of(std::begin(probeChoice), std::end(probeChoice), probeActive))
         {

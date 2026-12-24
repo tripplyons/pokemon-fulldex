@@ -4872,7 +4872,13 @@ int main(int argc, char** argv)
                 // questions the game draws two small boxes in the buttons' colours beyond that
                 // (x 210-226), and its lines end before them.
                 const float bandY = 144, bandH = 48, viewL = 128 - viewWidth / 2;
-                const float s = 20.5f / 56, bw = 240 * s, bh = 56 * s, rowGap = 2, pad = 3;
+                // (HeartGold and SoulSilver on a wide view: as small, the words at their own size.)
+                const bool small = HgssWide::RowLayout(pt.on, viewWidth);
+                const HgssWide::SmallButton answers[2] = { { 8, 40, 240, 56, 61 }, { 8, 112, 240, 56, 133 } };
+                float widest = 240 * 20.5f / 56;
+                for (int i = 0, a = 0, z = 0; small && i < 2; i++)
+                    if (HgssWide::WordOf(screens[1], answers[i], answers[i].ly, HgssWide::kWordH, a, z)) widest = std::max(widest, z - a + 11.0f);
+                const float s = 20.5f / 56, bw = std::min(widest, 112.0f), bh = 56 * s, rowGap = 2, pad = 3;
                 const int edgeW = 10;
                 const float room = viewWidth - (bw + 2 * pad) - edgeW;
                 // (The text's last column, its dark letters in the box's two lines. A line longer
@@ -4912,9 +4918,14 @@ int main(int argc, char** argv)
                 boxEdge.flipX = true;
                 sc.items.push_back(boxEdge);
                 const float x = viewR - pad - bw, y1 = bandY + (bandH - 2 * bh - rowGap) / 2;
-                put(8, 40, 240, 56, x, y1, s);
-                put(8, 112, 240, 56, x, y1 + bh + rowGap, s);
-                for (size_t k = sc.items.size() - 2; k < sc.items.size(); k++)
+                if (small)
+                    for (int i = 0; i < 2; i++) HgssWide::AddButton(sc, screens[1], answers[i], x, y1 + i * (bh + rowGap), bw, bh);
+                else
+                {
+                    put(8, 40, 240, 56, x, y1, s);
+                    put(8, 112, 240, 56, x, y1 + bh + rowGap, s);
+                }
+                for (size_t k = sc.items.size() - 2; !small && k < sc.items.size(); k++)
                 {
                     // (The background as left of the buttons. Only within 2 pixels of the cut:
                     // the outline's light inner line, 2 pixels in, is the same white.)
@@ -4931,6 +4942,8 @@ int main(int argc, char** argv)
                 for (size_t k = sc.items.size() - 2; k < sc.items.size(); k++) sc.items[k].border = true;
             }
         }
+        else if (targets && HgssWide::RowLayout(pt.on, viewWidth))
+            HgssWide::Targets(sc, screens, viewWidth);
         else if (viewWidth < 300 || battleUnknown >= 20 || targets)
         {
             sc.name = "battle-menu";
@@ -4938,6 +4951,8 @@ int main(int argc, char** argv)
             sc.items.push_back({ 1, 0, 0, 256, 192, L + 1, 144 - 192 * scale, scale, 0, 255, false });
             sc.items.back().border = !AutoFocus::Blank(screens[1].pixels);
         }
+        else if (!strcmp(sc.name, "battle") && !pt.on)
+            HgssWide::WidenBox(sc, screens, 0, viewWidth); // (just before the buttons come up, or after they go)
         return sc;
     };
     // The battle strip for a game whose battle input function was not found (see
@@ -6777,6 +6792,7 @@ int main(int argc, char** argv)
             if (screens[1].pixels)
                 sc.items.insert(sc.items.begin(), FillRect(128 - viewWidth / 2 - 1, -1, (int)std::ceil(viewWidth) + 3, 194,
                                                            screens[1].pixels[100 * 256 + 4] & 0xFFFFFF));
+            if (appActive("GearMap")) HgssWide::CaseToEdges(sc, viewWidth); // (over it, the case's own stripes)
         }
             sc.bgScreen = 0;
             sc.bgX = 128;
@@ -6797,8 +6813,8 @@ int main(int argc, char** argv)
             only("call", 0);
             HgssWide::CaseToEdges(sc, viewWidth);
         }
-        else if (appActive("GearPhone"))
-            // The clock and call text from the other screen above the contact list.
+        else if (appActive("GearPhone") || appActive("GearConfigure"))
+            // The clock and call text from the other screen above the contact list, or the choice of the case's look.
         {
             sc = Stack("phone", { Crop(0, 0, 16, 256, 58), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
             HgssWide::CaseToEdges(sc, viewWidth);
@@ -6974,6 +6990,7 @@ int main(int argc, char** argv)
             sc.bgScreen = 1;
             sc.bgX = 6;
             sc.bgY = 100;
+            HgssWide::CaseToEdges(sc, viewWidth);
         }
         else if (std::any_of(std::begin(probeChoice), std::end(probeChoice), probeActive))
         {

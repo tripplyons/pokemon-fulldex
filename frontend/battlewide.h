@@ -1442,10 +1442,10 @@ public:
     bool Opening() const { return !Opened.load(std::memory_order_relaxed); }
 
     // Save states contain the game, but not our history of the opening slide.
-    // By the first command or move selection the opponent is already in place.
+    // By the first command, move, target or answer the opponent is already in place.
     void ObserveBattleMenu(const char* scene)
     {
-        if (scene && (!strcmp(scene, "battle-cmd") || !strcmp(scene, "battle-moves")))
+        if (scene && (!strcmp(scene, "battle-cmd") || !strcmp(scene, "battle-moves") || !strcmp(scene, "battle-targets") || !strcmp(scene, "battle-yesno")))
         {
             Glide = 1;
             Opened = true;

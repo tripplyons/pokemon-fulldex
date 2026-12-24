@@ -53,6 +53,16 @@ inline bool Extent(const ScreenImage& s, int x0, int x1, int y0, int y1, int pla
 // and one along the foot (184-191) round a plain window. So the box is told by that repetition, in a background of
 // its own, and can be made wider by more of the same tiles.
 constexpr int kBoxTop = 144, kBoxL = 16, kBoxR = 232;
+// Whether the game has something of its own over the box at (x, y): a sprite or another background, near its top edge.
+// In a double battle the gauge of the second Pokémon hangs over that edge, and so does the window with a Pokémon's
+// new stats.
+inline bool OverBox(const ScreenImage& s, uint8_t layer, int x, int y)
+{
+    if (!s.flags || x < kBoxL + 32 || y >= kBoxTop + 24) return false;
+    // (Not the background the box itself is on, which shows round its corners.)
+    const uint8_t behind = LayerClass(s.flags[kBoxTop * 256]) & 0x0F;
+    return LayerClass(s.flags[y * 256 + x]) & (LAYER_OBJ | (0x0F & ~(layer | behind)));
+}
 inline bool FindBox(const ScreenImage& s, uint8_t* boxLayer = nullptr)
 {
     if (!s.pixels) return false;
@@ -66,6 +76,7 @@ inline bool FindBox(const ScreenImage& s, uint8_t* boxLayer = nullptr)
         const bool inside = y > kBoxTop + 3 && y < 188;
         for (int x = kBoxL; x + 8 < kBoxR; x++)
         {
+            if (OverBox(s, layer, x, y) || OverBox(s, layer, x + 8, y)) continue;
             const bool here = box(x, y);
             if (here != box(x + 8, y) || (inside && !here) || (here && Px(s, x, y) != Px(s, x + 8, y))) return false;
         }
@@ -104,8 +115,12 @@ inline bool WidenBox(Scene& sc, const ScreenImage* screens, int screen, float vi
     };
     // Where it is cut: before its right end, or, with a question's two small signs of the buttons to press (columns
     // 210-226, right of any words), before those, so that they stay at the box's right end.
-    int cut = kBoxR, plain = kBoxR - 1;
-    for (int x = kBoxR - 1; x > 200; x--)
+    // (`over`: the first column with something over the box's top edge, down to row `foot`: see OverBox.)
+    int cut = kBoxR, plain = kBoxR - 1, over = 256, end = 0, foot = 0;
+    for (int r = kBoxTop; r < kBoxTop + 24; r++)
+        for (int x = 0; x < 256; x++)
+            if (OverBox(s, layer, x, r)) { over = std::min(over, x); end = std::max(end, x + 1); foot = r + 1; }
+    for (int x = kBoxR - 1; x > (over < 256 ? kBoxL + 8 : 200); x--)
         if (bare(x)) { plain = x; break; }
     if (bare(kBoxR - 1) && !bare(218))
         for (int x = 209, run = 0; x > 196; x--)
@@ -120,15 +135,36 @@ inline bool WidenBox(Scene& sc, const ScreenImage* screens, int screen, float vi
     const float x0 = L + cut, gap = viewWidth - 256;
     add(Across(Crop(screen, plain, kBoxTop + 8, 1, 32), x0 - 0.5f, y + 8, gap + 1));
     // (As many whole tiles as come nearest to the gap, drawn a little narrower or wider to fit it.)
-    const int tiles = std::max(1, (int)std::lround(gap / 8));
-    for (int t = 0; t < tiles; t += 25)
+    const int tiles = std::max(1, (int)std::lround(gap / 8)), most = std::min(25, (over - kBoxL - 8) / 8);
+    for (int t = 0; t < tiles; t += most)
     {
-        const int n = std::min(25, tiles - t);
+        const int n = std::min(most, tiles - t);
         for (int r : { 0, 40 })
             add(Across(Crop(screen, kBoxL + cut % 8, kBoxTop + r, n * 8, 8), x0 + gap * t / tiles, y + r, gap * n / tiles + 0.25f));
     }
-    add(At(Crop(screen, 0, kBoxTop, cut, 48), L, y));
-    add(At(Crop(screen, cut, kBoxTop, 256 - cut, 48), R - (256 - cut), y));
+    if (over == 256)
+    {
+        add(At(Crop(screen, 0, kBoxTop, cut, 48), L, y));
+        add(At(Crop(screen, cut, kBoxTop, 256 - cut, 48), R - (256 - cut), y));
+        return true;
+    }
+    // The top edge from its clean columns and the plain colour under the rest, then what was over the box over it again
+    // where the battle has it, at the view's right edge.
+    add(Across(Crop(screen, plain, kBoxTop + 8, 1, 32), L + kBoxL, y + 8, viewWidth - kBoxL - (256 - kBoxR)));
+    const int clean = (over - kBoxL) / 8 * 8;
+    add(At(Crop(screen, 0, kBoxTop, kBoxL, 8), L, y));
+    for (int x = kBoxL; x < cut; x += clean) add(At(Crop(screen, kBoxL, kBoxTop, std::min(clean, cut - x), 8), L + x, y));
+    for (int x = cut; x < kBoxR; x += clean)
+        add(At(Crop(screen, kBoxL + (x - kBoxL) % 8, kBoxTop, std::min(clean - 8, kBoxR - x), 8), R - (256 - x), y));
+    // (The corner's pixels under the gauge: the left corner's, turned round.)
+    for (int x = 0; x < 256 - kBoxR; x++)
+        add(At(Crop(screen, std::min(x, kBoxL - 1), kBoxTop, 1, 8), R - 1 - x, y));
+    add(At(Crop(screen, kBoxR, kBoxTop, 256 - kBoxR, 8), R - (256 - kBoxR), y));
+    add(At(Crop(screen, 0, kBoxTop + 8, cut, 40), L, y + 8));
+    add(At(Crop(screen, cut, kBoxTop + 8, 256 - cut, 40), R - (256 - cut), y + 8));
+    Element above = At(Crop(screen, over, kBoxTop, end - over, foot - kBoxTop), R - (end - over), y);
+    above.drop = (uint8_t)(layer | LAYER_3D | LAYER_BACKDROP);
+    sc.items.push_back(above);
     return true;
 }
 
@@ -245,11 +281,9 @@ inline bool SaveOverWorld(Scene& sc, const ScreenImage* screens, float viewWidth
     if (!orange(40, 20) || !orange(20, 60) || !orange(236, 20)) return false;
     sc.name = "save";
     sc.items = { FullScreen(0) };
-    // (For one frame as this screen comes up the game has the strip of a menu, a background and a sprite, across the
-    // foot of the world, nothing else shown beside it: left out.)
-    const ScreenImage& t = screens[0];
-    if (t.flags && LayerClass(t.flags[150 * 256 + 4]) == LAYER_BG3 && LayerClass(t.flags[188 * 256 + 251]) == LAYER_BG3)
-        sc.items[0].drop = LAYER_BG3 | LAYER_OBJ;
+    // (The game has a menu's empty strip, a background, across the foot of the world as this screen comes up and the
+    // whole time it writes, when the layout is held as it was: always left out.)
+    sc.items[0].drop = LAYER_BG3;
     WidenBox(sc, screens, 1, viewWidth);
     // The card: columns 44-211, rows 13-99. Its right edge is under the YES button: closed with a copy of its left one.
     const float x = ViewR(viewWidth) - 4 - 168, y = 5;
@@ -264,8 +298,19 @@ inline bool SaveOverWorld(Scene& sc, const ScreenImage* screens, float viewWidth
     }
     if (!orange(230, 86)) // (YES and NO are up)
     {
-        sc.items.push_back(At(Crop(1, 208, 81, 46, 29), x + 168 - 96, y + 92));
-        sc.items.push_back(At(Crop(1, 208, 113, 46, 29), x + 168 - 46, y + 92));
+        for (int i : { 0, 1 })
+        {
+            const int by = 81 + 32 * i;
+            Element e = At(Crop(1, 208, by, 47, 30), x + 168 - (i ? 47 : 97), y + 92);
+            // (What is behind them at their corners.)
+            e.keys[0] = Px(b, 208, by + 29);
+            e.keys[1] = Px(b, 254, by + 29);
+            e.keys[2] = Px(b, 208, by);
+            e.keys[3] = Px(b, 254, by);
+            e.keyTolerance = 20;
+            e.keyRing = 3;
+            sc.items.push_back(e);
+        }
     }
     return true;
 }
@@ -341,15 +386,23 @@ inline Scene Party(const ScreenImage* screens, float viewWidth)
     const float L = ViewL(viewWidth), W = viewWidth - 256, up = 192.0f / 142;
     const int bg = std::min(238, (int)std::ceil(W / up));
     sc.items.push_back(Across(Crop(0, 8, 0, bg, 142), L, 0, W + 1, up));
+    // (The panel is up from the foot of the top screen only while a Pokémon is picked: the card comes and goes with it.)
+    if (!screens || !screens[0].pixels || (screens[0].flags && LayerClass(screens[0].flags[150 * 256 + 244]) == LAYER_BG1))
+    {
+        sc.items.push_back(TouchAtRight(viewWidth));
+        return sc;
+    }
     // (Its card: 81 wide at the DS's size, wider with the room for it, smaller where there is less.)
     const float k = std::min(1.0f, (W - 4) / 81), cw = std::clamp(W - 4, 81.0f, 120.0f);
     const float x = L + (W - cw * k) / 2, y = 96 - 38 * k;
     const int plain = 244; // (a column of the top screen's panel with nothing on it)
-    Element back = FillRect(x, y, 100, 76, 0x384848);
+    // (Its colours are the panel's own, so it fades with the screen.)
+    const uint32_t panel = Px(screens[0], plain, 150);
+    Element back = FillRect(x, y, 100, 76, panel);
     back.scale = k;
     back.stretchX = cw / 100;
     back.border = true;
-    back.borderColor = 0x283838;
+    back.borderColor = (panel >> 1 & 0x7F7F7F) + (panel >> 2 & 0x3F3F3F);
     back.borderWidth = 8;
     back.borderRadius = 2;
     sc.items.push_back(back);
@@ -359,7 +412,6 @@ inline Scene Party(const ScreenImage* screens, float viewWidth)
     // Its rows as the panel has them: the picture and the name (146-175), ITEM and its name (148-191).
     across(Crop(0, plain, 146, 1, 30), 0, 0, cw);
     across(Crop(0, plain, 148, 1, 44), 0, 32, cw);
-    if (screens && screens[0].pixels)
     {
         // (A word, drawn narrower only if it does not fit.)
         auto word = [&](int x0, int x1, int y0, int y1, float dx, float dy, float room) {
@@ -407,7 +459,7 @@ inline void CardPattern(Scene& sc)
     sc.items.insert(sc.items.begin(), more.begin(), more.end());
 }
 
-// The Pokegear: its case, plain across at both sides, goes on to the view's edges.
+// The Pokegear and the Mart: the page, plain across at both sides, goes on to the view's edges.
 inline void CaseToEdges(Scene& sc, float viewWidth)
 {
     const float L = ViewL(viewWidth), R = ViewR(viewWidth);
@@ -461,11 +513,99 @@ inline Scene BattlePage(const ScreenImage* screens, float viewWidth, bool pageUp
 
 // The band under the battle (rows 144-191 of the view) in the touch screen's own background: its darker strip along
 // the top and the plain colour below, from a column no button or ball is ever in. They differ from place to place.
-inline void BattleBand(Scene& sc, const ScreenImage& touch, float viewWidth)
+inline void BattleBand(Scene& sc, const ScreenImage& touch, float viewWidth, int column = 254)
 {
     const float L = ViewL(viewWidth), w = viewWidth + 1;
-    sc.items.push_back(FillRect(L, 144, (int)std::ceil(w), 48, Px(touch, 254, 22)));
-    sc.items.push_back(Across(Crop(1, 254, 10, 1, 12), L, 144, w));
+    sc.items.push_back(FillRect(L, 144, (int)std::ceil(w), 48, Px(touch, column, 22)));
+    sc.items.push_back(Across(Crop(1, column, 10, 1, 12), L, 144, w));
+}
+
+// A button of the battle's touch screen (its box there: sx, sy, sw, sh; its word in rows ly to ly + 14) made as small as
+// the band's: the outline and the face of the commands beside the message box, and the word at the DS's own size.
+struct SmallButton { int sx, sy, sw, sh, ly; int iconY = 0, iconH = 0; };
+inline bool WordOf(const ScreenImage& t, const SmallButton& b, int y0, int h, int& x0, int& x1)
+{
+    return Extent(t, b.sx + 14, b.sx + b.sw - 14, y0, y0 + h, b.sx + 12, x0, x1);
+}
+constexpr int kWordH = 14;
+inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, float x, float y, float w, float h)
+{
+    auto fill = [&](float rx, float ry, float rw, float rh, uint32_t colour, float radius) {
+        Element e = FillRect(rx, ry, 1000, std::max(1, (int)std::lround(1000 * rh / rw)), colour);
+        e.scale = rw / 1000;
+        e.borderRadius = radius;
+        sc.items.push_back(e);
+    };
+    auto face = [&](int row) { return Px(t, b.sx + 12, row); };
+    fill(x, y, w, h, 0xFBFBFB, 2.2f);
+    sc.items.back().border = true;
+    sc.items.back().borderColor = 0x383838;
+    sc.items.back().borderWidth = 8;
+    const float ix = x + 0.6f, iy = y + 0.6f, iw = w - 1.2f, ih = h - 1.2f, wy = std::floor(y + (h - kWordH) / 2 + 0.5f);
+    // (The lower half's colour under it all, the upper one's down to where the button changes, row by row there.)
+    fill(ix, iy, iw, ih, face(std::min(191, b.sy + b.sh - 6)), 1.6f);
+    int split = 0;
+    while (split < kWordH && face(b.ly + split) == face(b.ly)) split++;
+    fill(ix, iy, iw, std::min(ih - 2, wy + split - iy), face(b.ly), 1.6f);
+    for (int r = split; r < kWordH; r++) fill(ix, wy + r, iw, 1.05f, face(b.ly + r), 0);
+    if (split == kWordH) // (its word is all in the upper half: the edge between the two under it)
+        for (int r = b.ly + kWordH; r < b.sy + b.sh - 8; r++)
+            if (face(r) != face(b.ly)) { fill(ix, wy + kWordH, iw, 1.05f, face(r), 0); break; }
+    int a, z;
+    float left = ix + 2, room = iw - 4;
+    if (b.iconH && WordOf(t, b, b.iconY, b.iconH, a, z))
+    {
+        Element icon = At(Crop(1, a, b.iconY, z + 1 - a, b.iconH), left + 1, y + (h - b.iconH) / 2);
+        icon.keys[0] = face(b.iconY + b.iconH / 2);
+        icon.keyTolerance = 6;
+        sc.items.push_back(icon);
+        left += z + 2 - a;
+        room -= z + 2 - a;
+    }
+    if (WordOf(t, b, b.ly, kWordH, a, z))
+    {
+        const float ww = std::min((float)(z + 1 - a), room);
+        sc.items.push_back(Across(Crop(1, a, b.ly, z + 1 - a, kWordH), std::floor(left + (room - ww) / 2), wy, ww));
+        sc.items.back().crisp = true;
+    }
+    // (A press anywhere on it is a press on the button.)
+    Element touch = { 1, b.sx, b.sy, b.sw, b.sh, x, y, h / b.sh, 0, 0, false };
+    touch.stretchX = w / (b.sw * touch.scale);
+    sc.items.push_back(touch);
+    // The game's cursor, red corners, round the button it is on.
+    int red = 0;
+    for (int py = std::max(0, b.sy - 3); py < b.sy + 6; py++)
+        for (int px = std::max(0, b.sx - 4); px < b.sx + 10; px++)
+        {
+            const uint32_t c = Px(t, px, py);
+            red += (c >> 16) > 220 && ((c >> 8) & 0xFF) < 40 && (c & 0xFF) < 40;
+        }
+    if (red < 10) return;
+    const float armX = 5.5f, armY = 4.3f, thick = 1.25f, rim = 0.5f;
+    for (int right : { 0, 1 })
+        for (int foot : { 0, 1 })
+        {
+            const float cx = right ? x + w + 0.8f : x - 0.8f, cy = foot ? y + h + 0.8f : y - 0.8f;
+            const float hx = right ? cx - armX : cx, hy = foot ? cy - thick : cy, vx = right ? cx - thick : cx, vy = foot ? cy - armY : cy;
+            fill(hx - rim, hy - rim, armX + 2 * rim, thick + 2 * rim, 0xFFFFFF, 0);
+            fill(vx - rim, vy - rim, thick + 2 * rim, armY + 2 * rim, 0xFFFFFF, 0);
+            fill(hx, hy, armX, thick, 0xF82828, 0);
+            fill(vx, vy, thick, armY, 0xF82828, 0);
+        }
+}
+
+// The targets of a move in a double battle, in the band under the battle as the moves are: the four Pokémon as they
+// stand on the touch screen, two over two, and CANCEL beside them.
+inline void Targets(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    sc.name = "battle-targets";
+    BattleBand(sc, screens[1], viewWidth, 128); // (between the buttons, which reach the screen's edge)
+    const float pad = 3, gap = 3, cancel = 58, L = ViewL(viewWidth) + pad, h = (48 - 2 * pad - gap) / 2;
+    const float w = (viewWidth - 2 * pad - 2 * gap - cancel) / 2;
+    const SmallButton at[4] = { { 2, 9, 117, 69, 25, 48, 22 }, { 138, 9, 117, 69, 25, 48, 22 },
+                                { 2, 90, 117, 53, 109 }, { 138, 90, 117, 53, 109 } };
+    for (int i = 0; i < 4; i++) AddButton(sc, screens[1], at[i], L + (i & 1) * (w + gap), 144 + pad + (i >> 1) * (h + gap), w, h);
+    AddButton(sc, screens[1], { 11, 154, 235, 38, 168 }, L + 2 * (w + gap), 144 + pad, cancel, 48 - 2 * pad);
 }
 
 // The d-pad with the commands in one row (FIGHT 0, BAG 1, RUN 3, POKeMON 2) and with the moves in one row: where it
