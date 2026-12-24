@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "hgsswide.h"
 #include "merged.h"
 #include "scene_gen4_env.h"
 #include "platinum.h"
@@ -135,7 +136,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
                 };
                 if (orange(40, 20) && orange(20, 60) && orange(236, 20))
                 {
-                    only("save", 1);
+                    if (!HgssWide::SaveOverWorld(sc, screens, viewWidth)) only("save", 1);
                     return;
                 }
             }
@@ -143,7 +144,13 @@ struct Gen4ScenePicker : Gen4PickerEnv
             // (Not while the touch screen is black, the menu closing into an application or
             // the save: it was a black box over the world for a few frames.)
             if (screens && screens[1].pixels && ScreenBlank(screens[1].pixels)) return;
-            // On a wide view the panel stands at the right edge, mostly beside the overworld.
+            // (A wide view: the panel as the touch screen has it.)
+            if (viewWidth >= HgssWide::kMinWidth)
+            {
+                HgssWide::MenuPanel(sc, screens, viewWidth);
+                return;
+            }
+            // On a narrow view the panel stands at the right edge, over part of the overworld.
             // On the touch screen the panel is x 3-164, y 0-187: a grey frame two pixels wide at
             // its sides and foot, rounded at the foot's corners, round a dark green edge, with the
             // screen's background beside and below it. It is cut inside the frame (x 5-162, y 0-185),
@@ -157,7 +164,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
             // Flush with the view's right edge. With the Running Shoes button (a bar as wide as the
             // panel under it, its key and state under that: see shoesPix) the two stand as one
             // column in the middle of the view's height, a little smaller to fit.
-            const float menuScale = shoesSeen || viewWidth < 300 ? 0.75f : 0.8f;
+            const float menuScale = 0.75f;
             const float menuX = 128 + viewWidth / 2 - pw * menuScale;
             const float below = shoesSeen ? SHOES_GAP + (SHOES_H - 4) * menuScale + SHOES_LABEL : 0;
             const float menuY = (192 - ph * menuScale - below) / 2;
@@ -446,6 +453,8 @@ struct Gen4ScenePicker : Gen4PickerEnv
             sc.bgX = 1;
             sc.bgY = 100;
         }
+        else if (appActive("Bag") && viewWidth >= HgssWide::kMinWidth)
+            sc = HgssWide::Bag(viewWidth);
         else if (appActive("Bag"))
             // The bag screen with the description of the chosen item above it (the box at the
             // bottom of the other screen, rows 142-191; the picture of the bag above it is left
@@ -812,19 +821,31 @@ struct Gen4ScenePicker : Gen4PickerEnv
         else if (appActive("GearRadio"))
             // The radio: who is speaking and what they say are in a box at the foot of the other
             // screen (rows 120 to 191); shown above the radio, as the phone's clock is.
+        {
             sc = Stack("radio", { Crop(0, 0, 120, 256, 72), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
+            HgssWide::CaseToEdges(sc, viewWidth);
+        }
         else if (appActive("GearPhone") && screens[1].flags &&
             LayerClass(screens[1].flags[170 * 256 + 30]) == LAYER_OBJ)
             // A call in progress (the contact list is inactive and a sprite panel covers its
             // tab bar): the caller's words are in a box on the top screen.
+        {
             only("call", 0);
+            HgssWide::CaseToEdges(sc, viewWidth);
+        }
         else if (appActive("GearPhone"))
             // The clock and call text from the other screen above the contact list.
+        {
             sc = Stack("phone", { Crop(0, 0, 16, 256, 58), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
+            HgssWide::CaseToEdges(sc, viewWidth);
+        }
         else if (appActive("TrainerCard"))
             // The Trainer Card: the Badge Case (the top screen) beside the card, as Platinum's.
             // Only the card was shown, so the badges needed the dual-screen layout.
+        {
             sc = Stack("trainer-card", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
+            HgssWide::CardPattern(sc);
+        }
         else if (appActive("ChooseStarter"))
         {
             // The Pokemon preview and the professor's text, with the Poke Balls from the
@@ -837,6 +858,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
                 // stands in the space that frees up on the right.
                 const float L = 128 - viewWidth / 2, R = 128 + viewWidth / 2;
                 sc.items[0].dx = L;
+                HgssWide::StarterTable(sc, screens, viewWidth);
                 balls.scale = std::min(0.62f, (viewWidth - 256 + 36) / 256);
                 balls.dx = R - 256 * balls.scale;
                 balls.dy = 72 - 75 * balls.scale;
@@ -848,7 +870,8 @@ struct Gen4ScenePicker : Gen4PickerEnv
                 balls.scale = 0.42f;
             }
             balls.border = viewWidth >= 300 && !ScreenBlank(screens[1].pixels);
-            sc.items.push_back(balls);
+            // (Not on the white the choice ends in, which fills the view.)
+            if (viewWidth < 300 || !ScreenBlank(screens[0].pixels)) sc.items.push_back(balls);
         }
         else if (appActive("NamingScreen"))
             only("naming", 1);
@@ -975,7 +998,11 @@ struct Gen4ScenePicker : Gen4PickerEnv
                  // Closing, the X menu's save step runs on for a few frames after the save
                  // screen is gone and the menu is back.
                  (sectionActive("touch_save_app") || !probeActive(probeStartMenu)))
-            only("save", 1);
+        {
+            // (On a wide view over the world, which is alone while the touch screen fades.)
+            if (viewWidth >= HgssWide::kMinWidth && screens[1].pixels && ScreenBlank(screens[1].pixels)) only("save", 0);
+            else if (!HgssWide::SaveOverWorld(sc, screens, viewWidth)) only("save", 1);
+        }
         else if (probeActive(probeMart))
             // Poke Mart: the item's description from the other screen above the list of goods.
         {
@@ -989,8 +1016,12 @@ struct Gen4ScenePicker : Gen4PickerEnv
             // A question asked in the overworld: the answer buttons are on the bottom screen.
             // They are drawn, without that screen's background, at the right above the message box.
             only("choice", 0);
+            HgssWide::WidenBox(sc, screens, 0, viewWidth);
             Element el;
-            if (SmartOverlay(screens, 1, 256, 192, LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP, 168, 136, 0, 255, el))
+            HgssWide::Answers answers;
+            if (viewWidth >= HgssWide::kMinWidth && HgssWide::FindAnswers(screens[1], answers))
+                HgssWide::AddAnswers(sc, answers, viewWidth);
+            else if (SmartOverlay(screens, 1, 256, 192, LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP, 168, 136, 0, 255, el))
             {
                 // Keep the piece the same while the question is up, growing it if needed, so
                 // that a button flashing does not move or resize the group.
@@ -1052,6 +1083,10 @@ struct Gen4ScenePicker : Gen4PickerEnv
             else
                 only("bottom", 1);
         }
+        else if ((wantBottom || appBottomNow) && viewWidth >= HgssWide::kMinWidth && appActive("OptionsMenu"))
+            sc = HgssWide::Options(screens, viewWidth);
+        else if ((wantBottom || appBottomNow) && viewWidth >= HgssWide::kMinWidth && appActive("PartyMenu"))
+            sc = HgssWide::Party(screens, viewWidth);
         else if (wantBottom || appBottomNow)
             only("bottom", 1);
         else if ((battleSubmenuLast && battleSubmenuLast + 3 >= frame) ||
@@ -1061,8 +1096,14 @@ struct Gen4ScenePicker : Gen4PickerEnv
                  // not flash up at 4:3 in between.)
                  (battleSubmenuLast && battleSubmenuLast + 150 >= frame &&
                   !sectionActive("OVY_12") && !fieldActive() && !probeActive(probeEvolution)))
-            // In-battle bag and party screens (overlay 8) fill the bottom screen.
-            only("battle-submenu", 1);
+            // In-battle bag and party screens (overlay 8) fill the bottom screen: on a wide view the
+            // battle stays beside them (unless its screen is dark, as while they load).
+        {
+            if (viewWidth >= HgssWide::kMinWidth && !ScreenBlank(screens[0].pixels))
+                sc = HgssWide::BattlePage(screens, viewWidth, !ScreenBlank(screens[1].pixels));
+            else
+                only("battle-submenu", 1);
+        }
         else if (probeActive(probeBattleInput) ||
             // While the commands slide out and the moves in, the game stops reading the touch
             // screen for a few frames; the strip stays up meanwhile (see battleStripUntil).
@@ -1097,6 +1138,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
                 // A battle outside its menus: messages and animations.
                 sc.name = "battle";
                 sc.edgeFill = true;
+                HgssWide::WidenBox(sc, screens, 0, viewWidth);
             }
             else if (probeActive(probeEvolution))
             {
@@ -1114,6 +1156,11 @@ struct Gen4ScenePicker : Gen4PickerEnv
         // The overworld is drawn across the whole wide view by the widescreen 3D renderer.
         sc.wide = viewWidth > 256.5f && (fieldActive() || menuReturn > 0) && !sc.items.empty() && sc.items[0].screen == 0 &&
             sc.items[0].sw == 256 && sc.items[0].sh == 192 && sc.items[0].dx == 0 && sc.items[0].scale == 1.0f;
+        if (sc.wide && !strcmp(sc.name, "top"))
+        {
+            HgssWide::AreaSign(sc, screens, viewWidth);
+            HgssWide::WidenBox(sc, screens, 0, viewWidth);
+        }
         sc.suppressIsolatedRightBackdrop = fixHeartGoldWideEdges && UseDSGpu && sc.wide && !sc.edgeFill &&
             !strcmp(sc.name, "top") && fieldActive();
         sc.keepWideOverBackdrop = sc.suppressIsolatedRightBackdrop && !fieldHeldByFade && !fieldHeldBySave && menuReturn == 0;

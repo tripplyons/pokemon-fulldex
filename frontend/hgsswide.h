@@ -1,0 +1,488 @@
+// frontend/hgsswide.h -- HeartGold's and SoulSilver's screens on a wide view, put together from the game's own pictures.
+//
+// The layouts pickScene (main.cpp) and the native games (scene_gen4.h) share: the message box as wide as the view, the
+// menus with the other screen's part of the page beside them, the overworld's questions and the save over the world.
+// Everything is ordinary pieces (merged.h's Element) of the two screens as they are now, so they follow the game's
+// fades, its languages and its text frames, and every compositor draws them. Used on views at least kMinWidth wide;
+// each function that has to recognise something on the screens returns false, having added nothing, where it does not.
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <vector>
+
+#include "merged.h"
+
+namespace HgssWide
+{
+constexpr float kMinWidth = 300;
+
+inline uint32_t Px(const ScreenImage& s, int x, int y) { return s.pixels[y * 256 + x] & 0xFFFFFF; }
+inline float ViewL(float viewWidth) { return 128 - viewWidth / 2; }
+inline float ViewR(float viewWidth) { return 128 + viewWidth / 2; }
+inline Element At(Element e, float x, float y, float scale = 1.0f)
+{
+    e.dx = x;
+    e.dy = y;
+    e.scale = scale;
+    return e;
+}
+// A piece drawn `w` wide whatever its own width (a plain column, a pattern).
+inline Element Across(Element e, float x, float y, float w, float scale = 1.0f)
+{
+    e = At(e, x, y, scale);
+    e.stretchX = w / (e.sw * scale);
+    e.crisp = e.sw == 1;
+    return e;
+}
+// The columns of x0..x1 (exclusive), rows y0..y1, that are not all the colour of column `plain`: false if none.
+inline bool Extent(const ScreenImage& s, int x0, int x1, int y0, int y1, int plain, int& a, int& b)
+{
+    a = x1;
+    b = x0 - 1;
+    for (int x = x0; x < x1; x++)
+        for (int y = y0; y < y1; y++)
+            if (Px(s, x, y) != Px(s, plain, y)) { a = std::min(a, x); b = x; break; }
+    return b >= a;
+}
+
+// --- The message box ---
+// Every text frame the game has is drawn from the same tiles in the same places: rows 144-191, the left end in columns
+// 0-15, the right end (with the arrow) in 232-255, and between them one tile repeated along the top (rows 144-151)
+// and one along the foot (184-191) round a plain window. So the box is told by that repetition, in a background of
+// its own, and can be made wider by more of the same tiles.
+constexpr int kBoxTop = 144, kBoxL = 16, kBoxR = 232;
+inline bool FindBox(const ScreenImage& s, uint8_t* boxLayer = nullptr)
+{
+    if (!s.pixels) return false;
+    // (Its layer; a frame can leave out some of its pixels, the picture behind showing there.)
+    const uint8_t layer = s.flags ? LayerClass(s.flags[(kBoxTop + 5) * 256 + 20]) : 0;
+    if (s.flags && !(layer & 0x0F)) return false;
+    auto box = [&](int x, int y) { return !s.flags || LayerClass(s.flags[y * 256 + x]) == layer; };
+    for (int y = kBoxTop; y < 192; y++)
+    {
+        if (y == kBoxTop + 8) y = 184;
+        const bool inside = y > kBoxTop + 3 && y < 188;
+        for (int x = kBoxL; x + 8 < kBoxR; x++)
+        {
+            const bool here = box(x, y);
+            if (here != box(x + 8, y) || (inside && !here) || (here && Px(s, x, y) != Px(s, x + 8, y))) return false;
+        }
+    }
+    bool frame = false; // (not a band of one colour)
+    for (int y = kBoxTop + 2; y < kBoxTop + 9 && !frame; y++) frame = Px(s, 20, y) != Px(s, 20, kBoxTop + 1);
+    if (!frame) return false;
+    // (Its two ends: a background shaded in bands across the whole screen has none.)
+    auto ends = [&](int x0, int x1) {
+        for (int x = x0; x < x1; x++)
+        {
+            bool side = true;
+            for (int y = 160; y < 176 && side; y += 3) side = Px(s, x, y) != Px(s, kBoxR - 1, y);
+            if (side) return true;
+        }
+        return false;
+    };
+    if (!ends(1, 14) || !ends(234, 255)) return false;
+    if (boxLayer) *boxLayer = layer;
+    if (!s.flags) return true;
+    int above = 0, samples = 0;
+    for (int x = kBoxL; x < kBoxR; x += 4, samples++) above += box(x, kBoxTop - 1); // (a picture that runs on above it is no box)
+    return above * 2 < samples;
+}
+// Drawn over the scene, from one edge of the view to the other: the text at the left, the arrow at the right.
+inline bool WidenBox(Scene& sc, const ScreenImage* screens, int screen, float viewWidth)
+{
+    uint8_t layer = 0;
+    if (!screens || viewWidth < kMinWidth || !FindBox(screens[screen], &layer)) return false;
+    const ScreenImage& s = screens[screen];
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth), y = kBoxTop;
+    auto bare = [&](int x) {
+        for (int r = 153; r < 184; r++)
+            if (Px(s, x, r) != Px(s, x, 152)) return false;
+        return true;
+    };
+    // Where it is cut: before its right end, or, with a question's two small signs of the buttons to press (columns
+    // 210-226, right of any words), before those, so that they stay at the box's right end.
+    int cut = kBoxR, plain = kBoxR - 1;
+    for (int x = kBoxR - 1; x > 200; x--)
+        if (bare(x)) { plain = x; break; }
+    if (bare(kBoxR - 1) && !bare(218))
+        for (int x = 209, run = 0; x > 196; x--)
+        {
+            run = bare(x) ? run + 1 : 0;
+            if (run == 7) { cut = x + 7; plain = x + 3; break; }
+        }
+    auto add = [&](Element e) {
+        e.drop = layer ? (uint8_t)(0x7F & ~(layer | LAYER_OBJ)) : (uint8_t)LAYER_3D;
+        sc.items.push_back(e);
+    };
+    const float x0 = L + cut, gap = viewWidth - 256;
+    add(Across(Crop(screen, plain, kBoxTop + 8, 1, 32), x0 - 0.5f, y + 8, gap + 1));
+    // (As many whole tiles as come nearest to the gap, drawn a little narrower or wider to fit it.)
+    const int tiles = std::max(1, (int)std::lround(gap / 8));
+    for (int t = 0; t < tiles; t += 25)
+    {
+        const int n = std::min(25, tiles - t);
+        for (int r : { 0, 40 })
+            add(Across(Crop(screen, kBoxL + cut % 8, kBoxTop + r, n * 8, 8), x0 + gap * t / tiles, y + r, gap * n / tiles + 0.25f));
+    }
+    add(At(Crop(screen, 0, kBoxTop, cut, 48), L, y));
+    add(At(Crop(screen, cut, kBoxTop, 256 - cut, 48), R - (256 - cut), y));
+    return true;
+}
+
+// --- The overworld ---
+// The sign with an area's name, which slides in at the top left of the screen (a background of its own, columns
+// 3-133): moved to the view's left edge, the world going on where it was. Only over the widened world.
+inline bool AreaSign(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    if (!screens || !screens[0].flags || viewWidth < kMinWidth || !sc.wide || sc.items.empty() || sc.items[0].holeCount) return false;
+    const uint8_t* fl = screens[0].flags;
+    uint8_t layer = 0;
+    int x0 = 256, x1 = -1, y1 = -1, n = 0;
+    for (int y = 0; y < 48; y++)
+        for (int x = 0; x < 200; x++)
+        {
+            const uint8_t c = LayerClass(fl[y * 256 + x]) & 0x0F;
+            if (!c) continue;
+            if (layer && c != layer) return false;
+            layer = c;
+            x0 = std::min(x0, x); x1 = std::max(x1, x); y1 = std::max(y1, y); n++;
+        }
+    if (!layer || x0 < 1 || x0 > 8 || x1 - x0 < 100 || x1 > 190 || y1 > 44) return false;
+    if (n * 10 < (x1 - x0 + 1) * std::min(y1 + 1, 24) * 6) return false;
+    Element sign = At(Crop(0, x0, 0, x1 - x0 + 1, y1 + 1), ViewL(viewWidth) + x0, 0);
+    sign.drop = LAYER_3D | LAYER_OBJ | LAYER_BACKDROP;
+    sign.wideOnly = true;
+    Element& world = sc.items[0];
+    world.holes[0][0] = x0; world.holes[0][1] = 0; world.holes[0][2] = x1 + 1; world.holes[0][3] = y1 + 1;
+    world.holeCount = 1;
+    sc.items.push_back(sign);
+    return true;
+}
+
+// A question's answers: bars across the whole touch screen (YES and NO, and the like), one above another. Each is
+// made as small as its word: its ends and corners, the word and as much of its plain face as goes round it, all at
+// the DS's size, stacked at the view's right edge above the message box.
+struct Answers { int n = 0, y0[5] = {}, y1[5] = {}, ly0[5] = {}, ly1[5] = {}, lx0 = 256, lx1 = -1, x0 = 0, x1 = 0; };
+inline bool FindAnswers(const ScreenImage& s, Answers& a)
+{
+    if (!s.pixels || !s.flags) return false;
+    a = Answers();
+    auto on = [&](int x, int y) { return !(LayerClass(s.flags[y * 256 + x]) & (LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP)); };
+    int start = -1;
+    for (int y = 0; y <= 192; y++)
+    {
+        const bool bar = y < 192 && on(24, y) && on(232, y);
+        if (bar && start < 0) start = y;
+        if (bar || start < 0) continue;
+        if (a.n == 5 || y - start < 24 || y - start > 48) return false;
+        a.y0[a.n] = start;
+        a.y1[a.n++] = y;
+        start = -1;
+    }
+    if (a.n < 2) return false;
+    const int mid = (a.y0[0] + a.y1[0]) / 2;
+    int x0 = 0, x1 = 255;
+    while (x0 < 24 && !on(x0, mid)) x0++;
+    while (x1 > 232 && !on(x1, mid)) x1--;
+    if (x0 > 12 || x1 < 243) return false;
+    a.x0 = x0;
+    a.x1 = x1 + 1;
+    for (int i = 0; i < a.n; i++)
+    {
+        int l, r;
+        if (!Extent(s, 24, 232, a.y0[i] + 8, a.y1[i] - 8, 24, l, r)) return false;
+        a.lx0 = std::min(a.lx0, l);
+        a.lx1 = std::max(a.lx1, r + 1);
+        int t = a.y1[i] - 8, b = a.y0[i] + 8;
+        for (int y = a.y0[i] + 8; y < a.y1[i] - 8; y++)
+            for (int x = l; x <= r; x++)
+                if (Px(s, x, y) != Px(s, 24, y)) { t = std::min(t, y); b = std::max(b, y + 1); break; }
+        a.ly0[i] = t;
+        a.ly1[i] = b;
+    }
+    return true;
+}
+inline void AddAnswers(Scene& sc, const Answers& a, float viewWidth)
+{
+    const int end = 10, corner = 7;
+    const float word = (float)(a.lx1 - a.lx0), w = std::max(74.0f, word + 2 * end + 8), x = ViewR(viewWidth) - 4 - w, gap = 3;
+    auto top = [&](int i) { return std::max(a.y0[i] + corner, a.ly0[i] - 2); };
+    auto foot = [&](int i) { return std::min(a.y1[i] - corner, a.ly1[i] + 2); };
+    float y = kBoxTop - 4;
+    for (int i = 0; i < a.n; i++) y -= 2 * corner + foot(i) - top(i) + (i ? gap : 0);
+    y = std::max(2.0f, y);
+    for (int i = 0; i < a.n; i++)
+    {
+        const int rows[3][2] = { { a.y0[i], a.y0[i] + corner }, { top(i), foot(i) }, { a.y1[i] - corner, a.y1[i] } };
+        for (const auto& r : rows)
+        {
+            const int h = r[1] - r[0];
+            auto add = [&](Element e) { e.drop = LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP; sc.items.push_back(e); };
+            add(Across(Crop(1, 24, r[0], 1, h), x + end - 0.25f, y, w - 2 * end + 0.5f));
+            add(At(Crop(1, a.x0, r[0], end, h), x, y));
+            add(At(Crop(1, a.x1 - end, r[0], end, h), x + w - end, y));
+            if (&r == &rows[1]) add(At(Crop(1, a.lx0, r[0], a.lx1 - a.lx0, h), x + (w - word) / 2, y));
+            y += h;
+        }
+        y += gap;
+    }
+}
+
+// The save: its card (the saved game's place, badges and time), the answers and the message over the world instead of
+// the whole touch screen in its place.
+inline bool SaveOverWorld(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    if (!screens || !screens[1].pixels || viewWidth < kMinWidth) return false;
+    const ScreenImage& b = screens[1];
+    auto orange = [&](int x, int y) {
+        const uint32_t c = Px(b, x, y);
+        const int r = c >> 16, g = (c >> 8) & 0xFF, bl = c & 0xFF;
+        return r > 40 && g * 20 > r * 9 && g * 5 < r * 4 && bl * 20 < r * 11; // (however far it has faded in)
+    };
+    if (!orange(40, 20) || !orange(20, 60) || !orange(236, 20)) return false;
+    sc.name = "save";
+    sc.items = { FullScreen(0) };
+    // (For one frame as this screen comes up the game has the strip of a menu, a background and a sprite, across the
+    // foot of the world, nothing else shown beside it: left out.)
+    const ScreenImage& t = screens[0];
+    if (t.flags && LayerClass(t.flags[150 * 256 + 4]) == LAYER_BG3 && LayerClass(t.flags[188 * 256 + 251]) == LAYER_BG3)
+        sc.items[0].drop = LAYER_BG3 | LAYER_OBJ;
+    WidenBox(sc, screens, 1, viewWidth);
+    // The card: columns 44-211, rows 13-99. Its right edge is under the YES button: closed with a copy of its left one.
+    const float x = ViewR(viewWidth) - 4 - 168, y = 5;
+    Element card = At(Crop(1, 44, 13, 164, 87), x, y), edge = At(Crop(1, 44, 13, 4, 87), x + 164, y);
+    edge.flipX = true;
+    for (Element* e : { &card, &edge })
+    {
+        e->keys[0] = Px(b, 40, 20); // (the orange round its corners)
+        e->keyTolerance = 24;
+        e->keyRing = 3;
+        sc.items.push_back(*e);
+    }
+    if (!orange(230, 86)) // (YES and NO are up)
+    {
+        sc.items.push_back(At(Crop(1, 208, 81, 46, 29), x + 168 - 96, y + 92));
+        sc.items.push_back(At(Crop(1, 208, 113, 46, 29), x + 168 - 46, y + 92));
+    }
+    return true;
+}
+
+// The X menu's panel (columns 3-164, rows 0-187) at the DS's own size at the view's right edge, hanging from its top
+// as it does on the touch screen, in its own frame.
+constexpr int kPanelX = 3, kPanelW = 162, kPanelH = 188;
+inline void MenuPanel(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    const float scale = std::min(1.0f, (viewWidth / 2 - 4) / kPanelW);
+    Element panel = At(Crop(1, kPanelX, 0, kPanelW, kPanelH), ViewR(viewWidth) - 1 - kPanelW * scale, 0, scale);
+    if (screens && screens[1].pixels)
+    {
+        // (The touch screen's background outside the frame's rounded corners.)
+        const ScreenImage& b = screens[1];
+        panel.keys[0] = Px(b, kPanelX, kPanelH - 1);
+        panel.keys[1] = Px(b, kPanelX + kPanelW - 1, kPanelH - 1);
+        panel.keys[2] = Px(b, kPanelX + kPanelW + 2, kPanelH - 2);
+        panel.keys[3] = Px(b, kPanelX + kPanelW + 2, kPanelH - 3);
+        panel.keyRing = 3;
+    }
+    sc.items.push_back(panel);
+}
+// Where the Running Shoes button goes with the menu's panel: left of the panel's foot beside the wide view's, as a
+// bar under the narrow one's. (In the view's units; bw: the bar's width in the button's pixels.)
+struct ShoesPlace { float x, y, scale; int bw; bool beside; };
+inline ShoesPlace PlaceShoes(const Element& panel, int bh, float gap)
+{
+    if (panel.sw != kPanelW) return { panel.dx, panel.dy + panel.sh * panel.scale + gap, panel.scale, panel.sw, false };
+    const float scale = 0.75f;
+    const int bw = 76;
+    return { panel.dx - 5 - bw * scale, panel.dy + panel.sh * panel.scale - bh * scale - 11, scale, bw, true };
+}
+
+// --- Menus ---
+// The touch screen at the right edge at the DS's size, and the column left free beside it.
+inline Element TouchAtRight(float viewWidth) { return At(FullScreen(1), ViewR(viewWidth) - 256, 0); }
+
+// OPTIONS: beside them the top screen's own background and the sample of the text frame chosen.
+inline Scene Options(const ScreenImage* screens, float viewWidth)
+{
+    Scene sc;
+    sc.name = "options";
+    const float L = ViewL(viewWidth), W = viewWidth - 256, up = 192.0f / 142;
+    sc.items.push_back(Across(Crop(0, 0, 0, 1, 142), L, 0, W + 1, up));
+    // (Enough of it for the frame's name, smaller where there is little room.)
+    const float s = std::min({ 1.0f, std::max(0.78f, (W - 1) / 254), (W - 1) / 108 });
+    const int all = 254, end = 12, w = std::min(all, (int)((W - 1) / s));
+    const float x = L + (W - w * s) / 2, y = 96 - 46 * s / 2;
+    const uint32_t behind = screens && screens[0].pixels ? Px(screens[0], 0, 146) : 0;
+    auto add = [&](Element e) {
+        e.keys[0] = behind;
+        e.keyRing = 3;
+        sc.items.push_back(e);
+    };
+    if (w == all) add(At(Crop(0, 1, 146, all, 46), x, y, s));
+    else
+    {
+        add(At(Crop(0, 1, 146, w - end + 1, 46), x, y, s)); // (a column under the other piece: no seam)
+        Element right = At(Crop(0, 1, 146, end, 46), x + (w - end) * s, y, s);
+        right.flipX = true;
+        add(right);
+    }
+    sc.items.push_back(TouchAtRight(viewWidth));
+    return sc;
+}
+
+// The party: beside it the top screen's background and what it says of the Pokemon chosen, its item among it.
+inline Scene Party(const ScreenImage* screens, float viewWidth)
+{
+    Scene sc;
+    sc.name = "party";
+    const float L = ViewL(viewWidth), W = viewWidth - 256, up = 192.0f / 142;
+    const int bg = std::min(238, (int)std::ceil(W / up));
+    sc.items.push_back(Across(Crop(0, 8, 0, bg, 142), L, 0, W + 1, up));
+    // (Its card: 81 wide at the DS's size, wider with the room for it, smaller where there is less.)
+    const float k = std::min(1.0f, (W - 4) / 81), cw = std::clamp(W - 4, 81.0f, 120.0f);
+    const float x = L + (W - cw * k) / 2, y = 96 - 38 * k;
+    const int plain = 244; // (a column of the top screen's panel with nothing on it)
+    Element back = FillRect(x, y, 100, 76, 0x384848);
+    back.scale = k;
+    back.stretchX = cw / 100;
+    back.border = true;
+    back.borderColor = 0x283838;
+    back.borderWidth = 8;
+    back.borderRadius = 2;
+    sc.items.push_back(back);
+    // (Places on the card, in its own pixels.)
+    auto across = [&](Element e, float dx, float dy, float w) { sc.items.push_back(Across(e, x + dx * k, y + dy * k, w * k, k)); };
+    auto put = [&](Element e, float dx, float dy) { sc.items.push_back(At(e, x + dx * k, y + dy * k, k)); };
+    // Its rows as the panel has them: the picture and the name (146-175), ITEM and its name (148-191).
+    across(Crop(0, plain, 146, 1, 30), 0, 0, cw);
+    across(Crop(0, plain, 148, 1, 44), 0, 32, cw);
+    if (screens && screens[0].pixels)
+    {
+        // (A word, drawn narrower only if it does not fit.)
+        auto word = [&](int x0, int x1, int y0, int y1, float dx, float dy, float room) {
+            int a, b;
+            if (!Extent(screens[0], x0, x1, y0, y1, plain, a, b)) return;
+            a = std::max(x0, a - 1);
+            b = std::min(x1, b + 2);
+            across(Crop(0, a, y0, b - a, y1 - y0), dx, dy, std::min((float)(b - a), room));
+        };
+        put(Crop(0, 18, 146, 22, 30), 1, 0);
+        word(50, 126, 150, 172, 24, 4, cw - 25);
+        put(Crop(0, 131, 149, 58, 22), 1, 33);
+        word(132, 240, 173, 191, 6, 57, cw - 8);
+    }
+    sc.items.push_back(TouchAtRight(viewWidth));
+    return sc;
+}
+
+// The Bag: the description over the list as one page at the right, the trainer with the open bag beside it.
+inline Scene Bag(float viewWidth)
+{
+    Scene sc;
+    sc.name = "bag";
+    const float k = 192.0f / 242, X = ViewR(viewWidth) - 256 * k, W = X - ViewL(viewWidth);
+    const float f = std::max(192.0f / 142, W / 256);
+    const int w = std::min(256, (int)std::ceil(W / f)), h = std::min(142, (int)std::ceil(192 / f));
+    sc.items.push_back(Across(Crop(0, 128 - w / 2, (142 - h) / 2, w, h), ViewL(viewWidth), 0, W + 0.5f, f));
+    sc.items.push_back(At(Crop(0, 0, 142, 256, 50), X, 0, k));
+    sc.items.push_back(At(Crop(1, 0, 0, 256, 192), X, 50 * k, k));
+    return sc;
+}
+
+// The Trainer Card's two pages side by side: the pattern of the Badge Case's background, 32 pixels square, goes on
+// above and below them (rows 144-191 of it are bare).
+inline void CardPattern(Scene& sc)
+{
+    if (sc.items.size() != 2) return;
+    const float k = sc.items[0].scale, top = sc.items[0].dy, foot = top + 192 * k;
+    std::vector<Element> more;
+    for (const Element& page : sc.items)
+    {
+        for (float y = top - 32 * k; y > -32 * k && top > 0.5f; y -= 32 * k) more.push_back(At(Crop(0, 0, 160, 256, 32), page.dx, y, k));
+        for (float y = foot; y < 192 && top > 0.5f; y += 32 * k) more.push_back(At(Crop(0, 0, 160, 256, 32), page.dx, y, k));
+    }
+    sc.items.insert(sc.items.begin(), more.begin(), more.end());
+}
+
+// The Pokegear: its case, plain across at both sides, goes on to the view's edges.
+inline void CaseToEdges(Scene& sc, float viewWidth)
+{
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth);
+    const std::vector<Element> pieces = sc.items;
+    for (const Element& e : pieces)
+    {
+        const float x1 = e.dx + e.sw * e.scale;
+        if (e.dx > L) sc.items.push_back(Across(Crop(e.screen, e.sx, e.sy, 1, e.sh), L, e.dy, e.dx - L + 0.5f, e.scale));
+        if (x1 < R) sc.items.push_back(Across(Crop(e.screen, e.sx + e.sw - 1, e.sy, 1, e.sh), x1 - 0.5f, e.dy, R - x1 + 1, e.scale));
+    }
+}
+
+// The choice of the first Pokemon: the professor's table goes on to the right edge (mirrored: the picture is a
+// table across the screen) under the tray of Poke Balls, and his words across the view.
+inline void StarterTable(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    const float R = ViewR(viewWidth);
+    float x = sc.items[0].dx + 256;
+    // (Round his words' box: the picture's first column, left of it.)
+    sc.items.push_back(Across(Crop(0, 0, 144, 1, 48), x, 144, R - x + 1));
+    for (bool flip = true; x < R; flip = !flip)
+    {
+        const int w = std::min(256, (int)std::ceil(R - x) + 1);
+        Element more = At(Crop(0, flip ? 256 - w : 0, 0, w, 144), x, 0);
+        more.flipX = flip;
+        sc.items.push_back(more);
+        x += w;
+    }
+    WidenBox(sc, screens, 0, viewWidth);
+}
+
+// --- Battle ---
+// The Bag, the party and the like in a battle: the touch screen's page at the right above the message box, the battle
+// still beside it.
+inline Scene BattlePage(const ScreenImage* screens, float viewWidth, bool pageUp)
+{
+    Scene sc;
+    sc.name = "battle-submenu";
+    sc.edgeFill = true;
+    sc.items = { FullScreen(0) };
+    WidenBox(sc, screens, 0, viewWidth);
+    if (!pageUp) return sc;
+    const float k = 0.75f;
+    Element page = At(Crop(1, 0, 0, 256, 192), ViewR(viewWidth) - 256 * k, 0, k);
+    page.border = true;
+    page.borderColor = 0x383838;
+    page.borderWidth = 10;
+    sc.items.push_back(page);
+    return sc;
+}
+
+// The band under the battle (rows 144-191 of the view) in the touch screen's own background: its darker strip along
+// the top and the plain colour below, from a column no button or ball is ever in. They differ from place to place.
+inline void BattleBand(Scene& sc, const ScreenImage& touch, float viewWidth)
+{
+    const float L = ViewL(viewWidth), w = viewWidth + 1;
+    sc.items.push_back(FillRect(L, 144, (int)std::ceil(w), 48, Px(touch, 254, 22)));
+    sc.items.push_back(Across(Crop(1, 254, 10, 1, 12), L, 144, w));
+}
+
+// The d-pad with the commands in one row (FIGHT 0, BAG 1, RUN 3, POKeMON 2) and with the moves in one row: where it
+// goes from `sel` for left 0, right 1, up 2, down 3. The Mega Evolution button (4) is right of the last move.
+inline bool RowLayout(bool platinum, float viewWidth) { return !platinum && viewWidth >= kMinWidth; }
+template <typename F>
+inline int RowMove(bool commands, int sel, int dir, F usable)
+{
+    if (commands)
+    {
+        static const int8_t to[4][4] = { { 0, 1, 0, 1 }, { 0, 3, 0, 1 }, { 3, 2, 0, 2 }, { 1, 2, 0, 3 } };
+        const int t = to[sel & 3][dir & 3];
+        return usable(t) ? t : sel;
+    }
+    if (dir > 1) return sel;
+    for (int t = sel + (dir ? 1 : -1); t >= 0 && t <= 4; t += dir ? 1 : -1)
+        if (usable(t)) return t;
+    return sel;
+}
+} // namespace HgssWide

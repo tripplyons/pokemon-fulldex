@@ -91,6 +91,7 @@ text = """// frontend/scene_gen4.h -- written by tools/native/make_scene_gen4.py
 #include <string>
 #include <vector>
 
+#include "hgsswide.h"
 #include "merged.h"
 #include "scene_gen4_env.h"
 #include "platinum.h"
