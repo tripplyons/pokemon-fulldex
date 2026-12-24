@@ -67,6 +67,12 @@ int main()
         for (const Element& e : sc.items)
             if (e.screen == 1 && !e.alpha) touch.push_back(e);
         assert(touch.size() == 5);
+        for (const Element& e : touch)
+        {
+            int tx, ty;
+            assert(MergedTouch(sc, e.dx + e.sw * e.scale * e.stretchX / 2, e.dy + e.sh * e.scale / 2, tx, ty));
+            assert(tx >= e.sx && tx < e.sx + e.sw && ty >= e.sy && ty < e.sy + e.sh);
+        }
         for (size_t i = 0; i < touch.size(); i++)
         {
             const Element& a = touch[i];
@@ -77,6 +83,51 @@ int main()
                 assert(a.dx >= c.dx + c.sw * c.scale * c.stretchX || a.dy >= c.dy + c.sh * c.scale || c.dy >= a.dy + a.sh * a.scale || c.dx >= a.dx + a.sw * a.scale * a.stretchX);
             }
         }
+    }
+    // A menu in two columns (a PC's): five buttons with a word each, the fifth alone at the right of its row.
+    {
+        std::vector<uint32_t> gp(256 * 192, 0x28DB92);
+        std::vector<uint8_t> gf(256 * 192, LAYER_BG3);
+        const int at[5][2] = { { 3, 27 }, { 131, 27 }, { 3, 75 }, { 131, 75 }, { 131, 123 } };
+        for (const auto& b : at)
+            for (int y = b[1]; y < b[1] + 42; y++)
+                for (int x = b[0]; x < b[0] + 122; x++)
+                {
+                    const bool word = x >= b[0] + 13 && x < b[0] + 63 && y >= b[1] + 10 && y < b[1] + 20;
+                    gp[y * 256 + x] = word ? 0x414141 : 0xFBFBFB;
+                    gf[y * 256 + x] = LAYER_BG0;
+                }
+        const ScreenImage grid = { gp.data(), gf.data() };
+        HgssWide::Answers answers;
+        assert(!HgssWide::FindAnswers(grid, answers)); // no bars across the screen
+        for (float width : { 307.2f, 341.33f, 448.0f })
+        {
+            Scene sc;
+            assert(HgssWide::AddGrid(sc, grid, width) && sc.items.size() == 10);
+            for (int i = 0; i < 10; i += 2)
+            {
+                const Element &left = sc.items[i], &right = sc.items[i + 1];
+                const float x0 = left.dx, x1 = right.dx + right.sw, y0 = left.dy, y1 = left.dy + left.sh;
+                assert(x0 >= 128 - width / 2 && x1 <= 128 + width / 2 && y0 >= 0 && y1 <= 144);
+                assert(left.sw >= 63 && std::abs(left.dx + left.sw - right.dx) < 0.01f); // the whole word; no gap
+                // A press anywhere on it is in the game's own button.
+                int found = -1;
+                for (float fx : { 0.05f, 0.5f, 0.95f })
+                    for (float fy : { 0.05f, 0.5f, 0.95f })
+                    {
+                        int tx, ty, hit = -1;
+                        assert(MergedTouch(sc, x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy, tx, ty));
+                        for (int b = 0; b < 5; b++)
+                            if (tx >= at[b][0] && tx < at[b][0] + 122 && ty >= at[b][1] && ty < at[b][1] + 42) hit = b;
+                        assert(hit >= 0 && (found < 0 || found == hit));
+                        found = hit;
+                    }
+            }
+        }
+        // One button or an empty screen is no such menu.
+        std::fill(gf.begin(), gf.end(), (uint8_t)LAYER_BG3);
+        Scene none2;
+        assert(!HgssWide::AddGrid(none2, grid, 341.33f) && none2.items.empty());
     }
     Scene narrow;
     assert(!HgssWide::WidenBox(narrow, screens, 0, 256) && narrow.items.empty());

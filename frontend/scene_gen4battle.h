@@ -408,6 +408,27 @@ struct Gen4BattleInput
                 // sprite and can reach row 22, directly below the first ball.)
                 auto putBall = [&](int i, int size, float x, float y, float scale) {
                     const uint8_t* fl = screens[1].flags;
+                    if (row && fl)
+                    {
+                        // (More than one rocks in a double battle or with low HP, up against each other: cut between
+                        // two balls where there is least of either, near the middle of the gap between their places.)
+                        auto between = [&](int k) {
+                            const int mid = 4 + 19 * k + 17;
+                            if (k < 0) return 0;
+                            if (k > 4) return mid + 4;
+                            int best = mid, least = 99;
+                            for (int d : { 0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5 })
+                            {
+                                int n = 0;
+                                for (int cy = 5; cy < 5 + size; cy++) n += LayerClass(fl[cy * 256 + mid + d]) == LAYER_OBJ;
+                                if (n < least) { least = n; best = mid + d; }
+                            }
+                            return best;
+                        };
+                        const int a = between(i - 1), z = between(i);
+                        put(a, 5, z - a, size, x + (a - 4 - 19 * i) * scale, y, scale);
+                        return;
+                    }
                     const int x0 = 4 + 19 * i, gapW = 19 - size;
                     const int rowPad = hgssStyle ? 0 : 2;
                     auto column = [&](int cx) {
@@ -646,16 +667,33 @@ struct Gen4BattleInput
                         const float split = std::floor(bh * 0.48f), margin = 3.5f, room = bw - 2 * margin;
                         fillBox(bx, by, bw, split, light, 0.7f);
                         fillBox(bx, by + split - 1, bw, 2, shadeA, 0);
-                        // (The letters: their capitals are rows 15-25, the longest below the line to 28.)
+                        // (The letters: their capitals are rows 15-25, the longest below the line to 27; the type's sign starts in 28.)
                         x0--;
                         x1 += 2;
                         const float w = std::min((float)(x1 - x0), bw - 2);
-                        Element name = HgssWide::Across(Crop(1, x0, sy + 13, x1 - x0, 16), bx + (bw - w) / 2, by + (split - 1 - 11) / 2 - 2, w);
+                        Element name = HgssWide::Across(Crop(1, x0, sy + 13, x1 - x0, 15), bx + (bw - w) / 2, by + (split - 1 - 11) / 2 - 2, w);
+                        // (Row 27 only where a letter runs on into it: the lower buttons' signs start there.)
+                        name.sh = 14;
                         name.drop = LAYER_BG2;
                         name.keys[0] = light;
                         name.keys[1] = shadeA;
                         name.keys[2] = foot;
                         sc.items.push_back(name);
+                        for (int x = x0; x < x1; x++)
+                        {
+                            int l, r, end = x;
+                            while (end < x1 && HgssWide::Extent(screens[1], end, end + 1, sy + 26, sy + 27, plain, l, r)) end++;
+                            if (end == x) continue;
+                            Element tail = name;
+                            tail.sx = x;
+                            tail.sw = end - x;
+                            tail.sy = sy + 27;
+                            tail.sh = 1;
+                            tail.dx = name.dx + (x - x0) * name.stretchX;
+                            tail.dy = name.dy + 14;
+                            sc.items.push_back(tail);
+                            x = end;
+                        }
                         // (The type's sign ends at the first gap of four columns or more.)
                         int t0, p1;
                         if (HgssWide::Extent(screens[1], plain, sx + 113, sy + 32, sy + 44, plain, t0, p1))
@@ -903,7 +941,8 @@ struct Gen4BattleInput
                 // fit rather than cut.)
                 const uint32_t* t = screens[0].pixels;
                 int textR = 0;
-                for (int y = 150; y < 187; y++)
+                // (Rows 152-183: some of the game's frames are dark in the rows round those.)
+                for (int y = 152; y < 184; y++)
                     for (int x = 206; x > textR; x--)
                     {
                         const uint32_t c = t[y * 256 + x];

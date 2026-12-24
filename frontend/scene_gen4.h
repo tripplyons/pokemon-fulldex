@@ -460,6 +460,8 @@ struct Gen4ScenePicker : Gen4PickerEnv
             // bottom of the other screen, rows 142-191; the picture of the bag above it is left
             // out).
             sc = Stack("bag", { Crop(0, 0, 142, 256, 50), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
+        else if (appActive("PCBox") && viewWidth >= HgssWide::kMinWidth)
+            sc = HgssWide::Box(screens, viewWidth);
         else if (appActive("PCBox"))
             // The selected Pokemon's info card from the other screen beside the box.
         {
@@ -875,7 +877,10 @@ struct Gen4ScenePicker : Gen4PickerEnv
             if (viewWidth < 300 || !ScreenBlank(screens[0].pixels)) sc.items.push_back(balls);
         }
         else if (appActive("NamingScreen"))
+        {
             only("naming", 1);
+            HgssWide::NamingToEdges(sc, viewWidth);
+        }
         else if (appActive("OakSpeech") && ScreenBlank(screens[0].pixels) && !ScreenBlank(screens[1].pixels))
             // Pages of the intro that use the bottom screen alone.
             only("bottom", 1);
@@ -1023,6 +1028,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
             HgssWide::Answers answers;
             if (viewWidth >= HgssWide::kMinWidth && HgssWide::FindAnswers(screens[1], answers))
                 HgssWide::AddAnswers(sc, answers, viewWidth);
+            else if (viewWidth >= HgssWide::kMinWidth && HgssWide::AddGrid(sc, screens[1], viewWidth)) {}
             else if (SmartOverlay(screens, 1, 256, 192, LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP, 168, 136, 0, 255, el))
             {
                 // Keep the piece the same while the question is up, growing it if needed, so
@@ -1089,7 +1095,8 @@ struct Gen4ScenePicker : Gen4PickerEnv
             sc = HgssWide::Options(screens, viewWidth);
         else if ((wantBottom || appBottomNow) && viewWidth >= HgssWide::kMinWidth && appActive("PartyMenu"))
             sc = HgssWide::Party(screens, viewWidth);
-        else if (wantBottom || appBottomNow)
+        // (An evolution fading in: the top screen, not the touch screen with nothing on it.)
+        else if ((wantBottom || appBottomNow) && !(probeActive(probeEvolution) && HgssWide::IdleBall(screens[1])))
             only("bottom", 1);
         else if ((battleSubmenuLast && battleSubmenuLast + 3 >= frame) ||
                  // (Opening or closing the in-battle Bag or party pauses overlay 8 for up to ~65
@@ -1140,7 +1147,8 @@ struct Gen4ScenePicker : Gen4PickerEnv
                 // A battle outside its menus: messages and animations.
                 sc.name = "battle";
                 sc.edgeFill = true;
-                HgssWide::WidenBox(sc, screens, 0, viewWidth);
+                if (!HgssWide::Registration(sc, screens, viewWidth))
+                    HgssWide::WidenBox(sc, screens, 0, viewWidth);
             }
             else if (probeActive(probeEvolution))
             {
@@ -1148,7 +1156,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
                 // its bars are the scene's colours too, and its text box reaches across the view.
                 sc.edgeFill = true;
                 int y0, y1;
-                if (screens && screens[0].pixels && WideBoxFind(screens[0], y0, y1))
+                if (!HgssWide::Evolution(sc, screens, viewWidth) && screens && screens[0].pixels && WideBoxFind(screens[0], y0, y1))
                 {
                     sc.wideBox[0] = y0;
                     sc.wideBox[1] = y1;

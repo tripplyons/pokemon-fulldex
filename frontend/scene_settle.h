@@ -81,7 +81,7 @@ inline void SceneSettle(Scene& scene, const Scene& picked, bool writing, bool fi
     {
         if (pendingName != picked.name) pending = 0;
         pendingName = picked.name;
-        const int need = shownName == "bottom" && fieldNow ? 1 :
+        const int need = shownName == "bottom" && (fieldNow || (picked.edgeFill && pendingName == "top")) ? 1 : // (an evolution)
             shownName == "battle-yesno" && pendingName == "battle" ? 2 :
             shownName == "battle-menu" && (pendingName == "top" || pendingName == "battle") ? 40 :
             (shownName == "starter" || shownName == "intro") && pendingName == "top" ? 16 : 4;

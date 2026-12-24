@@ -328,7 +328,7 @@ private:
         }
         if (!useWide && scene.edgeFill && !scene.items.empty() && scene.items[0].screen >= 0)
         {
-            DrawEdgeCover(screens[scene.items[0].screen], v);
+            DrawEdgeCover(screens[scene.items[0].screen], v, scene.edgeFillFoot);
             if (scene.wideBox[0] >= 0) DrawWideBox(screens[scene.items[0].screen], v, scene.wideBox[0], scene.wideBox[1], smooth);
         }
     }
@@ -916,7 +916,7 @@ private:
 
     // After the screen: its own black outermost columns beside an edge fill take the bar's
     // colour (EdgeFillInset, as MergedCompose does), two columns a side, the rest left clear.
-    void DrawEdgeCover(const ScreenImage& top, const MergedView& v)
+    void DrawEdgeCover(const ScreenImage& top, const MergedView& v, int foot)
     {
         const int left = (int)v.originX, right = (int)(v.originX + 256 * v.unit);
         if (left <= 0) return;
@@ -926,7 +926,7 @@ private:
             bool any = false;
             for (int y = 0; y < 192; y++)
             {
-                const int inset = EdgeFillInset(top, y, side);
+                const int inset = y < foot ? EdgeFillInset(top, y, side) : 0; // (Scene::edgeFillFoot)
                 const uint32_t c = EdgeFillColour(top, y, side) & 0xFFFFFF;
                 for (int x = 0; x < 2; x++)
                 {

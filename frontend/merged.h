@@ -156,6 +156,9 @@ struct Scene
     // HP boxes that run off the screen carry on to the edge of the view instead of
     // stopping at black.
     bool edgeFill = false;
+    // With edgeFill: the first row whose edges the scene covers itself (a message box from edge to edge): from there
+    // on the screen's black outermost columns are not covered over the finished picture.
+    int edgeFillFoot = 192;
     // With edgeFill: the rows of a text box on the top screen widened to the view (WideBoxFind,
     // WideBoxPixel): its frame's ends at the edges, the border and the white carried on between.
     // -1: none.
@@ -2317,7 +2320,7 @@ inline void MergedCompose(const Scene& scene, const ScreenImage screens[2], int 
             for (int y = ya; y < yb; y++)
             {
                 const int sy = (int)((y - v.originY) / v.unit);
-                if (sy < 0 || sy >= 192 || y < v.originY) continue;
+                if (sy < 0 || sy >= std::min(192, scene.edgeFillFoot) || y < v.originY) continue;
                 for (int side = 0; side < 2; side++)
                 {
                     const int inset = EdgeFillInset(top, sy, side);

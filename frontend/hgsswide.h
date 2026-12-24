@@ -108,6 +108,7 @@ inline bool WidenBox(Scene& sc, const ScreenImage* screens, int screen, float vi
     if (!screens || viewWidth < kMinWidth || !FindBox(screens[screen], &layer)) return false;
     const ScreenImage& s = screens[screen];
     const float L = ViewL(viewWidth), R = ViewR(viewWidth), y = kBoxTop;
+    if (!screen) sc.edgeFillFoot = kBoxTop;
     auto bare = [&](int x) {
         for (int r = 153; r < 184; r++)
             if (Px(s, x, r) != Px(s, x, 152)) return false;
@@ -202,6 +203,8 @@ inline bool AreaSign(Scene& sc, const ScreenImage* screens, float viewWidth)
 // made as small as its word: its ends and corners, the word and as much of its plain face as goes round it, all at
 // the DS's size, stacked at the view's right edge above the message box.
 struct Answers { int n = 0, y0[5] = {}, y1[5] = {}, ly0[5] = {}, ly1[5] = {}, lx0 = 256, lx1 = -1, x0 = 0, x1 = 0; };
+// (A column of a bar with nothing on it: right of its rounded end, left of its words, which can start at column 16.)
+constexpr int kAnswerPlain = 12;
 inline bool FindAnswers(const ScreenImage& s, Answers& a)
 {
     if (!s.pixels || !s.flags) return false;
@@ -210,7 +213,8 @@ inline bool FindAnswers(const ScreenImage& s, Answers& a)
     int start = -1;
     for (int y = 0; y <= 192; y++)
     {
-        const bool bar = y < 192 && on(24, y) && on(232, y);
+        // (Two buttons side by side, as at a PC, are AddGrid's.)
+        const bool bar = y < 192 && on(24, y) && on(127, y) && on(232, y);
         if (bar && start < 0) start = y;
         if (bar || start < 0) continue;
         if (a.n == 5 || y - start < 24 || y - start > 48) return false;
@@ -229,13 +233,13 @@ inline bool FindAnswers(const ScreenImage& s, Answers& a)
     for (int i = 0; i < a.n; i++)
     {
         int l, r;
-        if (!Extent(s, 24, 232, a.y0[i] + 8, a.y1[i] - 8, 24, l, r)) return false;
+        if (!Extent(s, kAnswerPlain, 243, a.y0[i] + 8, a.y1[i] - 8, kAnswerPlain, l, r)) return false;
         a.lx0 = std::min(a.lx0, l);
         a.lx1 = std::max(a.lx1, r + 1);
         int t = a.y1[i] - 8, b = a.y0[i] + 8;
         for (int y = a.y0[i] + 8; y < a.y1[i] - 8; y++)
             for (int x = l; x <= r; x++)
-                if (Px(s, x, y) != Px(s, 24, y)) { t = std::min(t, y); b = std::max(b, y + 1); break; }
+                if (Px(s, x, y) != Px(s, kAnswerPlain, y)) { t = std::min(t, y); b = std::max(b, y + 1); break; }
         a.ly0[i] = t;
         a.ly1[i] = b;
     }
@@ -257,7 +261,7 @@ inline void AddAnswers(Scene& sc, const Answers& a, float viewWidth)
         {
             const int h = r[1] - r[0];
             auto add = [&](Element e) { e.drop = LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP; sc.items.push_back(e); };
-            add(Across(Crop(1, 24, r[0], 1, h), x + end - 0.25f, y, w - 2 * end + 0.5f));
+            add(Across(Crop(1, kAnswerPlain, r[0], 1, h), x + end - 0.25f, y, w - 2 * end + 0.5f));
             add(At(Crop(1, a.x0, r[0], end, h), x, y));
             add(At(Crop(1, a.x1 - end, r[0], end, h), x + w - end, y));
             if (&r == &rows[1]) add(At(Crop(1, a.lx0, r[0], a.lx1 - a.lx0, h), x + (w - word) / 2, y));
@@ -265,6 +269,65 @@ inline void AddAnswers(Scene& sc, const Answers& a, float viewWidth)
         }
         y += gap;
     }
+}
+
+// A menu of buttons in two columns (a Pokemon Center's PC): the same buttons in the same places at the DS's size, each
+// only as wide as the longest words need, at the view's right edge above the message box. A row can have one button.
+inline bool AddGrid(Scene& sc, const ScreenImage& s, float viewWidth)
+{
+    if (!s.pixels || !s.flags) return false;
+    auto on = [&](int x, int y) { return !(LayerClass(s.flags[y * 256 + x]) & (LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP)); };
+    struct Cell { int col, row, x0, x1, y0, y1; } cells[6];
+    int n = 0, rows = 0, word = 0, high = 0, ends[3] = {}, tops[3] = {};
+    int inset[2] = { 256, 256 };
+    for (int col : { 0, 1 })
+    {
+        const int probe = col ? 232 : 24;
+        int start = -1;
+        for (int y = 0; y <= 192; y++)
+        {
+            const bool bar = y < 192 && on(probe, y);
+            if (bar && start < 0) start = y;
+            if (bar || start < 0) continue;
+            if (y - start < 24 || y - start > 48) return false;
+            const int mid = (start + y) / 2;
+            int x0 = probe, x1 = probe;
+            while (x0 > 0 && on(x0 - 1, mid)) x0--;
+            while (x1 < 256 && on(x1, mid)) x1++;
+            // Its own half of the screen, and that whole half.
+            if (col ? x0 < 128 || x0 > 140 || x1 < 244 : x0 > 12 || x1 < 116 || x1 > 128) return false;
+            int row = 0;
+            while (row < rows && std::abs(tops[row] - start) > 2) row++;
+            if (row == rows)
+            {
+                if (rows == 3 || (rows && start < ends[rows - 1])) return false;
+                tops[rows] = start;
+                ends[rows++] = y;
+            }
+            high = std::max(high, y - start);
+            cells[n++] = { col, row, x0, x1, start, y };
+            int l, r;
+            if (Extent(s, x0 + 9, x1 - 9, start + 8, y - 8, x0 + 9, l, r))
+            {
+                inset[col] = std::min(inset[col], l - x0);
+                word = std::max(word, r + 1 - x0);
+            }
+            start = -1;
+        }
+    }
+    if (n < 2 || !word || cells[0].col == cells[n - 1].col) return false;
+    const int end = 10, gap = 4, pad = std::max(end, std::min(inset[0], inset[1])), w = std::min(word + pad, 122);
+    const float x = ViewR(viewWidth) - 4 - (2 * w + gap), top = kBoxTop - 4 - (rows * high + (rows - 1) * gap);
+    if (top < 1) return false;
+    for (int i = 0; i < n; i++)
+    {
+        const Cell& c = cells[i];
+        const float cx = x + c.col * (w + gap), cy = top + c.row * (high + gap);
+        auto add = [&](Element e) { e.drop = LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP; sc.items.push_back(e); };
+        add(At(Crop(1, c.x0, c.y0, w - end, c.y1 - c.y0), cx, cy));
+        add(At(Crop(1, c.x1 - end, c.y0, end, c.y1 - c.y0), cx + w - end, cy));
+    }
+    return true;
 }
 
 // The save: its card (the saved game's place, badges and time), the answers and the message over the world instead of
@@ -472,6 +535,138 @@ inline void CaseToEdges(Scene& sc, float viewWidth)
     }
 }
 
+// The touch screen with nothing to press on it in a battle or an evolution (a pale Poke Ball on two plain colours),
+// however far it has faded in: told by where its colours are the same.
+inline bool IdleBall(const ScreenImage& s)
+{
+    if (!s.pixels) return false;
+    const uint32_t edge = Px(s, 10, 10), paper = Px(s, 20, 60);
+    return edge != paper && Px(s, 245, 180) == edge && Px(s, 236, 60) == paper && Px(s, 20, 96) == paper &&
+           Px(s, 236, 96) == paper && Px(s, 20, 150) == paper && Px(s, 236, 150) == paper && Px(s, 128, 60) != paper;
+}
+
+// An evolution: its picture's last column is outside the game's window (black, or the fade's grey), and drawn on to the
+// view's edge it was a dark band there: it takes its neighbour's colours. Its message box from edge to edge.
+inline bool Evolution(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    if (!screens || !screens[0].pixels || viewWidth < kMinWidth) return false;
+    uint32_t* px = const_cast<uint32_t*>(screens[0].pixels);
+    for (int y = 0; y < kBoxTop; y++) px[y * 256 + 255] = px[y * 256 + 254];
+    return WidenBox(sc, screens, 0, viewWidth);
+}
+
+// The keyboard for names: its checked background, the same every two columns, goes on to the view's edges.
+inline void NamingToEdges(Scene& sc, float viewWidth)
+{
+    if (viewWidth < kMinWidth || sc.items.size() != 1) return;
+    const Element page = sc.items[0];
+    const int w = 4, screen = page.screen;
+    const float x1 = page.dx + 256;
+    for (float x = page.dx - w; x > ViewL(viewWidth) - w; x -= w) sc.items.push_back(At(Crop(screen, 0, 0, w, 192), x, page.dy));
+    for (float x = x1; x < ViewR(viewWidth); x += w) sc.items.push_back(At(Crop(screen, 256 - w, 0, w, 192), x, page.dy));
+}
+
+// "Pokedex registration completed": the Pokedex's page of a Pokemon just caught, on the battle's screen (told by its
+// squared paper, white and grey under the red heading). Its lines go on across the view.
+inline bool Registration(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    if (!screens || !screens[0].pixels || viewWidth < kMinWidth || sc.items.empty()) return false;
+    const ScreenImage& s = screens[0];
+    auto grey = [&](int x, int y) {
+        const uint32_t c = Px(s, x, y);
+        const int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        return std::max({ r, g, b }) - std::min({ r, g, b }) < 12;
+    };
+    for (int x : { 0, 255 })
+        for (int y = 20; y < 188; y += 12)
+            if (!grey(x, y)) return false;
+    for (int x : { 0, 255 }) // (red, or orange as it flashes)
+        if (((Px(s, x, 5) >> 16) & 0xFF) < 16 || ((Px(s, x, 5) >> 16) & 0xFF) < 2 * (Px(s, x, 5) & 0xFF)) return false;
+    sc.edgeFill = false;
+    CaseToEdges(sc, viewWidth);
+    return true;
+}
+
+// The PC's boxes: the heading across the view, the box's page at the right under it and the chosen Pokemon's card
+// beside it, its moves over the card from the page's side as they come over it on the DS.
+inline Scene Box(const ScreenImage* screens, float viewWidth)
+{
+    Scene sc;
+    sc.name = "pc-box";
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth);
+    const int headY = 2, headH = 28, cardW = 217, cardY = 36, cardH = 153;
+    const float k = std::min(viewWidth / (256 + 0.7f * cardW), 192.0f / (192 + headH + 3)), X = R - 256 * k, Y = 192 - 192 * k;
+    // Their background, plain between stripes at both sides, over the whole view.
+    const uint32_t plain = screens && screens[0].pixels ? Px(screens[0], 128, 33) : 0;
+    sc.items.push_back(FillRect(L - 1, -1, (int)std::ceil(viewWidth) + 3, 194, plain));
+    // (From beside the card, rows 38-97, where nothing ever is: one under another, and mirrored at the left.)
+    for (float y = 0; y < 192; y += 59 * k)
+    {
+        Element stripes = At(Crop(0, 222, 38, 34, 60), R - 34 * k, y, k);
+        sc.items.push_back(stripes);
+        stripes.dx = L;
+        stripes.flipX = true;
+        sc.items.push_back(stripes);
+    }
+    const float hy = (Y - headH * k) / 2;
+    sc.items.push_back(At(Crop(0, 0, headY, 200, headH), L, hy, k));
+    sc.items.push_back(Across(Crop(0, 200, headY, 1, headH), L + 200 * k - 0.5f, hy, viewWidth - 216 * k + 1, k));
+    sc.items.push_back(At(Crop(0, 240, headY, 16, headH), R - 16 * k, hy, k));
+    sc.items.push_back(At(Crop(1, 0, 7, 256, 185), X, Y + 7 * k, k));
+    // (Over the row of all the boxes, as one is chosen to move a Pokemon to, is that box's name.)
+    Element name = At(Crop(1, 0, 0, 256, 7), X, Y, k);
+    name.drop = (uint8_t)(0x7F & ~LAYER_OBJ);
+    sc.items.push_back(name);
+    // (No card while no Pokemon is under the hand: that background alone.)
+    if (!screens || !screens[0].pixels || Px(screens[0], 3, 110) == Px(screens[0], 128, 33)) return sc;
+    const float c = std::min((X - L - 2) / cardW, k), y = Y + 16 * k;
+    // What an item does, over the card's foot from the screen's foot up: wider than the card, so made a little smaller to
+    // end at the box. Its name's tab (columns 2-109) is 17 rows above the rest.
+    const int tab = 17;
+    int top = 192;
+    if (screens[0].flags)
+        while (top > 110 && LayerClass(screens[0].flags[(top - 1) * 256 + 50]) == LAYER_BG2) top--;
+    if (top < 192)
+    {
+        const float s = std::min((X - L) / 256, c), iy = y + (top - cardY) * c;
+        // (Beside the tab the card goes on: its plain colour as far as the tab is smaller here, then itself.)
+        sc.items.push_back(At(Crop(0, 0, cardY, cardW, std::min(cardH, top - cardY)), L, y, c));
+        const int beside = std::min(tab, cardY + cardH - top);
+        if (beside > 0)
+        {
+            Element gap = FillRect(L, iy - 0.25f, 113, beside + 1, Px(screens[0], 205, 100));
+            gap.scale = c;
+            sc.items.push_back(gap);
+            sc.items.push_back(At(Crop(0, 112, top, cardW - 112, beside), L + 112 * c, iy, c));
+        }
+        Element item = At(Crop(0, 0, top, 112, std::min(tab, 192 - top)), L, iy, s);
+        item.drop = (uint8_t)(0x7F & ~LAYER_BG2);
+        sc.items.push_back(item);
+        if (top + tab < 192)
+        {
+            item = At(Crop(0, 0, top + tab, 256, 192 - top - tab), L, iy + tab * s, s);
+            item.drop = (uint8_t)(0x7F & ~(LAYER_BG2 | LAYER_OBJ));
+            sc.items.push_back(item);
+            // (Its foot, which is the screen's own on the DS: closed with its frame's colour.)
+            Element foot = FillRect(L + 2 * s, iy + (192 - top) * s - 0.25f, 252, 2, Px(screens[0], 2, 165));
+            foot.scale = s;
+            sc.items.push_back(foot);
+        }
+        return sc;
+    }
+    sc.items.push_back(At(Crop(0, 0, cardY, cardW, cardH), L, y, c));
+    if (!screens[0].flags) return sc;
+    // The moves (rows 99-172, a background of their own, from column 162 on once they are out).
+    int x0 = 256;
+    while (x0 > 120 && LayerClass(screens[0].flags[130 * 256 + x0 - 1]) == LAYER_BG2) x0--;
+    if (x0 == 256) return sc;
+    const float m = c * 1.15f;
+    Element moves = At(Crop(0, x0, 99, 256 - x0, 74), X - (256 - x0) * m, y + (99 - cardY) * c, m);
+    moves.drop = (uint8_t)(0x7F & ~LAYER_BG2);
+    sc.items.push_back(moves);
+    return sc;
+}
+
 // The choice of the first Pokemon: the professor's table goes on to the right edge (mirrored: the picture is a
 // table across the screen) under the tray of Poke Balls, and his words across the view.
 inline void StarterTable(Scene& sc, const ScreenImage* screens, float viewWidth)
@@ -516,6 +711,7 @@ inline Scene BattlePage(const ScreenImage* screens, float viewWidth, bool pageUp
 inline void BattleBand(Scene& sc, const ScreenImage& touch, float viewWidth, int column = 254)
 {
     const float L = ViewL(viewWidth), w = viewWidth + 1;
+    sc.edgeFillFoot = kBoxTop;
     sc.items.push_back(FillRect(L, 144, (int)std::ceil(w), 48, Px(touch, column, 22)));
     sc.items.push_back(Across(Crop(1, column, 10, 1, 12), L, 144, w));
 }

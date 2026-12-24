@@ -4391,6 +4391,27 @@ int main(int argc, char** argv)
                 // sprite and can reach row 22, directly below the first ball.)
                 auto putBall = [&](int i, int size, float x, float y, float scale) {
                     const uint8_t* fl = screens[1].flags;
+                    if (row && fl)
+                    {
+                        // (More than one rocks in a double battle or with low HP, up against each other: cut between
+                        // two balls where there is least of either, near the middle of the gap between their places.)
+                        auto between = [&](int k) {
+                            const int mid = 4 + 19 * k + 17;
+                            if (k < 0) return 0;
+                            if (k > 4) return mid + 4;
+                            int best = mid, least = 99;
+                            for (int d : { 0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5 })
+                            {
+                                int n = 0;
+                                for (int cy = 5; cy < 5 + size; cy++) n += LayerClass(fl[cy * 256 + mid + d]) == LAYER_OBJ;
+                                if (n < least) { least = n; best = mid + d; }
+                            }
+                            return best;
+                        };
+                        const int a = between(i - 1), z = between(i);
+                        put(a, 5, z - a, size, x + (a - 4 - 19 * i) * scale, y, scale);
+                        return;
+                    }
                     const int x0 = 4 + 19 * i, gapW = 19 - size;
                     const int rowPad = hgssStyle ? 0 : 2;
                     auto column = [&](int cx) {
@@ -4629,16 +4650,33 @@ int main(int argc, char** argv)
                         const float split = std::floor(bh * 0.48f), margin = 3.5f, room = bw - 2 * margin;
                         fillBox(bx, by, bw, split, light, 0.7f);
                         fillBox(bx, by + split - 1, bw, 2, shadeA, 0);
-                        // (The letters: their capitals are rows 15-25, the longest below the line to 28.)
+                        // (The letters: their capitals are rows 15-25, the longest below the line to 27; the type's sign starts in 28.)
                         x0--;
                         x1 += 2;
                         const float w = std::min((float)(x1 - x0), bw - 2);
-                        Element name = HgssWide::Across(Crop(1, x0, sy + 13, x1 - x0, 16), bx + (bw - w) / 2, by + (split - 1 - 11) / 2 - 2, w);
+                        Element name = HgssWide::Across(Crop(1, x0, sy + 13, x1 - x0, 15), bx + (bw - w) / 2, by + (split - 1 - 11) / 2 - 2, w);
+                        // (Row 27 only where a letter runs on into it: the lower buttons' signs start there.)
+                        name.sh = 14;
                         name.drop = LAYER_BG2;
                         name.keys[0] = light;
                         name.keys[1] = shadeA;
                         name.keys[2] = foot;
                         sc.items.push_back(name);
+                        for (int x = x0; x < x1; x++)
+                        {
+                            int l, r, end = x;
+                            while (end < x1 && HgssWide::Extent(screens[1], end, end + 1, sy + 26, sy + 27, plain, l, r)) end++;
+                            if (end == x) continue;
+                            Element tail = name;
+                            tail.sx = x;
+                            tail.sw = end - x;
+                            tail.sy = sy + 27;
+                            tail.sh = 1;
+                            tail.dx = name.dx + (x - x0) * name.stretchX;
+                            tail.dy = name.dy + 14;
+                            sc.items.push_back(tail);
+                            x = end;
+                        }
                         // (The type's sign ends at the first gap of four columns or more.)
                         int t0, p1;
                         if (HgssWide::Extent(screens[1], plain, sx + 113, sy + 32, sy + 44, plain, t0, p1))
@@ -4886,7 +4924,8 @@ int main(int argc, char** argv)
                 // fit rather than cut.)
                 const uint32_t* t = screens[0].pixels;
                 int textR = 0;
-                for (int y = 150; y < 187; y++)
+                // (Rows 152-183: some of the game's frames are dark in the rows round those.)
+                for (int y = 152; y < 184; y++)
                     for (int x = 206; x > textR; x--)
                     {
                         const uint32_t c = t[y * 256 + x];
@@ -6439,6 +6478,8 @@ int main(int argc, char** argv)
             // bottom of the other screen, rows 142-191; the picture of the bag above it is left
             // out).
             sc = Stack("bag", { Crop(0, 0, 142, 256, 50), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
+        else if (appActive("PCBox") && viewWidth >= HgssWide::kMinWidth)
+            sc = HgssWide::Box(screens, viewWidth);
         else if (appActive("PCBox"))
             // The selected Pokemon's info card from the other screen beside the box.
         {
@@ -6854,7 +6895,10 @@ int main(int argc, char** argv)
             if (viewWidth < 300 || !AutoFocus::Blank(screens[0].pixels)) sc.items.push_back(balls);
         }
         else if (appActive("NamingScreen"))
+        {
             only("naming", 1);
+            HgssWide::NamingToEdges(sc, viewWidth);
+        }
         else if (appActive("OakSpeech") && AutoFocus::Blank(screens[0].pixels) && !AutoFocus::Blank(screens[1].pixels))
             // Pages of the intro that use the bottom screen alone.
             only("bottom", 1);
@@ -7002,6 +7046,7 @@ int main(int argc, char** argv)
             HgssWide::Answers answers;
             if (viewWidth >= HgssWide::kMinWidth && HgssWide::FindAnswers(screens[1], answers))
                 HgssWide::AddAnswers(sc, answers, viewWidth);
+            else if (viewWidth >= HgssWide::kMinWidth && HgssWide::AddGrid(sc, screens[1], viewWidth)) {}
             else if (SmartOverlay(screens, 1, 256, 192, LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP, 168, 136, 0, 255, el))
             {
                 // Keep the piece the same while the question is up, growing it if needed, so
@@ -7068,7 +7113,8 @@ int main(int argc, char** argv)
             sc = HgssWide::Options(screens, viewWidth);
         else if ((focus.wantBottom || appBottomNow) && viewWidth >= HgssWide::kMinWidth && appActive("PartyMenu"))
             sc = HgssWide::Party(screens, viewWidth);
-        else if (focus.wantBottom || appBottomNow)
+        // (An evolution fading in: the top screen, not the touch screen with nothing on it.)
+        else if ((focus.wantBottom || appBottomNow) && !(probeActive(probeEvolution) && HgssWide::IdleBall(screens[1])))
             only("bottom", 1);
         else if ((battleSubmenuLast && battleSubmenuLast + 3 >= rc_current_frame()) ||
                  // (Opening or closing the in-battle Bag or party pauses overlay 8 for up to ~65
@@ -7119,7 +7165,8 @@ int main(int argc, char** argv)
                 // A battle outside its menus: messages and animations.
                 sc.name = "battle";
                 sc.edgeFill = true;
-                HgssWide::WidenBox(sc, screens, 0, viewWidth);
+                if (!HgssWide::Registration(sc, screens, viewWidth))
+                    HgssWide::WidenBox(sc, screens, 0, viewWidth);
             }
             else if (probeActive(probeEvolution))
             {
@@ -7127,7 +7174,7 @@ int main(int argc, char** argv)
                 // its bars are the scene's colours too, and its text box reaches across the view.
                 sc.edgeFill = true;
                 int y0, y1;
-                if (screens && screens[0].pixels && WideBoxFind(screens[0], y0, y1))
+                if (!HgssWide::Evolution(sc, screens, viewWidth) && screens && screens[0].pixels && WideBoxFind(screens[0], y0, y1))
                 {
                     sc.wideBox[0] = y0;
                     sc.wideBox[1] = y1;
@@ -17543,7 +17590,7 @@ int main(int argc, char** argv)
                 // The battle stops reading the touch screen on the second frame of the button's
                 // flash, two frames before the buttons go; waiting the usual four, the cuts showed
                 // the touch screen's background where they had been: two white boxes.)
-                int need = shownName == "bottom" && fieldNow ? 1 :
+                int need = shownName == "bottom" && (fieldNow || (picked.edgeFill && pendingName == "top")) ? 1 : // (an evolution)
                     shownName == "battle-yesno" && pendingName == "battle" ? 2 :
                     shownName == "battle-menu" && (pendingName == "top" || pendingName == "battle") ? 40 :
                     (shownName == "starter" || shownName == "intro") && pendingName == "top" ? 16 : 4;
