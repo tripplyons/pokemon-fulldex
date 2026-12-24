@@ -387,8 +387,8 @@ inline bool SaveOverWorld(Scene& sc, const ScreenImage* screens, float viewWidth
 constexpr int kPanelX = 3, kPanelW = 162, kPanelH = 188;
 inline void MenuPanel(Scene& sc, const ScreenImage* screens, float viewWidth)
 {
-    const float scale = std::min(1.0f, (viewWidth / 2 - 4) / kPanelW);
-    Element panel = At(Crop(1, kPanelX, 0, kPanelW, kPanelH), ViewR(viewWidth) - 1 - kPanelW * scale, 0, scale);
+    const float scale = std::min(1.0f, (viewWidth / 2 - 8.5f) / kPanelW); // (clear of the player in the middle)
+    Element panel = At(Crop(1, kPanelX, 0, kPanelW, kPanelH), ViewR(viewWidth) - kPanelW * scale, 0, scale);
     if (screens && screens[1].pixels)
     {
         // (The touch screen's background outside the frame's rounded corners.)
@@ -403,13 +403,14 @@ inline void MenuPanel(Scene& sc, const ScreenImage* screens, float viewWidth)
 }
 // Where the Running Shoes button goes with the menu's panel: left of the panel's foot beside the wide view's, as a
 // bar under the narrow one's. (In the view's units; bw: the bar's width in the button's pixels.)
-struct ShoesPlace { float x, y, scale; int bw; bool beside; };
-inline ShoesPlace PlaceShoes(const Element& panel, int bh, float gap)
+struct ShoesPlace { float x, y, scale; int bw, bh; bool beside; };
+constexpr int kShoesW = 74, kShoesH = 42;
+inline ShoesPlace PlaceShoes(const Element& panel, int barH, float gap)
 {
-    if (panel.sw != kPanelW) return { panel.dx, panel.dy + panel.sh * panel.scale + gap, panel.scale, panel.sw, false };
-    const float scale = 0.75f;
-    const int bw = 76;
-    return { panel.dx - 5 - bw * scale, panel.dy + panel.sh * panel.scale - bh * scale - 11, scale, bw, true };
+    if (panel.sw != kPanelW) return { panel.dx, panel.dy + panel.sh * panel.scale + gap, panel.scale, panel.sw, barH, false };
+    // (Room under it for the line that names its key.)
+    const float scale = panel.scale;
+    return { panel.dx - 3 - kShoesW * scale, panel.dy + panel.sh * scale - kShoesH * scale - 11, scale, kShoesW, kShoesH, true };
 }
 
 // --- Menus ---
@@ -802,10 +803,11 @@ inline void Targets(Scene& sc, const ScreenImage* screens, float viewWidth)
 }
 
 // The d-pad with the commands in one row (FIGHT 0, BAG 1, RUN 3, POKeMON 2) and with the moves in one row: where it
-// goes from `sel` for left 0, right 1, up 2, down 3. The Mega Evolution button (4) is right of the last move.
+// goes from `sel` for left 0, right 1, up 2, down 3. The Mega Evolution button (4) is right of the last move; up or
+// down reaches it from any move at once, and goes back to that move (`from`).
 inline bool RowLayout(bool platinum, float viewWidth) { return !platinum && viewWidth >= kMinWidth; }
 template <typename F>
-inline int RowMove(bool commands, int sel, int dir, F usable)
+inline int RowMove(bool commands, int sel, int dir, F usable, int from = 0)
 {
     if (commands)
     {
@@ -813,7 +815,11 @@ inline int RowMove(bool commands, int sel, int dir, F usable)
         const int t = to[sel & 3][dir & 3];
         return usable(t) ? t : sel;
     }
-    if (dir > 1) return sel;
+    if (dir > 1)
+    {
+        const int t = sel == 4 ? from : 4;
+        return usable(t) ? t : sel;
+    }
     for (int t = sel + (dir ? 1 : -1); t >= 0 && t <= 4; t += dir ? 1 : -1)
         if (usable(t)) return t;
     return sel;

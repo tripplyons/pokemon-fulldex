@@ -1,5 +1,6 @@
 // frontend/hgsswide.h: the message box found only where there is one and widened edge to edge, and the d-pad on the
 // battle's rows of buttons.
+#include <cmath>
 #include <cassert>
 #include <cstdio>
 #include <vector>
@@ -175,5 +176,34 @@ int main()
     s = 0;
     for (int want : { 1, 4, 4 }) { s = HgssWide::RowMove(false, s, 1, some); assert(s == want); }
     for (int want : { 1, 0, 0 }) { s = HgssWide::RowMove(false, s, 0, some); assert(s == want); }
+    // Up or down goes to that button from any move at once, and back to the move it came from; without it, nowhere.
+    for (int from : { 0, 1 })
+        for (int dir : { 2, 3 })
+        {
+            assert(HgssWide::RowMove(false, from, dir, some) == 4);
+            assert(HgssWide::RowMove(false, 4, dir, some, from) == from);
+        }
+    auto noMega = [](int i) { return i < 4; };
+    for (int from = 0; from < 4; from++)
+        for (int dir : { 2, 3 }) assert(HgssWide::RowMove(false, from, dir, noMega) == from);
+
+    // The X menu's panel ends at the view's right edge, clear of the player in the middle; the Running Shoes
+    // button is beside its foot at the panel's own scale, inside the view and with room for its line under it.
+    for (float width : { 307.2f, 341.33f, 448.0f })
+    {
+        Scene menu;
+        HgssWide::MenuPanel(menu, nullptr, width);
+        const Element& p = menu.items.back();
+        const float right = p.dx + p.sw * p.scale;
+        assert(std::fabs(right - HgssWide::ViewR(width)) < 0.01f);
+        assert(p.dx > 128 + 8 && (width < 341 || p.scale == 1));
+        const HgssWide::ShoesPlace at = HgssWide::PlaceShoes(p, 38, 4.5f);
+        assert(at.beside && at.bw == 74 && at.bh == 42 && at.scale == p.scale);
+        assert(at.x > HgssWide::ViewL(width) && at.x + at.bw * at.scale < p.dx && at.y + at.bh * at.scale + 10 < 192);
+    }
+    // Under a panel of another width (the narrow views') it stays a bar as wide as the panel.
+    Element narrowPanel = HgssWide::At(Crop(1, 0, 0, 170, 150), 10, 0, 0.8f);
+    const HgssWide::ShoesPlace bar = HgssWide::PlaceShoes(narrowPanel, 38, 4.5f);
+    assert(!bar.beside && bar.bw == 170 && bar.bh == 38 && bar.x == 10 && bar.scale == 0.8f);
     puts("ok");
 }

@@ -547,10 +547,13 @@ struct Gen4BattleInput
                     if (cols.size() > 1) fillBox(ix, iy, iw, split, cols.front(), 1.6f);
                     for (size_t k = 1; k + 1 < cols.size() && k < 3; k++) fillBox(ix, iy + split + 2 * (k - 1.0f) - 1, iw, 2.2f, cols[k], 0);
                     int x0, x1;
-                    if (HgssWide::Extent(screens[1], c.x0, c.x1, c.base - 19, c.base + 2, c.plain, x0, x1))
+                    // (From row base - 19, or higher where FIGHT's icon is taller: Mega Ampharos's was cut flat.)
+                    int first = c.base - 19;
+                    while (c.base - first < (int)split + 4 && HgssWide::Extent(screens[1], c.x0, c.x1, first - 1, first, c.plain, x0, x1)) first--;
+                    if (HgssWide::Extent(screens[1], c.x0, c.x1, first, c.base + 2, c.plain, x0, x1))
                     {
                         const float w = std::min((float)(x1 + 1 - x0), iw - 4);
-                        Element word = HgssWide::Across(Crop(1, x0, c.base - 19, x1 + 1 - x0, 21), ix + (iw - w) / 2, iy + split + 6 - 20, w);
+                        Element word = HgssWide::Across(Crop(1, x0, first, x1 + 1 - x0, c.base + 2 - first), ix + (iw - w) / 2, iy + split + 5 - (c.base - first), w);
                         for (size_t k = 0; k < cols.size() && k < 4; k++) word.keys[k] = cols[k];
                         sc.items.push_back(word);
                     }

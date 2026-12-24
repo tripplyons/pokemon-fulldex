@@ -4530,10 +4530,13 @@ int main(int argc, char** argv)
                     if (cols.size() > 1) fillBox(ix, iy, iw, split, cols.front(), 1.6f);
                     for (size_t k = 1; k + 1 < cols.size() && k < 3; k++) fillBox(ix, iy + split + 2 * (k - 1.0f) - 1, iw, 2.2f, cols[k], 0);
                     int x0, x1;
-                    if (HgssWide::Extent(screens[1], c.x0, c.x1, c.base - 19, c.base + 2, c.plain, x0, x1))
+                    // (From row base - 19, or higher where FIGHT's icon is taller: Mega Ampharos's was cut flat.)
+                    int first = c.base - 19;
+                    while (c.base - first < (int)split + 4 && HgssWide::Extent(screens[1], c.x0, c.x1, first - 1, first, c.plain, x0, x1)) first--;
+                    if (HgssWide::Extent(screens[1], c.x0, c.x1, first, c.base + 2, c.plain, x0, x1))
                     {
                         const float w = std::min((float)(x1 + 1 - x0), iw - 4);
-                        Element word = HgssWide::Across(Crop(1, x0, c.base - 19, x1 + 1 - x0, 21), ix + (iw - w) / 2, iy + split + 6 - 20, w);
+                        Element word = HgssWide::Across(Crop(1, x0, first, x1 + 1 - x0, c.base + 2 - first), ix + (iw - w) / 2, iy + split + 5 - (c.base - first), w);
                         for (size_t k = 0; k < cols.size() && k < 4; k++) word.keys[k] = cols[k];
                         sc.items.push_back(word);
                     }
@@ -16317,12 +16320,15 @@ int main(int argc, char** argv)
                     for (int k = 0; k < 4; k++)
                         if (edge & (1 << keyOf[k]))
                         {
-                            if (!singleView() && HgssWide::RowLayout(pt.on, view.width))
-                    {
-                        battleSel = HgssWide::RowMove(cmd, battleSel, k, usable);
-                        continue;
-                    }
-                    if (moves && battleSel == 4)
+                            if (HgssWide::RowLayout(pt.on, view.width))
+                            {
+                                static int megaFrom = 0; // (the move the Mega Evolution button was reached from)
+                                const int to = HgssWide::RowMove(cmd, battleSel, k, usable, megaFrom);
+                                if (to == 4 && battleSel != 4) megaFrom = battleSel;
+                                battleSel = to;
+                                continue;
+                            }
+                            if (moves && battleSel == 4)
                             {
                                 if (keyOf[k] != KEY_LEFT) continue;
                                 for (int to : { 2 * megaRow + 1, 2 * megaRow, 3 - 2 * megaRow, 2 - 2 * megaRow })
@@ -18111,6 +18117,8 @@ int main(int argc, char** argv)
             const Element& panel = *pp;
             const HgssWide::ShoesPlace place = HgssWide::PlaceShoes(panel, SHOES_H - 4, SHOES_GAP);
             const float sc = place.scale;
+            // Beside the menu it is the game's own button as it is, rounded corners and all.
+            static_assert(HgssWide::kShoesW == SHOES_W && HgssWide::kShoesH == SHOES_H);
             // The bar: the button's face (rows 2-39 of its picture, inside the game's grey outline)
             // with square corners, as wide as the panel, the shoes in its middle and the panel's
             // outline round it. The face has a border three pixels deep (orange round the grey
@@ -18118,10 +18126,11 @@ int main(int argc, char** argv)
             // and bottom ones from column 8, the ends from the left end's columns 4-6 (the
             // picture's right end is past the touch screen's edge), meeting square in the
             // corners; inside them the face as column 8 has it, row by row.
-            const int bw = place.bw, bh = SHOES_H - 4;
+            const int bw = place.bw, bh = place.bh;
             static std::vector<uint32_t> bar;
-            bar.assign((size_t)bw * bh, 0);
-            for (int r = 0; r < bh; r++)
+            if (place.beside) bar = shoesPix;
+            else bar.assign((size_t)bw * bh, 0);
+            for (int r = 0; r < bh && !place.beside; r++)
                 for (int c = 0; c < bw; c++)
                 {
                     const int dx = std::min(c, bw - 1 - c), dy = std::min(r, bh - 1 - r);
@@ -18133,7 +18142,7 @@ int main(int argc, char** argv)
             for (int y = 3; y < SHOES_H - 3; y++)
                 for (int x = 8; x < SHOES_W - 5; x++)
                     if (shoesPix[y * SHOES_W + x] != shoesPix[y * SHOES_W + 8]) { sx0 = std::min(sx0, x); sx1 = std::max(sx1, x); }
-            if (sx1 >= sx0)
+            if (sx1 >= sx0 && !place.beside)
             {
                 const int at = (bw - (sx1 - sx0 + 1)) / 2 - sx0;
                 for (int y = 3; y < SHOES_H - 3; y++)
@@ -18144,7 +18153,7 @@ int main(int argc, char** argv)
             // While running is off the game greys the face but leaves its border orange; here the
             // bar is all grey then: each of the border's oranges (the face's own while running is
             // on) the grey the face has in its place, as the bar looks while on but grey.
-            if (!shoesOn)
+            if (!shoesOn && !place.beside)
             {
                 const uint32_t top = shoesPix[10 * SHOES_W + 8], band = shoesPix[21 * SHOES_W + 8], low = shoesPix[30 * SHOES_W + 8];
                 for (uint32_t& v : bar)
@@ -18167,8 +18176,8 @@ int main(int argc, char** argv)
             int oe = (int)(view.originX + (x + w) * view.unit + 0.5f);
             if (oe >= vx1 - 2) oe = vx1;
             const int ow = oe - ox, oh = (int)(h * view.unit + 0.5f);
-            const int t = std::max(1, (int)(view.unit * 6 / 8.0f + 0.5f));
-            canvas.Fill(ox - t, oy - t, std::min(ow + 2 * t, vx1 - (ox - t)), oh + 2 * t, 0xFF282830u);
+            const int t = place.beside ? 0 : std::max(1, (int)(view.unit * 6 / 8.0f + 0.5f));
+            if (!place.beside) canvas.Fill(ox - t, oy - t, std::min(ow + 2 * t, vx1 - (ox - t)), oh + 2 * t, 0xFF282830u);
             const float k = sc * view.unit;
             const int x0 = std::max(0, ox), y0 = std::max(0, oy);
             const int x1 = std::min(canvas.w, ox + ow), y1 = std::min(canvas.h, oy + oh);
@@ -18189,12 +18198,13 @@ int main(int argc, char** argv)
                 {
                     const int sy = std::min(bh - 1, (int)((yy - oy) / k));
                     uint32_t* drow = &canvas.px[(size_t)yy * canvas.w + x0];
-                    if (sy == prevSy && prevRow)
+                    if (sy == prevSy && prevRow && !place.beside)
                         memcpy(drow, prevRow, (size_t)rw * sizeof(uint32_t));
                     else
                     {
                         const uint32_t* srow = &bar[(size_t)sy * bw];
-                        for (int i = 0; i < rw; i++) drow[i] = srow[colMap[i]] | 0xFF000000u;
+                        for (int i = 0; i < rw; i++)
+                            if (!place.beside || srow[colMap[i]] >> 24) drow[i] = srow[colMap[i]] | 0xFF000000u;
                         prevSy = sy;
                         prevRow = drow;
                     }
