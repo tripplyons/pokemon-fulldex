@@ -118,6 +118,23 @@ inline uint8_t Build(melonDS::NDS& nds, const ScreenImage& top, const WideImage&
                 opaque += index(layers[i], k < extend ? k - extend : 256 + (k - extend), y) != 0;
         wrap[layers[i].num] = opaque * 10 < samples * 9;
     }
+    // A picture only as wide as the screen (the burst of light behind a Pokemon that is hit) does not meet itself: where
+    // the colours on both sides of the screen's edge differ far more than from column to column, it is mirrored there.
+    bool mirror[4] = {};
+    for (int i = 0; i < n; i++)
+    {
+        const Layer& l = layers[i];
+        if (l.mapW != 256 && !wrap[l.num]) continue;
+        auto apart = [&](int a, int b, int y) {
+            const uint32_t p = colour(palette(index(l, a, y) * 2), l.num, y), q = colour(palette(index(l, b, y) * 2), l.num, y);
+            int d = 0;
+            for (int shift = 0; shift < 24; shift += 8) d += std::abs((int)((p >> shift) & 0xFF) - (int)((q >> shift) & 0xFF));
+            return d;
+        };
+        int seam = 0, inside = 0;
+        for (int y = 0; y < 192; y += 2) seam += apart(255, 0, y), inside += (apart(254, 255, y) + apart(0, 1, y)) / 2;
+        mirror[l.num] = seam > 3 * inside + 96 * 12;
+    }
     bgPx.assign((size_t)cols * 192, 0);
     bgNum.assign((size_t)cols * 192, 0);
     for (int y = 0; y < 192; y++)
@@ -127,7 +144,8 @@ inline uint8_t Build(melonDS::NDS& nds, const ScreenImage& top, const WideImage&
             for (int i = 0; i < n; i++)
             {
                 const Layer& l = layers[i];
-                const int idx = index(l, wrap[l.num] ? ((xBeside % 256) + 256) % 256 : xBeside, y);
+                const int idx = index(l, mirror[l.num] ? std::clamp(xBeside < 0 ? -1 - xBeside : 511 - xBeside, 0, 255)
+                    : wrap[l.num] ? ((xBeside % 256) + 256) % 256 : xBeside, y);
                 if (!idx) continue;
                 bgPx[(size_t)y * cols + k] = colour(palette(idx * 2), l.num, y);
                 bgNum[(size_t)y * cols + k] = (uint8_t)(1 + l.num);

@@ -35,6 +35,7 @@ constexpr uint8_t kBgs = LAYER_BG0 | LAYER_BG1 | LAYER_BG2 | LAYER_BG3;
 
 inline int Lum(uint32_t c) { return (int)((((c >> 16) & 0xFF) + ((c >> 8) & 0xFF) + (c & 0xFF)) / 3); }
 inline uint8_t Layer(const ScreenImage& s, int x, int y) { return s.flags ? LayerClass(s.flags[y * 256 + x]) : 0; }
+constexpr uint8_t kWords = LAYER_BG2 | LAYER_BG3; // (the buttons' words)
 inline uint8_t Only(uint8_t layers) { return (uint8_t)(0x7F & ~layers); }
 inline Element Drop(Element e, uint8_t layers) { e.drop = layers; return e; }
 
@@ -77,7 +78,10 @@ inline void Sides(Scene& sc, int screen, int y0, int y1, float x0, float x1, flo
 inline void Tile(Scene& sc, int screen, int from, int n, int y0, int y1, float x0, float x1, float y, float k, float viewWidth)
 {
     const float L = ViewL(viewWidth), R = ViewR(viewWidth);
-    auto add = [&](float x) { sc.items.push_back(At(Crop(screen, from, y0, n, y1 - y0), x, y, k)); };
+    auto add = [&](float x) {
+        sc.items.push_back(At(Crop(screen, from, y0, n, y1 - y0), x, y, k));
+        sc.items.back().stretchX = 1 + 0.3f / n; // (no seam between two)
+    };
     for (float x = x0; x > L;) add(x -= n * k);
     for (float x = x1; x < R; x += n * k) add(x);
 }
@@ -159,21 +163,21 @@ inline bool BottomBar(Scene& sc, const ScreenImage& touch, float viewWidth, int 
 // The games' boxes are a background of their own, 252 wide in rows 2-45 or 146-189 (or thereabouts): a white bubble,
 // a sign, or a dark glass with a white frame, through which the world shows. `glass`: that one.
 struct Box { int x0, x1, y0, y1; uint8_t layer; bool glass; };
-inline bool FindBox(const ScreenImage& s, bool top, Box& b, int row = -1)
+inline bool FindBox(const ScreenImage& s, bool top, Box& b, int row = -1, int inset = 6)
 {
     if (!s.pixels || !s.flags) return false;
     const int mid = row >= 0 ? row : top ? 24 : 168;
-    const uint8_t layer = Layer(s, 12, mid);
+    const uint8_t layer = Layer(s, inset + 6, mid);
     if (!(layer & kBgs)) return false;
     // (From one end to the other: a list of choices at the right may stand over it.)
-    int x0 = 12, x1 = 12;
+    int x0 = inset + 6, x1 = x0;
     while (x0 > 0 && Layer(s, x0 - 1, mid) == layer) x0--;
     while (x1 < 255 && Layer(s, x1 + 1, mid) == layer) x1++;
-    if (x0 < 1 || x0 > 6 || x1 < 249 || x1 > 254) return false;
+    if (x0 < 1 || x0 > inset || x1 < 255 - inset || x1 > 254) return false;
     int y0 = mid, y1 = mid;
     while (y0 > 0 && Layer(s, 24, y0 - 1) == layer) y0--;
     while (y1 < 191 && Layer(s, 24, y1 + 1) == layer) y1++;
-    if (y1 - y0 < 28 || y1 - y0 > 60 || y0 < 1 || y1 > 190) return false;
+    if (y1 - y0 < 24 || y1 - y0 > 60 || y0 < 1 || y1 > 190) return false;
     b = { x0, x1 + 1, y0, y1 + 1, layer, Lum(Px(s, x0 + 5, mid)) < 110 };
     if (!b.glass) return true;
     // (The glass has its white frame round it.)
@@ -200,32 +204,52 @@ inline void WidenBox(Scene& sc, const ScreenImage& s, int screen, const Box& b, 
     };
     if (b.glass)
     {
-        const int f = 2; // (its frame)
-        // The frame's old ends under the glass beside them, then the glass and the frame carried on.
-        add(Across(Crop(screen, b.x0 + f, b.y0 + f, 1, h - 2 * f), (float)b.x0, (float)b.y0 + f, f + 0.25f), b.layer);
-        add(Across(Crop(screen, b.x1 - f - 1, b.y0 + f, 1, h - 2 * f), b.x1 - f - 0.25f, (float)b.y0 + f, f + 0.25f), b.layer);
-        const float ends[2][2] = { { L + inset + f, (float)b.x0 }, { (float)b.x1, R - (256 - b.x1) - f } };
-        for (const auto& e : ends)
+        // Its frame, from outside in: a white row, two more over the world, a dimmer one; then the dark glass itself.
+        const int f = 4;
+        const uint32_t ring[f] = { 0xFFFFFF, 0xFFFFFF, 0xFFFFFF, 0x707070 };
+        auto pane = [&](float x, float y, float w, int rows, uint32_t colour, uint8_t alpha) {
+            Element e = FillRect(x, y + shiftY, 1, rows, colour);
+            e.stretchX = w;
+            e.alpha = alpha;
+            e.wideOnly = true;
+            sc.items.push_back(e);
+        };
+        for (int side = 0; side < 2; side++)
         {
-            Element glass = FillRect(e[0], b.y0 + f + shiftY, 1, h - 2 * f, 0x040000);
-            glass.stretchX = e[1] - e[0];
-            glass.alpha = 190;
-            glass.wideOnly = true;
-            sc.items.push_back(glass);
-            for (int y : { b.y0, b.y1 - f })
-                add(Across(Crop(screen, 24, y, 1, f), e[0] - 0.25f, (float)y, e[1] - e[0] + 0.5f), b.layer);
+            const float x0 = side ? (float)b.x1 : L + inset, x1 = side ? R - (256 - b.x1) : (float)b.x0;
+            for (int i = 0; i < f; i++)
+            {
+                const uint8_t alpha = i ? 190 : 255;
+                const float from = side ? x0 : x0 + i, w = x1 - x0 - i;
+                pane(from, (float)b.y0 + i, w, 1, ring[i], alpha);
+                pane(from, (float)b.y1 - 1 - i, w, 1, ring[i], alpha);
+                pane(side ? x1 - 1 - i : x0 + i, (float)b.y0 + i + 1, 1, h - 2 * i - 2, ring[i], alpha);
+            }
+            pane(side ? x0 : x0 + f, (float)b.y0 + f, x1 - x0 - f, h - 2 * f, 0x040000, 190);
         }
-        add(At(Crop(screen, b.x0, b.y0, f, h), L + inset, (float)b.y0), b.layer);
-        add(At(Crop(screen, b.x1 - f, b.y0, f, h), R - (256 - b.x1) - f, (float)b.y0), b.layer);
+        // (The frame's old ends last: taken over by the glass beside them.)
+        add(Across(Crop(screen, b.x0 + f, b.y0, 1, h), b.x0 - 0.25f, (float)b.y0, f + 0.5f), b.layer);
+        add(Across(Crop(screen, b.x1 - f - 1, b.y0, 1, h), b.x1 - f - 0.25f, (float)b.y0, f + 0.5f), b.layer);
         return;
     }
     // (The frame's rows, above and below the plain inside: as many as differ from it left of the words.)
     const int c = b.x0 + 9;
-    int rim = 0;
-    const uint32_t inside = Px(s, c, (b.y0 + b.y1) / 2);
-    while (rim < 9 && (Px(s, c, b.y0 + rim) != inside || Px(s, c, b.y1 - 1 - rim) != inside)) rim++;
-    rim = std::max(rim, 5);
-    const int end = 12;
+    int rim = 9;
+    uint32_t inside = 0; // (the colour of most of the box)
+    for (int y = b.y0, votes = 0; y < b.y1; y++)
+        for (int x = c; x < b.x1 - 12; x++)
+        {
+            if (!votes) inside = Px(s, x, y);
+            votes += Px(s, x, y) == inside ? 1 : -1;
+        }
+    for (int x = c; x < b.x1 - 12; x += 7) // (the least of many columns: words may start right under it)
+    {
+        int r = 0;
+        while (r < rim && (Px(s, x, b.y0 + r) != inside || Px(s, x, b.y1 - 1 - r) != inside)) r++;
+        rim = std::min(rim, r);
+    }
+    rim = std::max(rim, 2);
+    const int end = 12, out = std::max(0, std::min(b.x0, 256 - b.x1) - 3); // (a box further in: against the edges too)
     for (int y : { b.y0, b.y1 - rim })
     {
         // (A column of the frame without the bubble's gap.)
@@ -234,16 +258,16 @@ inline void WidenBox(Scene& sc, const ScreenImage& s, int screen, const Box& b, 
         for (int x : { c, 200, 60, 128 })
             if (Px(s, x, edge) != inside) { from = x; break; }
         add(Across(Crop(screen, from, y, 1, rim), L + end, (float)y, viewWidth - 2 * end), b.layer);
-        add(At(Crop(screen, end, y, 256 - 2 * end, rim), (float)end, (float)y), b.layer);
-        add(At(Crop(screen, 0, y, end, rim), L, (float)y), b.layer);
-        add(At(Crop(screen, 256 - end, y, end, rim), R - end, (float)y), b.layer);
+        add(At(Crop(screen, end + out, y, 256 - 2 * (end + out), rim), (float)(end + out), (float)y), b.layer);
+        add(At(Crop(screen, out, y, end, rim), L, (float)y), b.layer);
+        add(At(Crop(screen, 256 - out - end, y, end, rim), R - end, (float)y), b.layer);
     }
     const int y0 = b.y0 + rim, y1 = b.y1 - rim;
     int cut = 238;
     while (cut > 200 && !(PlainColumn(s, cut, y0, y1) && PlainColumn(s, cut - 1, y0, y1))) cut--;
-    add(Across(Crop(screen, PlainColumn(s, cut, y0, y1) ? cut : c, y0, 1, y1 - y0), L + cut - 0.5f, (float)y0, viewWidth - 256 + 1), b.layer);
-    add(At(Crop(screen, 0, y0, cut, y1 - y0), L, (float)y0), b.layer);
-    add(At(Crop(screen, cut, y0, 256 - cut, y1 - y0), R - (256 - cut), (float)y0), b.layer);
+    add(Across(Crop(screen, PlainColumn(s, cut, y0, y1) ? cut : c, y0, 1, y1 - y0), L + cut - out - 0.5f, (float)y0, viewWidth - 256 + 2 * out + 1), b.layer);
+    add(At(Crop(screen, out, y0, cut - out, y1 - y0), L, (float)y0), b.layer);
+    add(At(Crop(screen, cut, y0, 256 - out - cut, y1 - y0), R - (256 - out - cut), (float)y0), b.layer);
 }
 
 // A list or a small window against the screen's right or left edge (choices, YES / NO, money): against the view's.
@@ -362,7 +386,10 @@ inline bool PatternPage(Scene& sc, const ScreenImage* screens, float viewWidth, 
         const float k = std::min(1.0f, 85.0f / words.h());
         page.items.push_back(At(Crop(0, words.x0, words.y0, words.w(), words.h()), 128 - words.w() * k / 2, 2, k));
     }
+    Box b;
+    const bool said = FindBox(screens[1], false, b, 172, 14) && !b.glass;
     if (!BottomBar(page, screens[1], viewWidth, minSplit, leftStays)) return false;
+    if (said) WidenBox(page, screens[1], 1, b, viewWidth);
     page.softBars = false;
     sc = page;
     return true;
@@ -400,7 +427,7 @@ inline bool DexList(Scene& sc, const ScreenImage* screens, float viewWidth)
     page.items.clear();
     page.bgScreen = -1;
     // (The page's plain columns: those beside its picture, where no bracket, name or picture is.)
-    Tile(page, 1, 72, 8, 0, kBarTop, x, x + w, headH, k, viewWidth);
+    Tile(page, 1, 69, 8, 0, kBarTop, x, x + w, headH, k, viewWidth);
     page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), x, headH, k));
     page.items.push_back(Across(Crop(0, 100, countsY, 1, headH), L - 1, 0, viewWidth + 2));
     page.items.push_back(At(Crop(0, 56, countsY, 200, headH), R - 200, 0));
@@ -537,12 +564,15 @@ inline bool Save(Scene& sc, const ScreenImage* screens, float viewWidth)
     const float R = ViewR(viewWidth), k = 0.64f;
     sc.items.erase(std::remove_if(sc.items.begin(), sc.items.end(), [](const Element& e) { return e.screen == 1; }), sc.items.end());
     // YES and NO, on the box's background over the card's corner.
+    // (Once the message is up: before it the screen is still being drawn.)
+    Box b;
+    const bool message = FindBox(touch, true, b);
     const uint8_t glass = Layer(touch, 12, 24);
     int ax0 = 256, ay0 = 192, ay1 = 0;
     for (int y = 47; y < 168; y++)
         for (int x = 150; x < 256; x++)
             if (Layer(touch, x, y) == glass && (glass & kBgs)) { ax0 = std::min(ax0, x); ay0 = std::min(ay0, y); ay1 = std::max(ay1, y + 1); }
-    const bool answers = ax0 < 232 && ay1 - ay0 >= 20;
+    const bool answers = message && ax0 < 232 && ay1 - ay0 >= 20;
     const int x0 = 12, x1 = 243, y0 = 49, rim = 6;
     const float x = R - 4 - (x1 - x0) * k, y = 4;
     auto piece = [&](Element e, int atX, int atY) { sc.items.push_back(At(e, x + (atX - x0) * k, y + (atY - y0) * k, k)); };
@@ -567,8 +597,7 @@ inline bool Save(Scene& sc, const ScreenImage* screens, float viewWidth)
         sc.items.push_back(ask);
     }
     else piece(Crop(1, x0, y0, x1 - x0, 192 - y0), x0, y0);
-    Box b;
-    if (FindBox(touch, true, b)) WidenBox(sc, touch, 1, b, viewWidth, 192.0f - 2 - b.y1);
+    if (message) WidenBox(sc, touch, 1, b, viewWidth, 192.0f - 2 - b.y1);
     return true;
 }
 
@@ -581,7 +610,7 @@ inline bool Bag(Scene& sc, const ScreenImage* screens, float viewWidth)
     const ScreenImage &top = screens[0], &touch = screens[1];
     if (!top.flags || !touch.flags) return false;
     const float L = ViewL(viewWidth), R = ViewR(viewWidth);
-    const int cut = 112;
+    const int cut = 110;
     Scene page = sc;
     page.items.clear();
     page.bgScreen = -1;
@@ -590,8 +619,6 @@ inline bool Bag(Scene& sc, const ScreenImage* screens, float viewWidth)
     Box b;
     const bool chosen = FindBox(touch, true, b);
     const bool item = Layer(top, 128, 70) & LAYER_OBJ;
-    const uint8_t words = Layer(top, 24, 112) & kBgs;
-    (void)words;
     page.items.push_back(At(Crop(1, cut, 0, 256 - cut, kBarTop), listX, 0));
     const float room = left - 8, dk = std::min(1.0f, room / 232), descH = 60 * dk, descY = kBarTop - 5 - descH;
     const float cardW = 116, artK = std::clamp((room - cardW - 6) / 108, 0.5f, 1.0f), above = chosen ? 48.0f : 4.0f;
@@ -611,7 +638,7 @@ inline bool Bag(Scene& sc, const ScreenImage* screens, float viewWidth)
         // (The picture's frame from the card; the name, the picture and the number over it.)
         page.items.push_back(At(Crop(0, 101, 59, 54, 35), x + cardW / 2 - 27, y + 29));
         Element name = At(Crop(0, 56, 40, 144, 56), x + cardW / 2 - 72, y + 10);
-        name.drop = Only(Layer(top, 24, 112) & LAYER_BG3 ? LAYER_BG3 : LAYER_BG3);
+        name.drop = Only(kWords); // (and how many there are)
         page.items.push_back(name);
         page.items.push_back(At(Crop(0, 12, 99, 232, 60), L + 4, descY, dk));
         page.items.back().border = true;
@@ -656,8 +683,25 @@ inline bool Summary(Scene& sc, const ScreenImage* screens, float viewWidth)
     page.bgColor = Px(screens[1], 250, 100);
     page.items.push_back(Across(Crop(0, 130, 0, 1, headH), L - 1, 0, viewWidth + 2));
     page.items.push_back(At(Crop(0, 0, 0, 110, headH), L, 0));
-    page.items.push_back(At(Crop(0, 166, 8, 72, headH - 8), std::max(touchX - 74, L + 114), 8)); // (clear of the title)
+    // (The page's name, right of the heading: from its first to its last column, clear of the title.)
+    int name0 = 118, name1 = 254;
+    while (name0 < 200 && SameColumn(top, name0, 114, 12, 20)) name0++;
+    while (name1 > name0 && SameColumn(top, name1 - 1, 114, 12, 20)) name1--;
+    const int nameW = name1 - name0 + 2;
+    page.items.push_back(At(Crop(0, name0 - 1, 8, nameW, headH - 8), std::max(touchX - 2 - nameW, L + 114), 8));
     page.items.push_back(At(Crop(0, from, 192 - kBarTop, show, kBarTop), L, y, k));
+    if (Layer(screens[1], 70, 163) == LAYER_OBJ && Layer(screens[1], 70, 180) == LAYER_OBJ)
+    {
+        // A fifth move, the one to be learned, over the bar.
+        const int fifth = 158;
+        page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), touchX, y, k));
+        page.items.push_back(Across(Crop(1, 146, fifth, 1, kBarTop - fifth), touchX, y + fifth * k, 147 * k, k)); // (its top there)
+        page.items.push_back(Across(Crop(1, 200, kBarTop, 1, 192 - kBarTop), L - 1, kBarTop, viewWidth + 2));
+        page.items.push_back(At(Crop(1, 216, kBarTop, 40, 192 - kBarTop), R - 40, kBarTop));
+        page.items.push_back(Drop(At(Crop(1, 0, fifth, 150, 192 - fifth), touchX, 191.5f - (192 - fifth) * k, k), Only(LAYER_OBJ)));
+        sc = page;
+        return true;
+    }
     page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), touchX, y, k));
     if (!BottomBar(page, screens[1], viewWidth, 76)) return false;
     sc = page;
@@ -676,7 +720,6 @@ constexpr uint32_t kBandColour[2] = { 0x181818, 0x181818 };
 constexpr uint32_t kBandEdge[2][3] = { { 0x202020, 0xFBFBFB, 0x616161 }, { 0x101010, 0xF3F3F3, 0x9A929A } };
 constexpr float kBandTop = 147.25f, kRowTop = 149.75f, kRowH = 19.25f, kRowGap = 2.25f; // two rows of buttons on it
 
-constexpr uint8_t kWords = LAYER_BG2 | LAYER_BG3; // (the buttons' words)
 
 inline void Band(Scene& sc, float x, float viewWidth, bool black)
 {
@@ -884,11 +927,26 @@ inline bool BattlePage(Scene& sc, const ScreenImage* screens, float viewWidth, b
     for (int x = 4; x < 256; x += 8) world += Layer(top, x, 70) == LAYER_3D && Lum(Px(top, x, 70)) > 24;
     if (world < 8) return false;
     const int foot = 152;
-    const float k = std::min((kBandTop - 3) / foot, (viewWidth - 122) / 256), y = kBandTop - 1.25f - (foot - 1) * k;
+    const float k = std::min((kBandTop - 3) / foot, (viewWidth - 126) / 256), y = kBandTop - 1.25f - (foot - 1) * k;
     sc.items = { FullScreen(0) };
     sc.wide = true;
     sc.softBars = false;
-    if (seen.age < 3600 && !seen.boxes.empty()) Gen5Strip::KeepBoxes(sc, seen.top, { seen.boxes[0] }, 1);
+    if (seen.age < 600 && !seen.boxes.empty()) seen.age = 0; // (as long as the page is open)
+    else
+    {
+        // (Not seen, a state loaded here: as the battle has them. pickSceneBw2, BattleBoxes.)
+        const bool one = Gen5Strip::BattleKindByBoxes(top.flags) == 1;
+        const int hole[2][4] = { { 0, one ? 26 : 4, 128, one ? 54 : 72 }, { one ? 132 : 134, one ? 106 : 82, 256, one ? 142 : 147 } };
+        seen.top = FullScreen(0);
+        seen.top.holeCount = 2;
+        std::copy(&hole[0][0], &hole[0][0] + 8, &seen.top.holes[0][0]);
+        Element foe = At(Crop(0, 0, hole[0][1], 128, hole[0][3] - hole[0][1]), L, hole[0][1] - (one ? 4.0f : 0.0f));
+        foe.drop = LAYER_3D | LAYER_BACKDROP;
+        foe.crisp = foe.wideOnly = true;
+        seen.boxes = { foe };
+        seen.age = 0;
+    }
+    Gen5Strip::KeepBoxes(sc, seen.top, { seen.boxes[0] }, 1);
     Element page = At(Crop(1, 0, 0, 256, foot), R - 256 * k, y, k);
     page.border = true;
     page.borderColor = kBandEdge[!black][0];
@@ -900,6 +958,30 @@ inline bool BattlePage(Scene& sc, const ScreenImage* screens, float viewWidth, b
     sc.items.push_back(Drop(At(Crop(1, split, foot, 256 - split, 192 - foot), R - (256 - split), 150.5f), back | LAYER_BACKDROP));
     return true;
 }
+// The touch screen's two answers (rows 34-77 and 82-125) one above the other, `w` x `h` each, and the cursor's brackets.
+inline void Answers(Scene& sc, const ScreenImage& touch, float x, float y, float w, float h, float gap, bool black)
+{
+    Rect box[2], words[2];
+    int most = 1;
+    for (int i = 0; i < 2; i++)
+    {
+        box[i] = Bounds(touch, LAYER_BG0 | LAYER_BG1, 0, i ? 80 : 32, 256, i ? 128 : 80);
+        words[i] = Bounds(touch, kWords, 0, i ? 80 : 32, 256, i ? 128 : 80);
+        most = std::max(most, words[i].w());
+        if (box[i].h() < 24) return;
+    }
+    const float k = std::min(1.0f, (w - 20) / most);
+    for (int i = 0; i < 2; i++)
+    {
+        const float at = y + i * (h + gap);
+        Plate(sc, touch, box[i], x, at, w, h);
+        if (words[i].any()) Piece(sc, words[i], kWords, x + (w - words[i].w() * k) / 2, at + h / 2, k);
+        Press(sc, box[i], x, at, w, h);
+    }
+    int cx0, cy0, cx1, cy1;
+    if (Gen5Strip::CursorBox(touch.pixels, black ? 0xFB0092 : 0xC31028, cx0, cy0, cx1, cy1))
+        Gen5Strip::Brackets(sc, cx0, cy0, cx1, cy1, x, y + ((cy0 + cy1) / 2 >= 80) * (h + gap), w, h, 0.5f);
+}
 // A question with its two answers on the touch screen: its words stay on the glass, the answers at the view's right
 // on the band, one above the other as the D-pad moves.
 inline void BattleChoice(Scene& sc, const ScreenImage* screens, float viewWidth, bool black)
@@ -908,32 +990,220 @@ inline void BattleChoice(Scene& sc, const ScreenImage* screens, float viewWidth,
     if (!touch.flags || std::none_of(sc.items.begin(), sc.items.end(), [](const Element& e) { return e.screen == 1; })) return;
     if (Layer(touch, 128, 70) != LAYER_BG1 || Layer(touch, 128, 118) != LAYER_BG1 || Layer(touch, 0, 80) != LAYER_BACKDROP) return;
     sc.items.erase(std::remove_if(sc.items.begin(), sc.items.end(), [](const Element& e) { return e.screen == 1; }), sc.items.end());
-    Rect box[2], words[2];
     int most = 0;
-    for (int i = 0; i < 2; i++)
-    {
-        box[i] = Bounds(touch, LAYER_BG0 | LAYER_BG1, 0, i ? 80 : 32, 256, i ? 128 : 80);
-        words[i] = Bounds(touch, LAYER_BG2 | LAYER_BG3, 0, i ? 80 : 32, 256, i ? 128 : 80);
-        most = std::max(most, words[i].w());
-    }
+    for (int i = 0; i < 2; i++) most = std::max(most, Bounds(touch, kWords, 0, i ? 80 : 32, 256, i ? 128 : 80).w());
     const float R = ViewR(viewWidth) - 4, from = Gen5Strip::MessageEnd(screens[0]) + 8.0f;
-    const float w = std::clamp(R - from, 70.0f, most + 40.0f), x = R - w, k = std::min(1.0f, (w - 20) / std::max(1, most));
-    Band(sc, x - 4, viewWidth, black);
-    const uint32_t cursor = black ? 0xFB0092 : 0xC31028;
-    int cx0, cy0, cx1, cy1;
-    const bool on = Gen5Strip::CursorBox(touch.pixels, cursor, cx0, cy0, cx1, cy1);
-    for (int i = 0; i < 2; i++)
+    const float w = std::clamp(R - from, 70.0f, most + 40.0f);
+    Band(sc, R - w - 4, viewWidth, black);
+    Answers(sc, touch, R - w, kRowTop, w, kRowH, kRowGap, black);
+}
+
+// --- A Pokemon caught, and names ---
+// The Pokemon before its glow, as wide as the view, the question ("Give a nickname to the caught Lillipup?") from edge to
+// edge, and the touch screen's two answers over its right end.
+inline void Register(Scene& sc, const ScreenImage* screens, float viewWidth, bool black)
+{
+    const ScreenImage &top = screens[0], &touch = screens[1];
+    Scene page = sc;
+    page.items.clear();
+    page.softBars = false;
+    page.bgScreen = -1;
+    Sides(page, 0, 0, 192, 0, 256, 0, 1, viewWidth, 8);
+    page.items.push_back(At(Crop(0, 0, 0, 256, 192), 0, 0));
+    Box b;
+    if (FindBox(top, false, b))
     {
-        const float y = kRowTop + i * (kRowH + kRowGap);
-        Plate(sc, touch, box[i], x, y, w, kRowH);
-        if (words[i].any()) Piece(sc, words[i], LAYER_BG2 | LAYER_BG3, x + (w - words[i].w() * k) / 2, y + kRowH / 2, k);
-        Press(sc, box[i], x, y, w, kRowH);
+        // (The glow's own background where the box's ends were.)
+        page.items.push_back(Across(Crop(0, 0, 140, 1, 1), ViewL(viewWidth) - 1, (float)b.y0 - 2, viewWidth + 2));
+        page.items.back().scale = 192.0f - b.y0 + 2;
+        page.items.back().stretchX = (viewWidth + 2) / page.items.back().scale;
+        WidenBox(page, top, 0, b, viewWidth);
     }
-    if (on)
+    if (touch.flags && Layer(touch, 128, 70) == LAYER_BG1 && Layer(touch, 128, 118) == LAYER_BG1 && Layer(touch, 0, 80) == LAYER_BACKDROP)
+        Answers(page, touch, ViewR(viewWidth) - 4 - 104, (b.y0 > 60 ? b.y0 : 146) - 52.0f, 104, 23, 2.5f, black);
+    sc = page;
+}
+// Typing a name: the question from edge to edge, the keyboard under it, its rows' own ends carried on.
+inline bool Naming(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    Box b;
+    if (!FindBox(screens[0], false, b)) return false;
+    Scene page = sc;
+    page.items.clear();
+    page.softBars = false;
+    page.bgScreen = -1;
+    const int from = 2, rows = 184, y = 40;
+    const float k = (192.0f - y) / rows, x = 128 - 128 * k;
+    Fill(page, 0, 64, 128, 0, 0, 41, viewWidth);
+    Sides(page, 1, from, from + rows, x, 256 - x, y, k, viewWidth, 8);
+    page.items.push_back(At(Crop(1, 0, from, 256, rows), x, y, k));
+    WidenBox(page, screens[0], 0, b, viewWidth, 2.0f - b.y0);
+    sc = page;
+    return true;
+}
+
+// --- The PC's boxes ---
+// The Box (or the party over it) and right of it the choices, as the game has them, at the view's right; at its left the
+// chosen Pokemon's card from the other screen: its name, nature, ability and item, and, while the place for the choices
+// is empty, its picture and moves there. The card's heading at the top, the bar or a message across the foot.
+inline bool Boxes(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    const ScreenImage& touch = screens[1];
+    if (!screens[0].flags || !touch.flags) return false;
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth);
+    const int head = 24, card = 139, gap = 163; // the card's left half; the plain columns between Box and choices
+    const uint8_t plain = Layer(touch, gap + 1, 100);
+    Scene page = sc;
+    page.items.clear();
+    page.softBars = false;
+    page.bgScreen = -1;
+    if (!(plain & kBgs) || Layer(touch, gap + 1, 40) != plain || Layer(touch, gap + 1, 150) != plain)
     {
-        const int i = (cy0 + cy1) / 2 >= 80;
-        Gen5Strip::Brackets(sc, cx0, cy0, cx1, cy1, x, kRowTop + i * (kRowH + kRowGap), w, kRowH, 0.5f);
+        // Another page (searching the Boxes): both screens side by side on the pattern.
+        const float k = viewWidth / 512, y = (kBarTop - 192 * k) / 2;
+        page.bgScreen = 0, page.bgX = 250, page.bgY = 10;
+        page.items.push_back(At(Crop(0, 0, 0, 256, 192), L, y, k));
+        page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), 128, y, k));
+        if (!BottomBar(page, touch, viewWidth, 60)) return false;
+        sc = page;
+        return true;
     }
+    for (int i = 0; i * 4 < viewWidth; i++)
+    {
+        page.items.push_back(At(Crop(1, gap, 8, 4, 144), L + i * 4, 24));
+        page.items.push_back(At(Crop(1, gap, 8, 4, 24), L + i * 4, 0));
+    }
+    Box message;
+    const bool words = FindBox(touch, false, message, 176);
+    int rows = kBarTop; // (or as far as a message, or a shorter one beside the bar, leaves it)
+    const bool spoken = Lum(Px(touch, 8, 184)) > 200;
+    if (spoken)
+        for (rows = 184; rows > 140 && Layer(touch, 8, rows - 1) == Layer(touch, 8, 184);) rows--;
+    const float k = std::min((float)(kBarTop - head) / kBarTop, viewWidth / (card + 256)), x = R - 256 * k;
+    page.items.push_back(At(Crop(0, 0, 2, 156, head), L, 0));
+    page.items.push_back(At(Crop(0, 0, 28, card, 164), L, head + 1, k));
+    const int from = Layer(touch, 30, 8) == LAYER_OBJ ? 3 : 6; // (Black 2's tabs; Black's are out of sight but for a line)
+    page.items.push_back(At(Crop(1, 0, from, 256, rows - from), x, head + from * k, k));
+    bool choices = false;
+    for (int y = 8; y < 156 && !choices; y += 2)
+        for (int sx = 172; sx < 252 && !choices; sx += 4) choices = Layer(touch, sx, y) != plain;
+    if (!choices)
+    {
+        const int left = 140, w = 256 - left, sy = 14;
+        const float px = x + 166 * k, pk = std::min((R - px) / w, (float)(kBarTop - 8) / (192 - sy));
+        // (Its picture is right of the heading and of the species' card, whose ends reach into these columns.)
+        const float at = R - w * pk, foot = kBarTop - 192 * pk;
+        page.items.push_back(At(Crop(0, 155, sy, 101, 68 - sy), at + (155 - left) * pk, foot + sy * pk, pk));
+        page.items.push_back(At(Crop(0, 147, 68, 109, 32), at + (147 - left) * pk, foot + 68 * pk, pk));
+        page.items.push_back(At(Crop(0, left, 100, w, 92), at, foot + 100 * pk, pk));
+    }
+    if (words)
+    {
+        page.items.push_back(FillRect(L - 1, 162, (int)std::ceil(viewWidth) + 2, 30, 0x000000));
+        WidenBox(page, touch, 1, message, viewWidth);
+    }
+    else
+    {
+        if (!BottomBar(page, touch, viewWidth, 100)) return false;
+        int end = 8;
+        while (end < 255 && Layer(touch, end + 1, 184) == Layer(touch, 8, 184)) end++;
+        if (spoken) page.items.push_back(At(Crop(1, 0, rows, end + 2, 192 - rows), L, (float)rows)); // (in one piece)
+    }
+    sc = page;
+    return true;
+}
+
+// The Town Map: the map at the DS's size, the other screen's own blue beside it, the bar across the foot.
+inline bool TownMap(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    Scene page = sc;
+    page.items.clear();
+    page.softBars = false;
+    page.bgScreen = -1;
+    page.bgColor = Px(screens[0], 1, 1) & 0xFFFFFF;
+    page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), 0, 0));
+    if (!BottomBar(page, screens[1], viewWidth)) return false;
+    // What the other screen's card says of the place, on a piece of that card at the bar's empty left end.
+    const Rect words = Bounds(screens[0], LAYER_BG0, 0, 70, 256, 192);
+    if (words.any() && words.h() < 90)
+    {
+        const float k = std::min(1.0f, 166.0f / words.w()), h = words.h() * k + 5, x = ViewL(viewWidth) + 3, y = 190 - h;
+        Element card = FillRect(x, y, 1000, (int)std::lround(1000 * h / (words.w() * k + 8)), Px(screens[0], words.x0, words.y0 - 2) & 0xFFFFFF);
+        card.scale = (words.w() * k + 8) / 1000;
+        card.border = true;
+        page.items.push_back(card);
+        page.items.push_back(Drop(At(Crop(0, words.x0, words.y0, words.w(), words.h()), x + 4, y + 2.5f, k), Only(LAYER_BG0)));
+    }
+    sc = page;
+    return true;
+}
+
+// An evolution: the light behind the Pokemon to the view's edges (its outer columns wider, so that the bows go on
+// without a bend) and what is said of it from edge to edge.
+inline bool Evolution(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    const ScreenImage& top = screens[0];
+    if (!top.flags) return false;
+    const int outer = 64;
+    const float L = ViewL(viewWidth), w = outer - L;
+    Scene page = sc;
+    page.items.clear();
+    page.softBars = false;
+    page.bgScreen = -1;
+    page.bgColor = 0x000000;
+    page.items.push_back(At(Across(Crop(0, 0, 0, outer, 192), 0, 0, w + 0.25f), L, 0));
+    page.items.push_back(At(Across(Crop(0, 256 - outer, 0, outer, 192), 0, 0, w + 0.25f), 256.0f - outer - 0.25f, 0));
+    page.items.push_back(At(Crop(0, outer, 0, 256 - 2 * outer, 192), (float)outer, 0));
+    Box b;
+    if (FindBox(top, false, b, 168))
+    {
+        page.items.push_back(FillRect(L - 1, (float)b.y0, (int)std::ceil(viewWidth) + 2, 192 - b.y0, 0x000000));
+        WidenBox(page, top, 0, b, viewWidth);
+    }
+    sc = page;
+    return true;
+}
+
+// The title: its legendary Pokemon at the view's whole height against the right edge, the logo left of it, and the
+// logo's background fading into the other screen's over the first part of it.
+inline bool Title(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    const ScreenImage &top = screens[0], &touch = screens[1];
+    if (!top.flags || !touch.flags) return false;
+    for (int x : { 4, 128, 252 })
+        if (LayerClass(touch.flags[20 * 256 + x]) != LAYER_3D || LayerClass(touch.flags[120 * 256 + x]) != LAYER_3D) return false;
+    const uint8_t back = Layer(top, 4, 4), maker = Layer(touch, 8, 186) & kBgs;
+    const Rect logo = Bounds(top, kBgs & ~back, 0, 0, 256, 192);
+    if (!(back & kBgs) || !logo.any() || logo.w() < 150 || logo.h() < 80) return false;
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth), beside = viewWidth - 256; // (the first width without the Pokemon)
+    // (A size at which the screen's foot falls between two rows of pixels.)
+    const float k = std::min(1.0f, std::floor((beside + 85) / logo.w() * 24) / 24), x = L + 4 - logo.x0 * k, y = 0;
+    Scene page = sc;
+    page.items.clear();
+    page.softBars = false;
+    page.bgScreen = -1;
+    page.bgColor = Px(top, 2, 190) & 0xFFFFFF;
+    page.items.push_back(At(Crop(1, 0, 0, 256, 192), R - 256, 0));
+    // The logo's screen: whole beside the Pokemon's, then fainter column by column. Each piece reaches from the left
+    // edge a little less far than the one before it, over it: no seams.
+    const int whole = std::clamp((int)((R - 256 - x) / k), 1, 256), fade = std::min(256 - whole, 48), step = 3;
+    auto strip = [&](int w, uint8_t alpha) {
+        // (Its last rows, all one colour, are carried to the view's foot.)
+        Element e = At(Crop(0, 0, 0, w, 192), x, y, k);
+        Element foot = FillRect(x, 192 * k, 1, (int)std::ceil(192 - 192 * k) + 1, page.bgColor);
+        foot.stretchX = w * k;
+        e.drop = kBgs & ~back;
+        e.alpha = foot.alpha = alpha;
+        page.items.push_back(e);
+        if (k < 1) page.items.push_back(foot);
+    };
+    if (x > L) page.items.push_back(At(Across(Crop(0, 0, 0, 1, 192), 0, 0, x - L + 0.5f), L, y, k));
+    for (int i = fade / step; i > 0; i--) strip(whole + i * step, (uint8_t)std::max(1, 255 / (i + 1))); // (evenly, one over another)
+    strip(whole, 255);
+    page.items.push_back(Drop(At(Crop(0, logo.x0, 0, 256 - logo.x0, 192), x + logo.x0 * k, y, k), back | LAYER_BACKDROP));
+    if (maker) page.items.push_back(Drop(At(Crop(1, 0, 176, 160, 16), R - 256, 176), Only(maker)));
+    sc = page;
+    return true;
 }
 
 // --- All of them ---
@@ -966,5 +1236,11 @@ inline void Adjust(Scene& sc, const ScreenImage* screens, float viewWidth, bool 
     else if (is("save")) Save(sc, screens, viewWidth);
     else if (is("bag")) Bag(sc, screens, viewWidth);
     else if (is("summary")) Summary(sc, screens, viewWidth);
+    else if (is("dex-register") || is("dex-register-ask")) Register(sc, screens, viewWidth, black);
+    else if (is("naming")) Naming(sc, screens, viewWidth);
+    else if (is("pc-box")) Boxes(sc, screens, viewWidth);
+    else if (is("evolution")) Evolution(sc, screens, viewWidth);
+    else if (is("spread")) Title(sc, screens, viewWidth);
+    else if (is("town-map")) TownMap(sc, screens, viewWidth);
 }
 } // namespace Gen5Wide

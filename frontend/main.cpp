@@ -5925,6 +5925,8 @@ int main(int argc, char** argv)
             only("party", 1);         // the top screen only has a backdrop
         else if (funcWatch.Ran(bw2.trainerCard, 2) || funcWatch.Ran(bw2.badgeView, 2))
             only("trainer-card", 1);  // likewise
+        else if (!pt.on && funcWatch.Ran(bw2.evolution, 2) && screens && !AutoFocus::Blank(screens[0].pixels))
+            only("evolution", 0);     // the touch screen has nothing on it
         else if (funcWatch.Ran(bw2.startMain, 2) && !funcWatch.Ran(bw2.startContinue, 2))
         {
             // The start menu: its list (the top screen) beside the saved game's cards (the
