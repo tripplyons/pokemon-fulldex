@@ -198,7 +198,11 @@ struct Gen4BattleInput
             const bool hgssStyle = !pt.on;
             const float panelW = panelR - panelX, panelH = panelB - panelY, pad = hgssStyle ? 2.5f : 3.0f, gap = 4.0f;
             // (The band's own colour around the message box.)
-            if (row) HgssWide::BattleBand(sc, viewWidth);
+            if (row)
+            {
+                HgssWide::BattleBand(sc, viewWidth);
+                HgssWide::FoeParty(sc, screens, viewWidth);
+            }
             else sc.items.push_back(FillRect(panelX, panelY, (int)std::ceil(panelW) + 1, (int)panelH, 0x202020));
             // Each button's outline is drawn around the item listed here for it (in the order
             // of battleSel).

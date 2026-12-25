@@ -768,7 +768,13 @@ inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, flo
     float left = ix + 2, room = iw - 4;
     if (b.iconH && WordOf(t, b, b.iconY, b.iconH, a, z))
     {
-        Element icon = At(Crop(1, a, b.iconY, z + 1 - a, b.iconH), left + 1, y + (h - b.iconH) / 2);
+        // (What there is of it stays inside the outline: nearly as tall as the button, its feet stood on the edge.)
+        int i0 = -1, i1 = 0, l, r;
+        for (int row = 0; row < b.iconH; row++)
+            if (WordOf(t, b, b.iconY + row, 1, l, r)) { if (i0 < 0) i0 = row; i1 = row + 1; }
+        const float inset = 1.8f, most = h - 2 * inset, k = std::min(1.0f, most / (i1 - i0));
+        const float iconY = std::clamp(y + (h - b.iconH * k) / 2, y + inset - i0 * k, y + h - inset - i1 * k);
+        Element icon = At(Crop(1, a, b.iconY, z + 1 - a, b.iconH), left + 1, iconY, k);
         icon.keys[0] = face(b.iconY + b.iconH / 2);
         icon.keyTolerance = 6;
         sc.items.push_back(icon);
@@ -808,6 +814,34 @@ inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, flo
             fill(hx, hy, armX, thick, 0xF82828, 0);
             fill(vx, vy, thick, armY, 0xF82828, 0);
         }
+}
+
+// The opponent's party in a trainer battle: the six small places (balls, grey dots for the empty ones) at the right end
+// of the touch screen's top row, twelve pixels apart, under the opponent's HP box or boxes. A wild battle has none.
+inline bool FoeParty(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    const ScreenImage &top = screens[0], &t = screens[1];
+    if (!top.flags || !t.flags) return false;
+    auto sprite = [](const ScreenImage& s, int x, int y) { return LayerClass(s.flags[y * 256 + x]) == LAYER_OBJ; };
+    const int x0 = 182, y0 = 3, w = 70, h = 12;
+    for (int i = 0; i < 6; i++)
+        if (!sprite(t, 187 + 12 * i, 9)) return false;
+    for (int y = 0; y < y0 + h + 2; y++) // (nothing else there: another panel's sprites, or these on their way in)
+        for (int x = x0 - 6; x < 256; x++)
+            if (sprite(t, x, y) && (x < x0 || x >= x0 + w || y < y0 || y >= y0 + h)) return false;
+    int foot = -1;
+    for (int y = 20; y < 84; y++)
+    {
+        int n = 0;
+        for (int x = 4; x < 60; x++) n += sprite(top, x, y);
+        if (n >= 40) foot = y;
+    }
+    if (foot < 0) return false;
+    Element e = At(Crop(1, x0, y0, w, h), ViewL(viewWidth) + 40, foot + 2.0f);
+    e.drop = LAYER_BG0 | LAYER_BG1 | LAYER_BG2 | LAYER_BG3 | LAYER_BACKDROP;
+    e.crisp = true;
+    sc.items.push_back(e);
+    return true;
 }
 
 // The targets of a move in a double battle, in the band under the battle as the moves are: the four Pokémon as they

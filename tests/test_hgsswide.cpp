@@ -221,6 +221,36 @@ int main()
         }
         assert(y < 146); // (clear of the buttons)
     }
+    // The opponent's party: under the lowest of the opponent's HP boxes, in trainer battles only.
+    {
+        std::vector<uint32_t> tp(256 * 192, 0x40A040), bp(256 * 192, 0xB08880);
+        std::vector<uint8_t> tf(256 * 192, LAYER_3D), bf(256 * 192, LAYER_BG3);
+        const ScreenImage battle[2] = { { tp.data(), tf.data() }, { bp.data(), bf.data() } };
+        for (int foot : { 51, 60 })
+        {
+            for (int y = 20; y <= foot; y++)
+                for (int x = 0; x < 110; x++) tf[y * 256 + x] = LAYER_OBJ;
+            Scene wild;
+            std::fill(bf.begin(), bf.end(), (uint8_t)LAYER_BG3);
+            assert(!HgssWide::FoeParty(wild, battle, 341.33f) && wild.items.empty());
+            for (int i = 0; i < 6; i++)
+                for (int y = 6; y < 13; y++)
+                    for (int x = 184 + 12 * i; x < 190 + 12 * i; x++) bf[y * 256 + x] = LAYER_OBJ;
+            for (float width : { 307.2f, 341.33f, 448.0f })
+            {
+                Scene sc;
+                assert(HgssWide::FoeParty(sc, battle, width) && sc.items.size() == 1);
+                const Element& e = sc.items[0];
+                assert(e.dy > foot + 1 && e.dy < foot + 4 && e.dx > HgssWide::ViewL(width) && e.sx + e.sw <= 256);
+                assert(!(e.drop & LAYER_OBJ) && (e.drop & LAYER_BG3));
+            }
+            bf[20 * 256 + 200] = LAYER_OBJ; // (a button's own sprite under them is no matter; one among them is)
+            Scene sc;
+            assert(HgssWide::FoeParty(sc, battle, 341.33f));
+            bf[2 * 256 + 200] = LAYER_OBJ;
+            assert(!HgssWide::FoeParty(sc, battle, 341.33f));
+        }
+    }
     // A button's edge: darker than its face, the line inside it lighter, both of its own hue; grey stays grey.
     Element back;
     HgssWide::Rim(back, 0x2890C8);
