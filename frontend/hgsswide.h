@@ -704,14 +704,17 @@ inline Scene BattlePage(const ScreenImage* screens, float viewWidth, bool pageUp
     return sc;
 }
 
-// The band under the battle (rows 144-191 of the view) in the touch screen's own background: its darker strip along
-// the top and the plain colour below, from a column no button or ball is ever in. They differ from place to place.
-inline void BattleBand(Scene& sc, const ScreenImage& touch, float viewWidth, int column = 254)
+// The band under the battle (rows 144-191 of the view): white behind its buttons in every place, with a thin pale line
+// along its top, as Diamond and Pearl's touch screen has it (this one's own colours are green, blue or brown by place).
+constexpr uint32_t kBandWhite = 0xFBFBFB, kBandLine = 0xEBEBEB;
+inline void BattleBand(Scene& sc, float viewWidth)
 {
-    const float L = ViewL(viewWidth), w = viewWidth + 1;
+    const float L = ViewL(viewWidth);
+    const int w = (int)std::ceil(viewWidth + 1);
     sc.edgeFillFoot = kBoxTop;
-    sc.items.push_back(FillRect(L, 144, (int)std::ceil(w), 48, Px(touch, column, 22)));
-    sc.items.push_back(Across(Crop(1, column, 10, 1, 12), L, 144, w));
+    sc.items.push_back(FillRect(L, 144, w, 48, kBandWhite));
+    sc.items.push_back(FillRect(L, 144, w, 1, kBandLine));
+    sc.items.back().scale = 1.5f;
 }
 
 // A button of the battle's touch screen (its box there: sx, sy, sw, sh; its word in rows ly to ly + 14) made as small as
@@ -793,7 +796,7 @@ inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, flo
 inline void Targets(Scene& sc, const ScreenImage* screens, float viewWidth)
 {
     sc.name = "battle-targets";
-    BattleBand(sc, screens[1], viewWidth, 128); // (between the buttons, which reach the screen's edge)
+    BattleBand(sc, viewWidth);
     const float pad = 3, gap = 3, cancel = 58, L = ViewL(viewWidth) + pad, h = (48 - 2 * pad - gap) / 2;
     const float w = (viewWidth - 2 * pad - 2 * gap - cancel) / 2;
     const SmallButton at[4] = { { 2, 9, 117, 69, 25, 48, 22 }, { 138, 9, 117, 69, 25, 48, 22 },

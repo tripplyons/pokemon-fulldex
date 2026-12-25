@@ -205,5 +205,15 @@ int main()
     Element narrowPanel = HgssWide::At(Crop(1, 0, 0, 170, 150), 10, 0, 0.8f);
     const HgssWide::ShoesPlace bar = HgssWide::PlaceShoes(narrowPanel, 38, 4.5f);
     assert(!bar.beside && bar.bw == 170 && bar.bh == 38 && bar.x == 10 && bar.scale == 0.8f);
+    // The band under the battle: white from edge to edge, its pale line along the top.
+    for (float width : { 307.2f, 341.33f, 448.0f })
+    {
+        Scene band;
+        HgssWide::BattleBand(band, width);
+        assert(band.items.size() == 2 && band.edgeFillFoot == 144);
+        for (const Element& e : band.items)
+            assert(e.dy == 144 && e.dx <= HgssWide::ViewL(width) && e.dx + e.sw * e.scale >= HgssWide::ViewR(width));
+        assert(band.items[0].sh == 48 && band.items[1].sh * band.items[1].scale < 2);
+    }
     puts("ok");
 }

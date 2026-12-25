@@ -4181,7 +4181,7 @@ int main(int argc, char** argv)
             const bool hgssStyle = !pt.on;
             const float panelW = panelR - panelX, panelH = panelB - panelY, pad = hgssStyle ? 2.5f : 3.0f, gap = 4.0f;
             // (The band's own colour around the message box.)
-            if (row) HgssWide::BattleBand(sc, screens[1], viewWidth);
+            if (row) HgssWide::BattleBand(sc, viewWidth);
             else sc.items.push_back(FillRect(panelX, panelY, (int)std::ceil(panelW) + 1, (int)panelH, 0x202020));
             // Each button's outline is drawn around the item listed here for it (in the order
             // of battleSel).
@@ -4943,7 +4943,7 @@ int main(int argc, char** argv)
                 const int boxW = (int)std::min(206.0f, need > room ? need : room);
                 const float boxY = bandY + bandH * (1 - boxScale) / 2;
                 // (The band's own colour round the box and the buttons, as round the commands.)
-                if (HgssWide::RowLayout(pt.on, viewWidth)) HgssWide::BattleBand(sc, screens[1], viewWidth);
+                if (HgssWide::RowLayout(pt.on, viewWidth)) HgssWide::BattleBand(sc, viewWidth);
                 else sc.items.push_back(FillRect(viewL, bandY, (int)std::ceil(viewWidth) + 1, (int)bandH, 0x202020));
                 sc.items.push_back({ 0, 0, 144, boxW, 48, viewL, boxY, boxScale, 0, 255, false });
                 // (On a wide view the box would end short of the buttons: a plain column of it,
