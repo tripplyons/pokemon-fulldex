@@ -166,7 +166,8 @@ inline bool WidenBox(Scene& sc, const ScreenImage* screens, int screen, float vi
     add(At(Crop(screen, kBoxR, kBoxTop, 256 - kBoxR, 8), R - (256 - kBoxR), y));
     add(At(Crop(screen, 0, kBoxTop + 8, cut, 40), L, y + 8));
     add(At(Crop(screen, cut, kBoxTop + 8, 256 - cut, 40), R - (256 - cut), y + 8));
-    Element above = At(Crop(screen, over, kBoxTop, end - over, foot - kBoxTop), R - (end - over), y);
+    // (Something that ends before the box does, a list's blinking arrow, stays where it is.)
+    Element above = At(Crop(screen, over, kBoxTop, end - over, foot - kBoxTop), end > kBoxR ? R - (end - over) : L + over, y);
     above.drop = (uint8_t)(layer | LAYER_3D | LAYER_BACKDROP);
     sc.items.push_back(above);
     return true;
@@ -504,9 +505,10 @@ inline Scene Bag(float viewWidth)
     Scene sc;
     sc.name = "bag";
     const float k = 192.0f / 242, X = ViewR(viewWidth) - 256 * k, W = X - ViewL(viewWidth);
-    const float f = std::max(192.0f / 142, W / 256);
-    const int w = std::min(256, (int)std::ceil(W / f)), h = std::min(142, (int)std::ceil(192 / f));
-    sc.items.push_back(Across(Crop(0, 128 - w / 2, (142 - h) / 2, w, h), ViewL(viewWidth), 0, W + 0.5f, f));
+    constexpr int rows = 141; // (the picture's; row 141 is the white line under it)
+    const float f = std::max(192.0f / rows, W / 256);
+    const int w = std::min(256, (int)std::ceil(W / f)), h = std::min(rows, (int)std::ceil(192 / f));
+    sc.items.push_back(Across(Crop(0, 128 - w / 2, (rows - h) / 2, w, h), ViewL(viewWidth), 0, W + 0.5f, f));
     sc.items.push_back(At(Crop(0, 0, 142, 256, 50), X, 0, k));
     sc.items.push_back(At(Crop(1, 0, 0, 256, 192), X, 50 * k, k));
     return sc;
@@ -613,11 +615,35 @@ inline Scene Box(const ScreenImage* screens, float viewWidth)
         stripes.flipX = true;
         sc.items.push_back(stripes);
     }
+    if (screens && screens[1].pixels)
+    {
+        // (The box's screen has stripes of its own at the right, brighter ones: they go on above it, from its row 8.)
+        const ScreenImage& t = screens[1];
+        bool bare = true;
+        for (int x = 222; x < 256; x++) bare = bare && Px(t, x, 8) == Px(t, x, 15);
+        for (float y = Y + 7 * k - 8 * k; bare && y > -8 * k; y -= 8 * k) sc.items.push_back(At(Crop(1, 222, 8, 34, 8), R - 34 * k, y, k));
+    }
     const float hy = (Y - headH * k) / 2;
     sc.items.push_back(At(Crop(0, 0, headY, 200, headH), L, hy, k));
     sc.items.push_back(Across(Crop(0, 200, headY, 1, headH), L + 200 * k - 0.5f, hy, viewWidth - 216 * k + 1, k));
     sc.items.push_back(At(Crop(0, 240, headY, 16, headH), R - 16 * k, hy, k));
     sc.items.push_back(At(Crop(1, 0, 7, 256, 185), X, Y + 7 * k, k));
+    if (screens && screens[1].pixels)
+    {
+        // (And stripes at its left edge, under the box, in the middle of this view: the plain colour there.)
+        const ScreenImage& t = screens[1];
+        bool bare = Px(t, 60, 184) == plain;
+        for (int x = 40; x < 190; x += 5) bare = bare && Px(t, x, 180) == plain && Px(t, x, 185) == plain && Px(t, x, 190) == Px(t, 2, 180);
+        if (bare)
+        {
+            int top = 180, end = 190;
+            while (top > 160 && Px(t, 2, top - 1) == Px(t, 2, 180) && Px(t, 60, top - 1) == plain) top--;
+            while (end < 256 && Px(t, end, 190) == Px(t, 2, 180)) end++;
+            Element under = FillRect(X, Y + top * k, end, 193 - top, plain);
+            under.scale = k;
+            sc.items.push_back(under);
+        }
+    }
     // (Over the row of all the boxes, as one is chosen to move a Pokemon to, is that box's name.)
     Element name = At(Crop(1, 0, 0, 256, 7), X, Y, k);
     name.drop = (uint8_t)(0x7F & ~LAYER_OBJ);
