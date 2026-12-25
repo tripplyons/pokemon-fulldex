@@ -98,12 +98,15 @@ inline void Fill(Scene& sc, int screen, int y0, int y1, float x0, float y, float
             sc.items.push_back(At(Crop(screen, cut, y0, w, std::min(y1 - y0, (int)std::ceil(y + h - at))), x + cut, at));
         }
 }
-// How light the leftmost and rightmost columns of a screen are (most of them: a card's rim may reach some).
-inline int EdgeLight(const ScreenImage& s, int y0, int y1)
+// How light the leftmost and rightmost columns of a screen are (most of them: a card's rim may reach some). `layer`:
+// counting only what that layer shows, where it shows enough: Black's party cards stand along most of both edges.
+inline int EdgeLight(const ScreenImage& s, int y0, int y1, uint8_t layer = 0)
 {
     std::vector<int> light;
     for (int y = y0; y < y1; y += 3)
-        for (int x : { 0, 1, 254, 255 }) light.push_back(Lum(Px(s, x, y)));
+        for (int x : { 0, 1, 254, 255 })
+            if (!layer || Layer(s, x, y) == layer) light.push_back(Lum(Px(s, x, y)));
+    if (layer && light.size() < 8) return EdgeLight(s, y0, y1);
     if (light.empty()) return 0;
     std::nth_element(light.begin(), light.begin() + light.size() / 2, light.end());
     return light[light.size() / 2];
@@ -112,7 +115,7 @@ inline int EdgeLight(const ScreenImage& s, int y0, int y1)
 // just drawn beside the page from row y on, gets the same veil.
 inline void Veil(Scene& sc, const ScreenImage* screens, int patY0, int patY1, int y0, int y1, float y, float h, float viewWidth)
 {
-    const int pattern = EdgeLight(screens[0], patY0, patY1), page = EdgeLight(screens[1], y0, y1), by = page - pattern;
+    const int pattern = EdgeLight(screens[0], patY0, patY1), page = EdgeLight(screens[1], y0, y1, Layer(screens[0], 1, (patY0 + patY1) / 2)), by = page - pattern;
     if (std::abs(by) < 40) return;
     const int a = by > 0 ? 255 * by / std::max(1, 255 - pattern) : 255 * -by / std::max(1, pattern);
     const float L = ViewL(viewWidth);
@@ -145,6 +148,15 @@ inline bool BottomBar(Scene& sc, const ScreenImage& touch, float viewWidth, int 
         if (x < 170 && plain >= 0) break;
     }
     if (plain < 0) return false;
+    // (The party's choices reach over the bar: QUIT's plate, blue where the bar is grey, comes back more often than the
+    // bar. Then it stays under the others, and the bar goes on from its left end.)
+    const uint32_t tone = Px(touch, plain, kBarTop + 12);
+    if ((int)(tone & 0xFF) - (int)((tone >> 16) & 0xFF) > 12)
+    {
+        sc.items.push_back(Across(Crop(1, 1, kBarTop, 1, kBarH), ViewL(viewWidth) - 1, kBarTop, viewWidth + 2));
+        sc.items.push_back(At(Crop(1, 0, kBarTop, 256, kBarH), 0, kBarTop));
+        return true;
+    }
     int split = -1, best = 3;
     for (int x = minSplit, run = 0; x < 250; x++)
     {
@@ -369,8 +381,15 @@ inline bool PatternPage(Scene& sc, const ScreenImage* screens, float viewWidth, 
     if (words.any()) Fill(page, 0, 0, 64, 0, 0, kBarTop, viewWidth);
     else
     {
-        Sides(page, 0, 0, kBarTop, 0, 256, 0, 1, viewWidth);
-        Veil(page, screens, 0, kBarTop, 0, 160, 0, kBarTop, viewWidth);
+        // (Behind Black's party the pattern grows light down the other screen until, in its last row of squares, it has
+        // the page's own colour: that row over and over.)
+        const int square = 32, last = 160;
+        bool fades = Px(screens[0], 2, 2) != Px(screens[0], 2, last + 2) && Px(screens[0], 2, 0) != Px(screens[0], 2, 2);
+        for (int x = 0; fades && x + square < 256; x++) fades = Px(screens[0], x, last + 2) == Px(screens[0], x + square, last + 2);
+        const int from = fades ? last : 0;
+        for (int y = 0; y < kBarTop; y += fades ? square : kBarTop)
+            Sides(page, 0, from, fades ? from + std::min(square, kBarTop - y) : kBarTop, 0, 256, (float)y, 1, viewWidth);
+        Veil(page, screens, from, fades ? 192 : kBarTop, 0, 160, 0, kBarTop, viewWidth);
     }
     // (The gold lines over and under Black 2's badges go on.)
     const uint32_t gold = Px(screens[1], 1, 2);
@@ -1081,7 +1100,9 @@ inline bool Boxes(Scene& sc, const ScreenImage* screens, float viewWidth)
         for (rows = 184; rows > 140 && Layer(touch, 8, rows - 1) == Layer(touch, 8, 184);) rows--;
     const float k = std::min((float)(kBarTop - head) / kBarTop, viewWidth / (card + 256)), x = R - 256 * k;
     page.items.push_back(At(Crop(0, 0, 2, 156, head), L, 0));
-    page.items.push_back(At(Crop(0, 0, 28, card, 164), L, head + 1, k));
+    // (Down to its last line, the held item, above where a message's box starts, and the same with none: it stays put.)
+    const int boxTop = 160;
+    page.items.push_back(At(Crop(0, 0, 28, card, 164), L, head + 1, std::min(k, (boxTop - head - 1) / 164.0f)));
     const int from = Layer(touch, 30, 8) == LAYER_OBJ ? 3 : 6; // (Black 2's tabs; Black's are out of sight but for a line)
     page.items.push_back(At(Crop(1, 0, from, 256, rows - from), x, head + from * k, k));
     bool choices = false;
@@ -1089,10 +1110,10 @@ inline bool Boxes(Scene& sc, const ScreenImage* screens, float viewWidth)
         for (int sx = 172; sx < 252 && !choices; sx += 4) choices = Layer(touch, sx, y) != plain;
     if (!choices)
     {
-        const int left = 140, w = 256 - left, sy = 14;
-        const float px = x + 166 * k, pk = std::min((R - px) / w, (float)(kBarTop - 8) / (192 - sy));
+        const int left = 140, w = 256 - left, sy = 14, end = words ? boxTop : kBarTop;
+        const float px = x + 166 * k, pk = std::min((R - px) / w, (float)(end - 8) / (192 - sy));
         // (Its picture is right of the heading and of the species' card, whose ends reach into these columns.)
-        const float at = R - w * pk, foot = kBarTop - 192 * pk;
+        const float at = R - w * pk, foot = end - 192 * pk;
         page.items.push_back(At(Crop(0, 155, sy, 101, 68 - sy), at + (155 - left) * pk, foot + sy * pk, pk));
         page.items.push_back(At(Crop(0, 147, 68, 109, 32), at + (147 - left) * pk, foot + 68 * pk, pk));
         page.items.push_back(At(Crop(0, left, 100, w, 92), at, foot + 100 * pk, pk));
@@ -1219,7 +1240,7 @@ inline bool DexSearch(Scene& sc, const ScreenImage* screens, float viewWidth)
     page.softBars = false;
     page.bgScreen = -1;
     int plain = 0, most = -1; // (a column between two lines of its grid)
-    for (int c = 0; c < 4; c++)
+    for (int c = 0; c < 3; c++) // (RESET's outline starts at the next)
     {
         int sum = 0;
         for (int row = 0; row < kBarTop; row++) sum += Lum(Px(touch, c, row));
