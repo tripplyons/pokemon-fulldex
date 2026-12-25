@@ -38,6 +38,21 @@ inline uint8_t Layer(const ScreenImage& s, int x, int y) { return s.flags ? Laye
 inline uint8_t Only(uint8_t layers) { return (uint8_t)(0x7F & ~layers); }
 inline Element Drop(Element e, uint8_t layers) { e.drop = layers; return e; }
 
+struct Rect { int x0 = 256, y0 = 192, x1 = 0, y1 = 0; bool any() const { return x1 > x0; } int w() const { return x1 - x0; } int h() const { return y1 - y0; } };
+// The pixels of these layers inside a part of a screen.
+inline Rect Bounds(const ScreenImage& s, uint8_t layers, int x0, int y0, int x1, int y1)
+{
+    Rect r;
+    for (int y = std::max(0, y0); y < std::min(192, y1); y++)
+        for (int x = std::max(0, x0); x < std::min(256, x1); x++)
+            if (Layer(s, x, y) & layers)
+            {
+                r.x0 = std::min(r.x0, x), r.x1 = std::max(r.x1, x + 1);
+                r.y0 = std::min(r.y0, y), r.y1 = std::max(r.y1, y + 1);
+            }
+    return r;
+}
+
 // --- Backgrounds ---
 // Rows y0-y1 of a screen on both sides of a page drawn from x0 to x1 of the view, at the page's scale k: the pattern
 // carried on. `period`: columns the pattern repeats in, taken from the screen's own edges; 256 where the whole row is
@@ -79,20 +94,22 @@ inline void Fill(Scene& sc, int screen, int y0, int y1, float x0, float y, float
             sc.items.push_back(At(Crop(screen, cut, y0, w, std::min(y1 - y0, (int)std::ceil(y + h - at))), x + cut, at));
         }
 }
-// How light the leftmost and rightmost columns of a screen are.
+// How light the leftmost and rightmost columns of a screen are (most of them: a card's rim may reach some).
 inline int EdgeLight(const ScreenImage& s, int y0, int y1)
 {
-    int sum = 0, n = 0;
+    std::vector<int> light;
     for (int y = y0; y < y1; y += 3)
-        for (int x : { 0, 1, 254, 255 }) sum += Lum(Px(s, x, y)), n++;
-    return n ? sum / n : 0;
+        for (int x : { 0, 1, 254, 255 }) light.push_back(Lum(Px(s, x, y)));
+    if (light.empty()) return 0;
+    std::nth_element(light.begin(), light.begin() + light.size() / 2, light.end());
+    return light[light.size() / 2];
 }
 // The game lightens or darkens a page behind a list of choices, not the pattern of its other screen: that pattern,
 // just drawn beside the page from row y on, gets the same veil.
 inline void Veil(Scene& sc, const ScreenImage* screens, int patY0, int patY1, int y0, int y1, float y, float h, float viewWidth)
 {
     const int pattern = EdgeLight(screens[0], patY0, patY1), page = EdgeLight(screens[1], y0, y1), by = page - pattern;
-    if (std::abs(by) < 14) return;
+    if (std::abs(by) < 40) return;
     const int a = by > 0 ? 255 * by / std::max(1, 255 - pattern) : 255 * -by / std::max(1, pattern);
     const float L = ViewL(viewWidth);
     for (float x : { L - 1, 256.0f })
@@ -120,7 +137,7 @@ inline bool BottomBar(Scene& sc, const ScreenImage& touch, float viewWidth, int 
     {
         int n = 0;
         for (int i = 255; i >= 0; i -= 3) n += SameColumn(touch, x, i, kBarTop + 1, 192);
-        if (n > most) { most = n; plain = x; }
+        if (n > most && Lum(Px(touch, x, kBarTop + 12)) < 110) { most = n; plain = x; } // (not a white message box's)
         if (x < 170 && plain >= 0) break;
     }
     if (plain < 0) return false;
@@ -268,8 +285,22 @@ inline void MoveWindows(Scene& sc, const ScreenImage& s, const Box* boxes, int n
         }
     }
 }
+// A shop's list: the game cuts the world down to a small window at the left, its counter, with the money above it and
+// the list right of it on a panel. Here the world goes on behind, the money at the view's left and the list at its right.
+inline void Shop(Scene& sc, const ScreenImage& s, float viewWidth)
+{
+    if (!sc.wide || !s.flags || sc.items.empty()) return;
+    const uint8_t panel = Layer(s, 2, 2);
+    if (!(panel & kBgs) || Layer(s, 91, 60) != panel || Layer(s, 253, 6) != panel || Layer(s, 2, 143) != panel || Layer(s, 40, 100) != LAYER_3D) return;
+    sc.items.resize(1);
+    sc.items[0].drop |= kBgs | LAYER_OBJ;
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth);
+    sc.items.push_back(Drop(At(Crop(0, 0, 0, 88, 45), L, 0), LAYER_3D | LAYER_BACKDROP));
+    sc.items.push_back(Drop(At(Crop(0, 88, 0, 168, 145), R - 168, 0), LAYER_3D | LAYER_BACKDROP));
+}
 inline void Talk(Scene& sc, const ScreenImage* screens, float viewWidth)
 {
+    Shop(sc, screens[0], viewWidth);
     Box boxes[2];
     int n = 0;
     for (bool top : { true, false })
@@ -309,10 +340,28 @@ inline bool PatternPage(Scene& sc, const ScreenImage* screens, float viewWidth, 
 {
     Scene page = sc;
     page.items.clear();
-    Sides(page, 0, 0, kBarTop, 0, 256, 0, 1, viewWidth);
-    Veil(page, screens, 0, kBarTop, 0, 160, 0, kBarTop, viewWidth);
+    // (What a badge's Gym Leader has to say, in a box on the other screen: over their portraits, above the badges.)
+    const Rect words = Layer(screens[0], 20, 100) == LAYER_BG0 && Layer(screens[0], 236, 100) == LAYER_BG0 ? Bounds(screens[0], LAYER_BG0, 0, 0, 256, 192) : Rect();
+    if (words.any()) Fill(page, 0, 0, 64, 0, 0, kBarTop, viewWidth);
+    else
+    {
+        Sides(page, 0, 0, kBarTop, 0, 256, 0, 1, viewWidth);
+        Veil(page, screens, 0, kBarTop, 0, 160, 0, kBarTop, viewWidth);
+    }
+    // (The gold lines over and under Black 2's badges go on.)
+    const uint32_t gold = Px(screens[1], 1, 2);
+    if (((gold >> 16) & 0xFF) > 180 && ((gold >> 8) & 0xFF) > 130 && (gold & 0xFF) < 100)
+    {
+        page.items.push_back(Across(Crop(1, 1, 0, 1, 7), ViewL(viewWidth) - 1, 0, viewWidth + 2));
+        page.items.push_back(Across(Crop(1, 1, 164, 1, 4), ViewL(viewWidth) - 1, 164, viewWidth + 2));
+    }
     page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), 0, 0));
     page.items.back().crisp = true;
+    if (words.any())
+    {
+        const float k = std::min(1.0f, 85.0f / words.h());
+        page.items.push_back(At(Crop(0, words.x0, words.y0, words.w(), words.h()), 128 - words.w() * k / 2, 2, k));
+    }
     if (!BottomBar(page, screens[1], viewWidth, minSplit, leftStays)) return false;
     page.softBars = false;
     sc = page;
@@ -402,6 +451,18 @@ inline bool DexEntry(Scene& sc, const ScreenImage* screens, float viewWidth)
         Fill(page, 0, 24, 32, 0, 0, kBarTop, viewWidth);
         page.items.push_back(At(Crop(0, 76, 32, 104, 132), x, (kBarTop - 132 * k) / 2, k));
         page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), R - 256, 0));
+    }
+    else if (Layer(screens[0], 40, 120) != Layer(screens[0], 40, 60) && Layer(screens[0], 40, 120) == Layer(screens[0], 220, 160))
+    {
+        // FORMS: the heading at the top left, the page under it at the view's right, and the other screen's card (what
+        // was seen of the Pokemon) over the empty left end of the page's band.
+        const int head = 24;
+        const float k = (float)(kBarTop - head) / kBarTop, x = R - 256 * k, ck = 0.66f;
+        Fill(page, 0, 32, 96, 0, 0, kBarTop, viewWidth);
+        Sides(page, 1, 88, kBarTop, x, R, head + 88 * k, k, viewWidth, 8);
+        page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), x, head, k));
+        page.items.push_back(At(Crop(0, 0, 0, 256, head), L, 0));
+        page.items.push_back(At(Crop(0, 0, 105, 256, 87), L + 3, 40, ck));
     }
     else
     {
@@ -525,7 +586,7 @@ inline bool Bag(Scene& sc, const ScreenImage* screens, float viewWidth)
     page.items.clear();
     page.bgScreen = -1;
     const float listX = R - (256 - cut), left = listX - L;
-    for (float x = listX; x > L; x -= 16) page.items.push_back(At(Crop(1, cut, 0, 4, kBarTop), x - 4, 0)), page.items.push_back(At(Crop(1, 100, 0, 12, kBarTop), x - 16, 0));
+    for (float x = listX; x > L; x -= 8) page.items.push_back(At(Crop(1, cut, 0, 8, kBarTop), x - 8, 0)); // (the pattern between the bag and the list)
     Box b;
     const bool chosen = FindBox(touch, true, b);
     const bool item = Layer(top, 128, 70) & LAYER_OBJ;
@@ -595,7 +656,7 @@ inline bool Summary(Scene& sc, const ScreenImage* screens, float viewWidth)
     page.bgColor = Px(screens[1], 250, 100);
     page.items.push_back(Across(Crop(0, 130, 0, 1, headH), L - 1, 0, viewWidth + 2));
     page.items.push_back(At(Crop(0, 0, 0, 110, headH), L, 0));
-    page.items.push_back(At(Crop(0, 166, 8, 72, headH - 8), touchX - 74, 8));
+    page.items.push_back(At(Crop(0, 166, 8, 72, headH - 8), std::max(touchX - 74, L + 114), 8)); // (clear of the title)
     page.items.push_back(At(Crop(0, from, 192 - kBarTop, show, kBarTop), L, y, k));
     page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), touchX, y, k));
     if (!BottomBar(page, screens[1], viewWidth, 76)) return false;
@@ -617,20 +678,6 @@ constexpr float kBandTop = 147.25f, kRowTop = 149.75f, kRowH = 19.25f, kRowGap =
 
 constexpr uint8_t kWords = LAYER_BG2 | LAYER_BG3; // (the buttons' words)
 
-struct Rect { int x0 = 256, y0 = 192, x1 = 0, y1 = 0; bool any() const { return x1 > x0; } int w() const { return x1 - x0; } int h() const { return y1 - y0; } };
-// The pixels of these layers inside a part of a screen.
-inline Rect Bounds(const ScreenImage& s, uint8_t layers, int x0, int y0, int x1, int y1)
-{
-    Rect r;
-    for (int y = std::max(0, y0); y < std::min(192, y1); y++)
-        for (int x = std::max(0, x0); x < std::min(256, x1); x++)
-            if (Layer(s, x, y) & layers)
-            {
-                r.x0 = std::min(r.x0, x), r.x1 = std::max(r.x1, x + 1);
-                r.y0 = std::min(r.y0, y), r.y1 = std::max(r.y1, y + 1);
-            }
-    return r;
-}
 inline void Band(Scene& sc, float x, float viewWidth, bool black)
 {
     const float w = ViewR(viewWidth) + 1 - x;
@@ -786,14 +833,18 @@ inline void BandCommands(Scene& sc, const ScreenImage& touch, float viewWidth, b
 // Is this piece one of the parties' rows of balls (Gen5Strip::PartyRows)?
 inline bool IsPartyRow(const Element& e)
 {
-    return e.screen == 1 && (e.drop & (kBgs | LAYER_BACKDROP)) == (kBgs | LAYER_BACKDROP) && ((e.sw <= 50 && e.sh <= 11 && e.sy < 46 && e.sx == 104) || (e.sw == 94 && e.sh == 16));
+    return e.screen == 1 && (e.drop & (kBgs | LAYER_BACKDROP)) == (kBgs | LAYER_BACKDROP) && ((e.sw <= 50 && e.sh <= 11 && e.sy < 46 && e.sx == 104) || (e.sw >= 96 && e.sw <= 97 && e.sh == 16));
 }
+// The battle as its last frames showed it: its top screen's holes and HP boxes (for the pages that open over it), how
+// long ago, and when the band last had buttons, over which question.
+struct BattleSeen { Element top; std::vector<Element> boxes; int age = 1000, since = 1000, question = 0; };
+inline BattleSeen& Seen() { static BattleSeen s; return s; }
 inline void BattleBand(Scene& sc, const ScreenImage* screens, float viewWidth, bool black)
 {
     const ScreenImage& touch = screens[1];
     // (From one menu to the next the touch screen's Ball closes and opens: the band stays, empty, for those frames; and
     // after the last one until the question behind it has gone.)
-    static int since = 1000, question = 0;
+    int &since = Seen().since, &question = Seen().question;
     since++;
     const int message = Gen5Strip::MessageEnd(screens[0]);
     const size_t before = sc.items.size();
@@ -812,6 +863,42 @@ inline void BattleBand(Scene& sc, const ScreenImage* screens, float viewWidth, b
     auto clear = [&](int x) { const uint8_t l = Layer(touch, x, 80); return l == LAYER_BACKDROP || l == LAYER_OBJ; };
     if (clear(0) && clear(255) && Layer(touch, 40, 74) == LAYER_BG1 && Layer(touch, 216, 74) == LAYER_BG1) BandButtons(sc, touch, viewWidth, black);
     else BandCommands(sc, touch, viewWidth, black);
+}
+// The Bag or the party in a battle: the page over the battle, at the view's right clear of the foe's HP box, and its
+// lowest buttons (rows 152-191: the pages, USE, SUMMARY, back) at the DS's size on the band.
+inline bool BattlePage(Scene& sc, const ScreenImage* screens, float viewWidth, bool black)
+{
+    const ScreenImage &top = screens[0], &touch = screens[1];
+    if (!top.flags || !touch.flags) return false;
+    BattleSeen& seen = Seen();
+    seen.since = 0;
+    seen.question = Gen5Strip::MessageEnd(top);
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth);
+    if (Gen5Strip::OneColour(touch))
+    {
+        // (As it fades in and out: the battle with its band.)
+        if (!sc.items.empty() && sc.items[0].screen == 0) Band(sc, L - 1, viewWidth, black);
+        return true;
+    }
+    int world = 0;
+    for (int x = 4; x < 256; x += 8) world += Layer(top, x, 70) == LAYER_3D && Lum(Px(top, x, 70)) > 24;
+    if (world < 8) return false;
+    const int foot = 152;
+    const float k = std::min((kBandTop - 3) / foot, (viewWidth - 122) / 256), y = kBandTop - 1.25f - (foot - 1) * k;
+    sc.items = { FullScreen(0) };
+    sc.wide = true;
+    sc.softBars = false;
+    if (seen.age < 3600 && !seen.boxes.empty()) Gen5Strip::KeepBoxes(sc, seen.top, { seen.boxes[0] }, 1);
+    Element page = At(Crop(1, 0, 0, 256, foot), R - 256 * k, y, k);
+    page.border = true;
+    page.borderColor = kBandEdge[!black][0];
+    sc.items.push_back(page);
+    Band(sc, L - 1, viewWidth, black);
+    const uint8_t back = Layer(touch, 255, 148) & kBgs; // (the page's background)
+    const int split = 213;
+    sc.items.push_back(Drop(At(Crop(1, 0, foot, split, 192 - foot), L, 150.5f), back | LAYER_BACKDROP));
+    sc.items.push_back(Drop(At(Crop(1, split, foot, 256 - split, 192 - foot), R - (256 - split), 150.5f), back | LAYER_BACKDROP));
+    return true;
 }
 // A question with its two answers on the touch screen: its words stay on the glass, the answers at the view's right
 // on the band, one above the other as the D-pad moves.
@@ -856,7 +943,17 @@ inline void Adjust(Scene& sc, const ScreenImage* screens, float viewWidth, bool 
 {
     if (viewWidth < kMinWidth || !screens || !screens[0].pixels || !screens[1].pixels || sc.items.empty()) return;
     auto is = [&](const char* name) { return !std::strcmp(sc.name, name); };
-    if (is("battle")) { if (strip) BattleBand(sc, screens, viewWidth, black); }
+    BattleSeen& seen = Seen();
+    seen.age++;
+    if (is("battle"))
+    {
+        std::vector<Element> boxes;
+        for (const Element& e : sc.items)
+            if (e.wideOnly) boxes.push_back(e);
+        if (!boxes.empty()) seen.top = sc.items[0], seen.boxes = boxes, seen.age = 0;
+        if (strip) BattleBand(sc, screens, viewWidth, black);
+    }
+    else if (is("battle-list")) { if (strip) BattlePage(sc, screens, viewWidth, black); }
     else if (is("battle-choice")) { if (strip) BattleChoice(sc, screens, viewWidth, black); }
     else if (is("top")) Talk(sc, screens, viewWidth);
     else if (is("intro")) Intro(sc, screens, viewWidth);

@@ -247,7 +247,7 @@ inline bool OptionsPanel(const ScreenImage& top)
 //     on the bar, each with a shadow down and to the right; each with its icon (completed) at its left and its
 //     name beside it, each column's buttons as much narrower as that leaves them room for (FieldMenuPlan);
 // all at a whole number of output pixels per DS pixel (`unit`: MergedUnit; twice the DS's own on a Steam
-// Deck) so that the pixel art stays sharp. As the menu comes up the buttons slide in from the right, a row
+// Deck), or on a wide view a half one, so that the pixel art stays sharp. As the menu comes up the buttons slide in from the right, a row
 // after the one above, the bar rises from the foot of the view and the darkening fades in; as it goes the
 // darkening fades out. `now`: the frame. False while the touch screen has no buttons (the menu opening or
 // closing).
@@ -488,11 +488,6 @@ inline bool FieldMenu(Scene& sc, const ScreenImage& touch, float viewLeft, float
     m.seen = true;
     m.shownLast = now;
     const float t = (float)(now - m.shownFrom);
-    const int k = unit > 0 ? std::max(1, (int)std::lround(unit * 0.48f)) : 0;
-    const float s = k ? k / unit : 0.48f; // (base pixels per DS pixel)
-    const float rise = ease(t / 6);
-    darken(rise);
-    const float barTop = 192 - 27 * s;
     // Each button's name and icon (FieldMenuPlan); a column's buttons narrower by as many columns (out of the
     // plain face from x FieldMenuCut) as leaves FieldMenuInset left of its widest icon and name and
     // FieldMenuMargin right of them, so that a column of short names (BAG, SAVE) has no wide empty face beside
@@ -514,6 +509,15 @@ inline bool FieldMenu(Scene& sc, const ScreenImage& touch, float viewLeft, float
         trims[col] = std::clamp(117 - widest[col] - FieldMenuInset - FieldMenuMargin, 0, (int)FieldMenuMostTrim);
     if (!used[0]) trims[0] = trims[1];
     if (!used[1]) trims[1] = trims[0];
+    // As large as leaves the player in the middle of a wide view clear, in half output pixels.
+    const float room = (viewRight - viewLeft) / 2 - 11, total = 128 + 125 - trims[0] - trims[1];
+    const float want = viewRight - viewLeft >= 300 ? std::clamp(room / total, 0.48f, 0.72f) : 0.48f;
+    const int halves = want > 0.48f ? (int)(2 * unit * want) : 2 * std::max(1, (int)std::lround(unit * 0.48f));
+    const float s = unit > 0 ? halves / (2 * unit) : want; // (base pixels per DS pixel)
+    const bool whole = halves % 2 == 0;
+    const float rise = ease(t / 6);
+    darken(rise);
+    const float barTop = 192 - 27 * s;
     // A button shows x 0-124 of its slot, less the columns taken out, rows 2-42 (a tab at its top left, rows
     // 2-7, over the rest from row 8); the grid's pattern (its two colours) around it is left out. Flush in the
     // view's bottom right corner: against its right edge and on the bar; 3 between the columns as in the game.
@@ -538,7 +542,7 @@ inline bool FieldMenu(Scene& sc, const ScreenImage& touch, float viewLeft, float
             e.scale = s;
             e.dx = x + toX * s;
             e.dy = y + toY * s;
-            e.crisp = true;
+            e.crisp = whole;
             e.alpha = alpha;
             return e;
         };
@@ -1425,8 +1429,8 @@ inline void Black2(Scene& sc, float viewRight, const ScreenImage* screens, bool 
     // view): at least 4 pixels clear of it.
     const float room = right - (MessageEnd(screens[0]) + 4);
     // The rows of balls: the foe's x 105-151, rows 44-51 on the command menu and 20-27 on the
-    // others; the player's x 80-171, rows 128-142.
-    PartyRows(sc, party, Crop(1, 104, grid ? 19 : 43, 49, 10), Crop(1, 79, 127, 94, 16));
+    // others; the player's x 80-174, rows 128-142.
+    PartyRows(sc, party, Crop(1, 104, grid ? 19 : 43, 49, 10), Crop(1, 79, 127, 97, 16));
     if (!grid)
     {
         // FIGHT!, BAG, RUN and POKEMON as rounded buttons on the moves' grid (Commands), as wide

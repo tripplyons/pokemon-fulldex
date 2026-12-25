@@ -588,9 +588,9 @@ private:
             return e;
         };
         // The parties' rows of balls, by the HP boxes (Gen5Strip::PartyRows): the foe's x 106-150,
-        // rows 44-50 on the command menu and 20-26 on the others; the player's x 81-169, rows
+        // rows 44-50 on the command menu and 20-26 on the others; the player's x 81-174, rows
         // 129-142.
-        Gen5Strip::PartyRows(sc, party, Crop(1, 104, grid ? 18 : 42, 50, 11), Crop(1, 78, 128, 94, 16));
+        Gen5Strip::PartyRows(sc, party, Crop(1, 104, grid ? 18 : 42, 50, 11), Crop(1, 80, 128, 96, 16));
         if (!grid)
         {
             // FIGHT!, BAG, RUN and POKEMON as rounded buttons on the moves' grid

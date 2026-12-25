@@ -3791,7 +3791,7 @@ int main(int argc, char** argv)
     struct Bw2Funcs
     {
         int field = -1, fieldMenu = -1, bag = -1, battle = -1;
-        int battleCommand = -1, battleMove = -1, party = -1, trainerCard = -1, townMap = -1;
+        int battleCommand = -1, battleMove = -1, party = -1, trainerCard = -1, badgeView = -1, townMap = -1;
         int options = -1, summary = -1, dexList = -1, dexEntry = -1, box = -1;
         // The Options' start (it runs a few frames before the screen's main function), and a 3D
         // cutscene (Demo3D) with whether it is drawn across both screens (its dual camera).
@@ -3848,6 +3848,7 @@ int main(int argc, char** argv)
         bw2.battleMove = bw2Find("BtlvCore_WaitMoveSelect");       // the four moves
         bw2.party = bw2Find("PokeListProc_Main");       // the party
         bw2.trainerCard = bw2Find("TrainerCard_Main");
+        bw2.badgeView = bw2Find("BadgeView_Main");
         bw2.townMap = bw2Find("TownMap_ProcMain");      // the town map and Fly
         bw2.options = bw2Find("ConfigPanel_Main");      // Options
         bw2.optionsInit = bw2Find("ConfigPanel_Init");
@@ -5922,7 +5923,7 @@ int main(int argc, char** argv)
             only("town-map", 1);
         else if (funcWatch.Ran(bw2.party, 2))
             only("party", 1);         // the top screen only has a backdrop
-        else if (funcWatch.Ran(bw2.trainerCard, 2))
+        else if (funcWatch.Ran(bw2.trainerCard, 2) || funcWatch.Ran(bw2.badgeView, 2))
             only("trainer-card", 1);  // likewise
         else if (funcWatch.Ran(bw2.startMain, 2) && !funcWatch.Ran(bw2.startContinue, 2))
         {
