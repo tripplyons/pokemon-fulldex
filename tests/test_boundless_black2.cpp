@@ -827,10 +827,10 @@ static void XMenu()
         sc.items = { FullScreen(0) };
         assert(Gen5Strip::FieldMenu(sc, touch.Image(), left, right, view.unit, now));
     }
-    // Twice the DS's own pixels, in whole output pixels: the buttons cut out of the pattern, flush in the view's
+    // As large as leaves the player in the middle of this wide view clear, at least twice the DS's own pixels, in half
+    // output pixels (sharp-edged when whole): the buttons cut out of the pattern, flush in the view's
     // bottom right corner on the bar, which runs across the foot of the view (drawn over them), its cross at the
     // right end; the overworld darker behind them.
-    const float s = 2 / view.unit;
     std::vector<const Element*> buttons;
     const Element *bar = nullptr, *cross = nullptr, *dim = nullptr;
     for (const Element& e : sc.items)
@@ -841,9 +841,14 @@ static void XMenu()
         if (e.screen < 0 && e.sw > 256) dim = &e;
     }
     assert(buttons.size() == 6 && bar && cross && dim && dim->alpha == 77);
+    float s = buttons[0]->scale;
+    const float halves = 2 * view.unit * s;
+    const bool whole = std::lround(halves) % 2 == 0;
+    assert(s >= 2 / view.unit - 1e-4f && s <= 0.7201f && std::fabs(halves - std::lround(halves)) < 1e-3f);
     for (const Element* b : buttons)
     {
-        assert(std::fabs(b->scale - s) < 1e-4f && b->crisp && b->alpha == 255);
+        assert(std::fabs(b->scale - s) < 1e-4f && b->crisp == whole && b->alpha == 255);
+        assert(b->dx >= 128 + 8); // (clear of the player)
         assert(b->keys[0] == 0x494949 && b->keys[1] == 0x383838 && b->keyRing == 8);
         if (b->sx == 130) assert(std::fabs(b->dx + 125 * s - right) < 0.01f); // (its frame, ending at x 254, at the view's edge)
     }
@@ -917,6 +922,8 @@ static void XMenu()
     const int trim = 37, trimRight = 38, cut = Gen5Strip::FieldMenuCut;
     const Element *bagLeft = nullptr, *bagRight = nullptr, *dexRight = nullptr, *word = nullptr, *icon = nullptr;
     const Element *ballLeft = nullptr, *ballIcon = nullptr, *ballLight = nullptr;
+    for (const Element& e : sc.items)
+        if (e.screen == 1 && e.sx == 2 && e.sy == 70 && e.sw == cut) s = e.scale; // (narrower buttons, so a size up)
     int patches = 0, faces = 0;
     for (const Element& e : sc.items)
     {
@@ -1022,6 +1029,7 @@ static void XMenu()
     for (const Element& e : bobScene.items)
         if (e.screen == 1 && e.sx == 2 && e.sy == 22 && e.sw == 126) bobLeft = &e; // (untrimmed: the other names unfound)
     assert(bobLeft);
+    s = bobLeft->scale;
     int frameRow = 0, faceRow = 0;
     for (const Element& e : bobScene.items)
         if (e.screen < 0 && std::fabs(e.dy - (bobLeft->dy + 39 * s)) < 0.01f && e.dx >= bobLeft->dx && e.dx < bobLeft->dx + 40 * s)

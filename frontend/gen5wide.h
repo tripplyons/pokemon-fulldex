@@ -1206,6 +1206,63 @@ inline bool Title(Scene& sc, const ScreenImage* screens, float viewWidth)
     return true;
 }
 
+// Black 2's Pokedex search: the other screen's heading and what it asks side by side over the page, as on the list.
+inline bool DexSearch(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    const ScreenImage &top = screens[0], &touch = screens[1];
+    if (!top.flags || !touch.flags || Layer(top, 4, 4) != LAYER_BG0 || Layer(top, 4, 36) != LAYER_BG0 || Layer(top, 250, 36) != LAYER_BG0 ||
+        Layer(top, 128, 100) != LAYER_BG2 || Lum(Px(top, 250, 38)) < 150 || Layer(touch, 128, 180) != LAYER_BG0) return false;
+    const int headH = 26, askY = 23;
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth), k = (float)(kBarTop - headH) / kBarTop, x = 128 - 128 * k;
+    Scene page = sc;
+    page.items.clear();
+    page.softBars = false;
+    page.bgScreen = -1;
+    int plain = 0, most = -1; // (a column between two lines of its grid)
+    for (int c = 0; c < 4; c++)
+    {
+        int sum = 0;
+        for (int row = 0; row < kBarTop; row++) sum += Lum(Px(touch, c, row));
+        if (sum > most) most = sum, plain = c;
+    }
+    page.items.push_back(Across(Crop(1, plain, 0, 1, kBarTop), L - 1, headH, x - L + 1.5f, k));
+    page.items.push_back(Across(Crop(1, 255, 0, 1, kBarTop), x + 256 * k - 0.5f, headH, R - x - 256 * k + 1.5f, k));
+    page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), x, headH, k));
+    page.items.push_back(Across(Crop(0, 250, askY, 1, headH), L - 1, 0, viewWidth + 2));
+    const int title = 158, ask = 190;
+    const float askK = std::min(1.0f, (viewWidth - title - 6) / ask);
+    page.items.push_back(At(Crop(0, 4, askY + 2, ask, headH - 6), L + title + 5, 2 + (headH - 6) * (1 - askK) / 2, askK));
+    page.items.push_back(Across(Crop(0, 180, 0, 1, 22), L - 1, 0, title + 1));
+    page.items.push_back(At(Crop(0, 0, 0, title, 22), L, 0));
+    if (!BottomBar(page, touch, viewWidth, 100)) return false;
+    sc = page;
+    return true;
+}
+
+// Black 2's Unova Link (the Key System, the Memory Link): its list and what the chosen entry does side by side on the
+// pages' own pattern, under the heading.
+inline bool UnovaLink(Scene& sc, const ScreenImage* screens, float viewWidth)
+{
+    const ScreenImage &top = screens[0], &touch = screens[1];
+    if (!top.flags || !touch.flags || Layer(top, 20, 14) != LAYER_BG2 || Layer(top, 8, 60) != LAYER_BG3 || Layer(top, 250, 60) != LAYER_BG3 ||
+        Layer(top, 60, 39) != LAYER_BG1 || Layer(touch, 2, 100) != LAYER_BG3) return false;
+    for (int x : { 14, 128, 240 })
+        if (Layer(touch, x, 170) != LAYER_BG0 || Lum(Px(touch, x, 170)) < 200) return false;
+    const int listX = 14, listW = 228, listY = 24, boxX = 8, boxW = 240, headH = 22;
+    const float L = ViewL(viewWidth), k = std::min((viewWidth - 16) / (listW + boxW), (184.0f - headH) / 180), gap = (viewWidth - (listW + boxW) * k) / 3;
+    const float y = headH + (192 - headH - 180 * k) / 2;
+    Scene page = sc;
+    page.items.clear();
+    page.softBars = false;
+    page.bgScreen = -1;
+    Tile(page, 0, 240, 16, 0, 192, L, L, 0, 1, viewWidth);
+    page.items.push_back(Drop(At(Crop(0, 0, 0, 128, headH + 6), L, 0), Only(LAYER_BG2 | LAYER_BG0)));
+    page.items.push_back(Drop(At(Crop(0, listX, listY, listW, 192 - listY), L + gap, y, k), Only(LAYER_BG1)));
+    page.items.push_back(Drop(At(Crop(1, boxX, 6, boxW, 180), L + 2 * gap + listW * k, y, k), Only(LAYER_BG0)));
+    sc = page;
+    return true;
+}
+
 // --- All of them ---
 // black: Black and White; the others are Black 2 and White 2 (and hacks of it). strip: the battle's buttons are the
 // strip, in a game whose touch screen is the original's.
@@ -1240,7 +1297,7 @@ inline void Adjust(Scene& sc, const ScreenImage* screens, float viewWidth, bool 
     else if (is("naming")) Naming(sc, screens, viewWidth);
     else if (is("pc-box")) Boxes(sc, screens, viewWidth);
     else if (is("evolution")) Evolution(sc, screens, viewWidth);
-    else if (is("spread")) Title(sc, screens, viewWidth);
+    else if (is("spread")) Title(sc, screens, viewWidth) || DexSearch(sc, screens, viewWidth) || UnovaLink(sc, screens, viewWidth);
     else if (is("town-map")) TownMap(sc, screens, viewWidth);
 }
 } // namespace Gen5Wide
