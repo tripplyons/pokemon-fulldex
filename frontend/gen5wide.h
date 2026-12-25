@@ -483,6 +483,21 @@ inline bool DexEntry(Scene& sc, const ScreenImage* screens, float viewWidth)
         // and again.)
         if (Px(screens[1], 249, 60) != Px(screens[1], 254, 60))
             for (float x = 256; x < R; x += 8) page.items.push_back(Across(Crop(1, 254, 0, 1, kBarTop), x, 0, 3));
+        // (And a ruler stands at its left edge, once: the plain grey beside it, with the marks along its rows, from the
+        // right side, whose grey starts ten rows further down.)
+        const ScreenImage& t = screens[1];
+        const uint32_t grey = Px(t, 254, 60);
+        int y0 = 40, y1 = 40;
+        while (y0 > 0 && Px(t, 0, y0 - 1) == grey) y0--;
+        while (y1 < kBarTop && Px(t, 0, y1) == grey) y1++;
+        if (Px(t, 0, 40) == grey && y1 - y0 > 40)
+            for (float x = -8; x > L - 8; x -= 8)
+            {
+                page.items.push_back(Across(Crop(1, 254, 60, 1, 1), x, (float)y0, 8.25f, (float)(y1 - y0)));
+                const int from = 19;
+                if (Px(t, 254, from) != grey || y0 > from) continue;
+                page.items.push_back(At(Crop(1, 251, from, 5, y1 - from), x + 3, (float)from));
+            }
         page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), 0, 0));
     }
     else if (caption && !middle)
@@ -498,8 +513,20 @@ inline bool DexEntry(Scene& sc, const ScreenImage* screens, float viewWidth)
     {
         // CRY: the Pokemon and its name left of its voice.
         const float left = R - 256 - L, w = 104, k = std::min(1.0f, left / w), x = L + (left - w * k) / 2;
-        Fill(page, 0, 24, 32, 0, 0, kBarTop, viewWidth);
-        page.items.push_back(At(Crop(0, 76, 32, 104, 132), x, (kBarTop - 132 * k) / 2, k));
+        // (On one grid, in step with the page's, whose strip along the top goes on too: the name's panel is framed, and the
+        // Pokemon, at its own size, comes without the grid it has there.)
+        const float y = (kBarTop - 132 * k) / 2;
+        Fill(page, 0, 24, 32, R - 256, 0, kBarTop, viewWidth);
+        Sides(page, 1, 0, 13, R - 256, R, 0, 1, viewWidth, 8);
+        const uint8_t grid = Layer(screens[0], 78, 150), over = (uint8_t)(0x7F & ~grid);
+        const Rect mon = grid && Layer(screens[0], 178, 80) == grid ? Bounds(screens[0], over, 76, 66, 180, 164) : Rect();
+        if (mon.any())
+        {
+            page.items.push_back(At(Crop(0, 81, 34, 94, 28), x + 5 * k, y + 2 * k, k));
+            const float mk = std::min(1.0f, (left - 4) / mon.w());
+            page.items.push_back(Drop(At(Crop(0, mon.x0, mon.y0, mon.w(), mon.h()), x + ((mon.x0 + mon.x1) / 2.0f - 76) * k - mon.w() * mk / 2, y + ((mon.y0 + mon.y1) / 2.0f - 32) * k - mon.h() * mk / 2, mk), grid));
+        }
+        else page.items.push_back(At(Crop(0, 76, 32, 104, 132), x, y, k));
         page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), R - 256, 0));
     }
     else if (Layer(screens[0], 40, 120) != Layer(screens[0], 40, 60) && Layer(screens[0], 40, 120) == Layer(screens[0], 220, 160))
@@ -508,9 +535,12 @@ inline bool DexEntry(Scene& sc, const ScreenImage* screens, float viewWidth)
         // was seen of the Pokemon) over the empty left end of the page's band.
         const int head = 24;
         const float k = (float)(kBarTop - head) / kBarTop, x = R - 256 * k, ck = 0.66f;
-        Fill(page, 0, 32, 96, 0, 0, kBarTop, viewWidth);
-        Sides(page, 1, 88, kBarTop, x, R, head + 88 * k, k, viewWidth, 8);
+        // (The page's own grid and strip go on, and the band's arrowheads, 64 apart, from where nothing stands on them.)
+        Sides(page, 1, 0, kBarTop, x, R, head, k, viewWidth, 8);
+        for (float at = x; at > L; at -= 64 * k) page.items.push_back(At(Crop(1, 0, 91, 64, 62), at - 64 * k, head + 91 * k, k));
         page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), x, head, k));
+        // (The heading, its line and the grid over it as far as the edge.)
+        for (float at = L + 256; at < R; at += 8) page.items.push_back(At(Crop(0, 248, 0, 8, head), at, 0));
         page.items.push_back(At(Crop(0, 0, 0, 256, head), L, 0));
         page.items.push_back(At(Crop(0, 0, 105, 256, 87), L + 3, 40, ck));
     }
@@ -646,8 +676,8 @@ inline bool Bag(Scene& sc, const ScreenImage* screens, float viewWidth)
     const float room = left - 8, dk = std::min(1.0f, room / 232), descH = 60 * dk, descY = kBarTop - 5 - descH;
     const float cardW = 116, artK = std::clamp((room - cardW - 6) / 108, 0.5f, 1.0f), above = chosen ? 48.0f : 4.0f;
     // The bag (its picture alone, without the pattern).
-    Element art = At(Crop(1, 0, 24, 108, 128), L + 4, above + (descY - above - 128 * artK) / 2, artK);
-    if (chosen) art = At(Crop(1, 0, 47, 108, 105), L + 4, above + (descY - above - 105 * artK) / 2, artK);
+    Element art = At(Crop(1, 0, 24, 108, 128), L, above + (descY - above - 128 * artK) / 2, artK); // (cut off at the screen's edge there: at the view's)
+    if (chosen) art = At(Crop(1, 0, 47, 108, 105), L, above + (descY - above - 105 * artK) / 2, artK);
     art.drop = LAYER_BG0 | LAYER_BG1 | LAYER_BG3 | LAYER_BACKDROP | Layer(touch, 12, 24) * chosen;
     page.items.push_back(art);
     if (item)
@@ -1251,12 +1281,20 @@ inline bool DexSearch(Scene& sc, const ScreenImage* screens, float viewWidth)
         if (sum > most) most = sum, plain = c;
     }
     page.items.push_back(Across(Crop(1, plain, 0, 1, kBarTop), L - 1, headH, x - L + 1.5f, k));
-    page.items.push_back(Across(Crop(1, 255, 0, 1, kBarTop), x + 256 * k - 0.5f, headH, R - x - 256 * k + 1.5f, k));
-    page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), x, headH, k));
+    // (Its grid's upright lines, eight apart: one of them is among those columns, above RESET.)
+    for (int c = 0; c < 3; c++)
+        if (Lum(Px(touch, c, 100)) * 4 < Lum(Px(touch, plain, 100)) * 3)
+            for (float at = x + (c - 8) * k; at > L - k; at -= 8 * k) page.items.push_back(At(Crop(1, c, 0, 1, 146), at, headH, k));
+    // (The boxes' lighter last columns stay their ends, at the view's edge: what is before them is drawn wider.)
+    constexpr int wide = 246;
+    page.items.push_back(Across(Crop(1, wide, 0, 1, kBarTop), x + wide * k - 0.5f, headH, R - x - 256 * k + 1.5f, k));
+    page.items.push_back(At(Crop(1, 0, 0, wide, kBarTop), x, headH, k));
+    page.items.push_back(At(Crop(1, wide, 0, 256 - wide, kBarTop), R - (256 - wide) * k, headH, k));
     page.items.push_back(Across(Crop(0, 250, askY, 1, headH), L - 1, 0, viewWidth + 2));
     const int title = 158, ask = 190;
     const float askK = std::min(1.0f, (viewWidth - title - 6) / ask);
-    page.items.push_back(At(Crop(0, 4, askY + 2, ask, headH - 6), L + title + 5, 2 + (headH - 6) * (1 - askK) / 2, askK));
+    // (From under the heading's shadow, rows 24-27.)
+    page.items.push_back(At(Crop(0, 4, askY + 5, ask, headH - 9), L + title + 5, 2 + 3 * askK + (headH - 6) * (1 - askK) / 2, askK));
     page.items.push_back(Across(Crop(0, 180, 0, 1, 22), L - 1, 0, title + 1));
     page.items.push_back(At(Crop(0, 0, 0, title, 22), L, 0));
     if (!BottomBar(page, touch, viewWidth, 100)) return false;
