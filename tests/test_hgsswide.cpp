@@ -215,5 +215,14 @@ int main()
             assert(e.dy == 144 && e.dx <= HgssWide::ViewL(width) && e.dx + e.sw * e.scale >= HgssWide::ViewR(width));
         assert(band.items[0].sh == 48 && band.items[1].sh * band.items[1].scale < 2);
     }
+    // A button's edge: darker than its face, the line inside it lighter, both of its own hue; grey stays grey.
+    Element back;
+    HgssWide::Rim(back, 0x2890C8);
+    auto part = [](uint32_t c, int k) { return (int)((c >> k) & 0xFF); };
+    for (int k : { 16, 8, 0 })
+        assert(part(back.borderColor, k) < part(0x2890C8, k) && part(back.keys[0], k) > part(0x2890C8, k));
+    assert(part(back.borderColor, 0) > part(back.borderColor, 8) && part(back.borderColor, 8) > part(back.borderColor, 16));
+    HgssWide::Rim(back, 0x808080);
+    assert(back.borderColor == 0x313131 && back.keys[0] == 0xCCCCCC);
     puts("ok");
 }

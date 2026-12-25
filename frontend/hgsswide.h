@@ -717,6 +717,20 @@ inline void BattleBand(Scene& sc, float viewWidth)
     sc.items.back().scale = 1.5f;
 }
 
+// A button's edge on that white: an outline of its own colour, deep enough for any of them, and inside it a line of the
+// same colour, pale. (Grey and white, as on the DS's coloured screen, ran into the white round it.)
+inline uint32_t Mix(uint32_t a, uint32_t b, float t)
+{
+    uint32_t out = 0;
+    for (int k : { 16, 8, 0 }) out |= (uint32_t)std::lround(((a >> k) & 0xFF) * (1 - t) + ((b >> k) & 0xFF) * t) << k;
+    return out;
+}
+inline void Rim(Element& back, uint32_t face)
+{
+    back.borderColor = Mix(face, 0x000000, 0.62f);
+    back.keys[0] = Mix(face, 0xFFFFFF, 0.6f);
+}
+
 // A button of the battle's touch screen (its box there: sx, sy, sw, sh; its word in rows ly to ly + 14) made as small as
 // the band's: the outline and the face of the commands beside the message box, and the word at the DS's own size.
 struct SmallButton { int sx, sy, sw, sh, ly; int iconY = 0, iconH = 0; };
@@ -736,8 +750,8 @@ inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, flo
     auto face = [&](int row) { return Px(t, b.sx + 12, row); };
     fill(x, y, w, h, 0xFBFBFB, 2.2f);
     sc.items.back().border = true;
-    sc.items.back().borderColor = 0x383838;
     sc.items.back().borderWidth = 8;
+    Rim(sc.items.back(), face(b.ly));
     const float ix = x + 0.6f, iy = y + 0.6f, iw = w - 1.2f, ih = h - 1.2f, wy = std::floor(y + (h - kWordH) / 2 + 0.5f);
     // (The lower half's colour under it all, the upper one's down to where the button changes, row by row there.)
     fill(ix, iy, iw, ih, face(std::min(191, b.sy + b.sh - 6)), 1.6f);
@@ -745,9 +759,6 @@ inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, flo
     while (split < kWordH && face(b.ly + split) == face(b.ly)) split++;
     fill(ix, iy, iw, std::min(ih - 2, wy + split - iy), face(b.ly), 1.6f);
     for (int r = split; r < kWordH; r++) fill(ix, wy + r, iw, 1.05f, face(b.ly + r), 0);
-    if (split == kWordH) // (its word is all in the upper half: the edge between the two under it)
-        for (int r = b.ly + kWordH; r < b.sy + b.sh - 8; r++)
-            if (face(r) != face(b.ly)) { fill(ix, wy + kWordH, iw, 1.05f, face(r), 0); break; }
     int a, z;
     float left = ix + 2, room = iw - 4;
     if (b.iconH && WordOf(t, b, b.iconY, b.iconH, a, z))
@@ -765,6 +776,9 @@ inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, flo
         sc.items.push_back(Across(Crop(1, a, b.ly, z + 1 - a, kWordH), std::floor(left + (room - ww) / 2), wy, ww));
         sc.items.back().crisp = true;
     }
+    if (split == kWordH) // (its word is all in the upper half: the edge between the two under it, and over the word's last row)
+        for (int r = b.ly + kWordH; r < b.sy + b.sh - 8; r++)
+            if (face(r) != face(b.ly)) { fill(ix, wy + kWordH, iw, 1.05f, face(r), 0); break; }
     // (A press anywhere on it is a press on the button.)
     Element touch = { 1, b.sx, b.sy, b.sw, b.sh, x, y, h / b.sh, 0, 0, false };
     touch.stretchX = w / (b.sw * touch.scale);

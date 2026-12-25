@@ -4462,6 +4462,7 @@ int main(int argc, char** argv)
                 const int top = 157, bottom = 192, colX = 185;
                 const uint32_t topCol = b[top * 256 + colX] & 0xFFFFFF;
                 const uint32_t botCol = b[(bottom - 1) * 256 + colX] & 0xFFFFFF;
+                if (row) HgssWide::Rim(sc.items[bi], topCol);
                 fillBox(ix, iy, iw, ih, botCol, 1.6f);
                 if (topCol != botCol)
                     fillBox(ix, iy, iw, ih * 0.54f, topCol, 1.6f);
@@ -4514,7 +4515,6 @@ int main(int argc, char** argv)
                 auto command = [&](const Command& c, float bx, float bw) {
                     const size_t bi = fillBox(bx, by, bw, bh, 0xFBFBFB, 2.2f);
                     sc.items[bi].border = true;
-                    sc.items[bi].borderColor = 0x383838;
                     sc.items[bi].borderWidth = 8;
                     hgssBoxes.push_back({ bx, by, bw, bh, bi });
                     // Its colours from top to bottom: the light half, a step or two of shading, the dark half.
@@ -4524,6 +4524,7 @@ int main(int argc, char** argv)
                         const uint32_t v = b[y * 256 + c.plain] & 0xFFFFFF;
                         if (cols.empty() || cols.back() != v) cols.push_back(v);
                     }
+                    HgssWide::Rim(sc.items[bi], cols.front());
                     const float bevel = 0.6f, ix = bx + bevel, iy = by + bevel, iw = bw - 2 * bevel, ih = bh - 2 * bevel;
                     const float split = std::floor(ih * 0.54f);
                     fillBox(ix, iy, iw, ih, cols.back(), 1.6f);
@@ -4627,12 +4628,12 @@ int main(int argc, char** argv)
                     auto px = [&](int dx, int dy) { return b[(sy + dy) * 256 + sx + dx] & 0xFFFFFF; };
                     const size_t bi = fillBox(mx, my, cellW, mh, 0xFBFBFB, 2.2f);
                     sc.items[bi].border = true;
-                    sc.items[bi].borderColor = px(64, 1);
                     sc.items[bi].borderWidth = 8;
                     hgssBoxes.push_back({ mx, my, cellW, mh, bi });
                     // The sides: the button's two shades of the type's colour, dark along its edge.
                     const float bevel = 0.8f, ix = mx + bevel, iy = my + bevel, iw = cellW - 2 * bevel, ih = mh - 2 * bevel;
                     const uint32_t side = px(6, 14), sideFoot = px(6, 40);
+                    HgssWide::Rim(sc.items[bi], side);
                     fillBox(ix, iy, iw, ih, sideFoot, 1.6f);
                     if (side != sideFoot) fillBox(ix, iy, iw, ih * 0.52f, side, 1.6f);
                     // (An empty place is that plate alone.)
@@ -4819,7 +4820,8 @@ int main(int argc, char** argv)
                 // Authentic HGSS selection: keep unselected buttons vibrant and legible (only a
                 // very gentle shade), brighten the selected button's white bevel, and draw HGSS's
                 // signature red-and-white corner L-brackets around the chosen button.
-                for (size_t k = 0; k < hgssBoxes.size(); k++)
+                // (In the row, on white, each keeps its own edge and its full colours, as on the DS: the corners alone.)
+                for (size_t k = 0; k < hgssBoxes.size() && !row; k++)
                 {
                     const auto& bx = hgssBoxes[k];
                     const bool chosen = (int)k == battleSel;
