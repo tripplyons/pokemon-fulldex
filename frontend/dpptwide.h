@@ -817,8 +817,11 @@ inline bool DexList(Scene& sc, const ScreenImage* screens, float viewWidth)
     };
     if (room < 70 || !green(60, 24) || !green(60, 118) || !green(60, 180) || !green(6, 180) || green(104, 180)) return false;
     sc.name = "pokedex";
-    const float L = ViewL(viewWidth), X = L + 256, k = std::min(1.0f, room / 101);
-    const int from = 17, w = std::min(256, (int)std::ceil(room / k));
+    // (As far as column 103: between the green buttons and the two round ones, which jump through the list. Those stand
+    // between the green ones here, or all of the screen fits.)
+    const bool whole = room >= 146;
+    const float L = ViewL(viewWidth), X = L + 256, k = std::min(1.0f, room / 104);
+    const int from = 17, w = whole ? std::min(256, (int)std::ceil(room)) : 104;
     const float y = 192 - (192 - from) * k;
     sc.items = { At(FullScreen(0), L, 0) };
     sc.items[0].crisp = true;
@@ -826,6 +829,13 @@ inline bool DexList(Scene& sc, const ScreenImage* screens, float viewWidth)
     // (The list's heading goes on over them, with QUIT in it.)
     sc.items.push_back(Across(Crop(0, 255, 0, 1, 22), X - 0.5f, 0, room + 1.5f));
     sc.items.push_back(At(Crop(1, 0, from, w, 192 - from), X, y, k));
+    for (int i = 0; i < 2 && !whole; i++)
+    {
+        Element jump = At(Crop(1, 108, i ? 129 : 47, 33, 34), X + (i ? 56 : 14) * k, y + (88 - 17 - from) * k, k);
+        jump.keys[0] = Px(t, 114, 96), jump.keys[1] = Px(t, 106, 96), jump.keys[2] = Px(t, 103, 96); // (the plate they stand on, and beside it)
+        jump.keyRing = 7;
+        sc.items.push_back(jump);
+    }
     Element quit = At(Crop(1, 114, 1, 52, 14), X + (room - 52) / 2, 4);
     quit.keys[0] = Px(t, 112, 8);
     quit.crisp = true;
@@ -833,8 +843,39 @@ inline bool DexList(Scene& sc, const ScreenImage* screens, float viewWidth)
     return true;
 }
 
-// A page of the Pokedex: the DS's own page over the touch screen's row of tabs, both to the view's edges, and the two
-// buttons that turn to the next Pokemon beside them. False where the touch screen has not got that row.
+// The Pokedex page's BACK or NEXT, 156 wide with an arrow and a word far apart, as narrow as those leave it, in the middle
+// of the view's columns x0-x1.
+inline void TurnButton(Scene& sc, const ScreenImage& t, int top, float x0, float x1, float midY, float most)
+{
+    constexpr int left = 50, right = 206, rows = 36, end = 9, plain = 70, gap = 5;
+    struct { int a, b; } part[2] = {};
+    int n = 0;
+    for (int x = left + end; x < right - end; x++)
+    {
+        bool drawn = false;
+        for (int y = top + 6; y < top + rows - 6 && !drawn; y++) drawn = Px(t, x, y) != Px(t, plain, y);
+        if (!drawn) continue;
+        if (n && x - part[n - 1].b < 10) part[n - 1].b = x + 1;
+        else if (n < 2) part[n++] = { x, x + 1 };
+        else part[1].b = x + 1;
+    }
+    if (n < 2) return;
+    const int first = part[0].b - part[0].a, second = part[1].b - part[1].a, width = 2 * end + first + second + gap + 4;
+    const float k = std::min(most, (x1 - x0 - 6) / width), x = (x0 + x1 - width * k) / 2, y = midY - rows * k / 2;
+    sc.items.push_back(Across(Crop(1, plain, top, 1, rows), x + (end - 0.5f) * k, y, (width - 2 * end + 1) * k, k));
+    auto put = [&](int from, int w, float at, bool corner) {
+        Element e = At(Crop(1, from, top, w, rows), x + at * k, y, k);
+        if (corner) e.keys[0] = Px(t, left - 4, top + 2), e.keyRing = 5;
+        sc.items.push_back(e);
+    };
+    put(left, end, 0, true);
+    put(right - end, end, (float)(width - end), true);
+    put(part[0].a, first, end + 2, false);
+    put(part[1].a, second, (float)(end + 2 + first + gap), false);
+}
+// A page of the Pokedex: INFO, the DS's own page over the touch screen's row of tabs, both to the view's edges, and the two
+// buttons that turn to the next Pokemon beside them. AREA, CRY and SIZE have controls of their own all over the touch
+// screen: these beside the page, over the same tabs. False where the touch screen has not got that row.
 inline bool DexPage(Scene& sc, const ScreenImage* screens, float viewWidth)
 {
     const ScreenImage& t = screens[1];
@@ -842,10 +883,66 @@ inline bool DexPage(Scene& sc, const ScreenImage* screens, float viewWidth)
     auto even = [&](int y) { for (int x = 1; x < 6; x++) if (Px(t, x, y) != Px(t, 0, y) || Px(t, 255 - x, y) != Px(t, 255, y)) return false; return true; };
     auto pink = [&](int x, int y) { const uint32_t c = Px(t, x, y); return ((c >> 16) & 0xFF) > ((c >> 8) & 0xFF) + 30 && (c & 0xFF) > ((c >> 8) & 0xFF) + 30; };
     if (!even(4) || !even(20) || !even(40) || !pink(216, 16) || !pink(216, 30)) return false;
-    const float k = 192.0f / (192 + kRow), x = 128 - 128 * k;
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth);
     sc.name = "pokedex-page";
-    sc.items = { At(FullScreen(0), x, 0, k), At(Crop(1, 0, 0, 256, kRow), x, 192 * k, k) };
+    // (INFO's touch screen: plain between and beside its two long buttons.)
+    const uint32_t paper = Px(t, 20, 102);
+    const bool info = Px(t, 128, 102) == paper && Px(t, 236, 102) == paper && Px(t, 20, 75) == paper && Px(t, 20, 131) == paper &&
+                      Px(t, 70, 75) != paper && Px(t, 70, 131) != paper && Px(t, 190, 75) != paper && Px(t, 190, 131) != paper;
+    const ScreenImage& p = screens[0];
+    const float k = 192.0f / (192 + kRow), x = 128 - 128 * k, foot = 192 * k;
+    if (!info)
+    {
+        const float X = L + 256 * k, room = R - X, ck = std::min(k, room / 256);
+        sc.softBars = false;
+        sc.items = { FillRect(L - 1, -1, (int)std::ceil(viewWidth) + 2, 194, Px(t, 0, 4)) };
+        if (ck < 0.5f)
+        {
+            // (No room for them there: the two screens side by side, on the tabs' colour.)
+            const float half = viewWidth / 512, y = 96 - 96 * half;
+            sc.items.insert(sc.items.end(), { At(FullScreen(0), L, y, half), At(FullScreen(1), 128, y, half) });
+            return true;
+        }
+        // The controls at the foot of that column, their plain first rows going on above them.
+        constexpr int h = 192 - kRow - 1, rows = 3;
+        const float cx = X + (room - 256 * ck) / 2, cy = foot - h * ck;
+        for (float y = cy + 0.5f; y > 0; y -= rows * ck - 0.5f) sc.items.push_back(At(Crop(1, 0, kRow + 1, 256, rows), cx, y - rows * ck, ck));
+        sc.items.push_back(At(Crop(1, 0, kRow + 1, 256, h), cx, cy, ck));
+        HgssWide::CaseToEdges(sc, viewWidth);
+        sc.items.push_back(Across(Crop(0, 255, 0, 1, 16), X - 0.5f, 0, room + 1.5f, k));
+        sc.items.push_back(At(FullScreen(0), L, 0, k));
+        for (const float to : { L - 1, 256 - x - 0.5f }) sc.items.push_back(Across(Crop(1, to < 0 ? 0 : 255, 0, 1, kRow), to, foot, x - L + 1.5f, k));
+        sc.items.push_back(At(Crop(1, 0, 0, 256, kRow), x, foot, k));
+        return true;
+    }
+    sc.items = { At(FullScreen(0), x, 0, k), At(Crop(1, 0, 0, 256, kRow), x, foot, k) };
     HgssWide::CaseToEdges(sc, viewWidth);
+    // (The checks behind the page, four by four, instead of its last columns drawn wider. A side's own column has one of
+    // their two colours; the other is in the other side's, or where both sides have the same, four rows on. The name's
+    // panel, rows 24-61, goes on at the right.)
+    if (Px(p, 0, 72) == Px(p, 0, 76) || Px(p, 0, 72) != Px(p, 1, 72) || Px(p, 255, 72) != Px(p, 254, 72)) return true;
+    static const struct { int y0, y1, on; } kBands[] = { { 0, 23, 4 }, { 23, 63, 4 }, { 63, 86, -4 }, { 86, 126, -4 }, { 126, 188, 4 }, { 188, 192, -4 } };
+    for (int right : { 0, 1 })
+        for (int i = 0; i * 4 * k < x - L; i++)
+        {
+            const float at = right ? 256 - x + 4 * i * k - 0.25f : x - 4 * (i + 1) * k;
+            const int own = right ? 255 : 0;
+            for (const auto& b : kBands)
+            {
+                if (right && b.y0 == 23) continue;
+                int col = own, on = 0;
+                if (!(i & 1)) // (next to the page: the colour its last column has not)
+                {
+                    const int y = b.y0 == 188 ? 189 : (b.y0 + b.y1) / 2;
+                    if (b.y0 != 23 && Px(p, 0, y) != Px(p, 255, y)) col = 255 - own;
+                    else on = b.on;
+                }
+                if (!b.y0 && on) continue;
+                sc.items.push_back(Across(Crop(0, col, b.y0 + on, 1, b.y1 - b.y0), at, b.y0 * k, 4 * k + 0.25f, k));
+            }
+        }
+    TurnButton(sc, t, 57, L, x, (192 + kRow / 2.0f) * k, k);
+    TurnButton(sc, t, 113, 256 - x, R, (192 + kRow / 2.0f) * k, k);
     return true;
 }
 

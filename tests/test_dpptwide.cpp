@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cmath>
 #include <cstdio>
+#include <string>
 #include <vector>
 #include "dpptwide.h"
 
@@ -350,6 +351,39 @@ static void Field()
     assert(sc.items.size() == 1 && !sc.items[0].holeCount);
 }
 
+// AREA, CRY and SIZE in the Pokedex: the touch screen's own controls (rows 46-191) are in the view, whole or centred where
+// there is little room, clear of the page, with the tabs, and nothing of the view is left bare.
+static void DexControls()
+{
+    Picture page, touch;
+    touch.Box(0, 0, 256, 45, 0xC0A050, LAYER_BG1);
+    touch.Box(200, 8, 40, 28, 0xE0A0F8, LAYER_BG1);
+    touch.Box(20, 70, 90, 100, 0xF0C050, LAYER_BG1);
+    const ScreenImage screens[2] = { page.Image(), touch.Image() };
+    for (float width : { 307.2f, 341.33f, 448.0f })
+    {
+        Scene sc;
+        assert(DexPage(sc, screens, width) && !std::string(sc.name).compare("pokedex-page"));
+        const Element *whole = nullptr, *tabs = nullptr, *top = nullptr;
+        for (const Element& e : sc.items)
+        {
+            if (!e.alpha) continue;
+            if (e.screen == 1 && e.sw == 256 && e.sh >= 140) whole = &e;
+            if (e.screen == 1 && e.sw == 256 && !e.sy && e.sh >= 45) tabs = &e;
+            if (e.screen == 0 && e.sw == 256 && e.sh == 192) top = &e;
+        }
+        assert(whole && tabs && top);
+        assert(whole->dx >= top->dx + 256 * top->scale - 0.01f && whole->dx + 256 * whole->scale <= ViewR(width) + 0.01f);
+        assert(whole->dy >= 0 && whole->dy + whole->sh * whole->scale <= 192.01f);
+        assert(whole == tabs || tabs->dy + 0.01f >= whole->dy + whole->sh * whole->scale);
+        Covered(sc, width, 0, 192);
+    }
+    // Not a page of the Pokedex: no row of tabs.
+    Scene sc;
+    const ScreenImage none[2] = { page.Image(), page.Image() };
+    assert(!DexPage(sc, none, 341.33f));
+}
+
 static void Pad()
 {
     int from = 0;
@@ -380,6 +414,7 @@ int main()
     EmptyPlace();
     Shown();
     Field();
+    DexControls();
     Pad();
     puts("dpptwide: ok");
 }
