@@ -183,6 +183,7 @@ static unsigned PortableOverlayBase(int) { return 0; }
 static unsigned PortableOverlaySize(int) { return 0; }
 #endif
 #include "bw1.h" // Pokemon Black and White's own layouts
+#include "gen5wide.h"
 #include "gen5strip.h" // the Gen 5 battles' buttons on the message box (BATTLE BUTTONS: STRIP)
 #include "bw2widebg.h" // Black 2 and White 2's move backgrounds beside the screen in a wide battle
 #include "sm_buttons_art.h" // BATTLE BUTTONS: SUN AND MOON's words
@@ -17510,6 +17511,7 @@ int main(int argc, char** argv)
             {
                 bw1.topFaded = bw1.on && topScreenFaded();
                 bw1.Adjust(picked, view.width, screenImages); // Pokemon Black and White
+                if (!pt.on) Gen5Wide::Adjust(picked, screenImages, view.width, bw1.on, cfg.battleButtons == 1 && !boundlessPresentation);
                 lastFieldForSpeed = FastForwardWatchedField(
                     funcWatch.Ran(pt.on ? pt.field : bw2.field, 16), picked.name);
             }
