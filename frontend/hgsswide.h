@@ -704,17 +704,22 @@ inline Scene BattlePage(const ScreenImage* screens, float viewWidth, bool pageUp
     return sc;
 }
 
-// The band under the battle (rows 144-191 of the view): white behind its buttons in every place, with a thin pale line
-// along its top, as Diamond and Pearl's touch screen has it (this one's own colours are green, blue or brown by place).
-constexpr uint32_t kBandWhite = 0xFBFBFB, kBandLine = 0xEBEBEB;
+// The band under the battle (rows 144-191 of the view): white behind its buttons in every place, as Diamond and Pearl's
+// touch screen is (this one's own colours are green, blue or brown by place). Between it and the battle an edge as the
+// gauges have, dark over grey, going over into the white.
+constexpr uint32_t kBandWhite = 0xFBFBFB, kBandEdge[3] = { 0x383838, 0xA8A8A8, 0xE0E0E0 };
 inline void BattleBand(Scene& sc, float viewWidth)
 {
-    const float L = ViewL(viewWidth);
-    const int w = (int)std::ceil(viewWidth + 1);
     sc.edgeFillFoot = kBoxTop;
-    sc.items.push_back(FillRect(L, 144, w, 48, kBandWhite));
-    sc.items.push_back(FillRect(L, 144, w, 1, kBandLine));
-    sc.items.back().scale = 1.5f;
+    auto across = [&](float y, float scale, int h, uint32_t colour) {
+        Element e = FillRect(ViewL(viewWidth), y, (int)std::ceil((viewWidth + 1) / scale), h, colour);
+        e.scale = scale;
+        sc.items.push_back(e);
+    };
+    across(144, 1, 48, kBandWhite);
+    across(143, 1, 1, kBandEdge[0]);
+    across(144, 1, 1, kBandEdge[1]);
+    across(145, 0.75f, 1, kBandEdge[2]);
 }
 
 // A button's edge on that white: an outline of its own colour, deep enough for any of them, and inside it a line of the

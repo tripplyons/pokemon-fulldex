@@ -205,15 +205,21 @@ int main()
     Element narrowPanel = HgssWide::At(Crop(1, 0, 0, 170, 150), 10, 0, 0.8f);
     const HgssWide::ShoesPlace bar = HgssWide::PlaceShoes(narrowPanel, 38, 4.5f);
     assert(!bar.beside && bar.bw == 170 && bar.bh == 38 && bar.x == 10 && bar.scale == 0.8f);
-    // The band under the battle: white from edge to edge, its pale line along the top.
+    // The band under the battle: white from edge to edge, and its own edge over it, line under line without a gap.
     for (float width : { 307.2f, 341.33f, 448.0f })
     {
         Scene band;
         HgssWide::BattleBand(band, width);
-        assert(band.items.size() == 2 && band.edgeFillFoot == 144);
+        assert(band.items.size() == 4 && band.edgeFillFoot == 144 && band.items[0].dy == 144 && band.items[0].sh == 48);
+        float y = 143;
         for (const Element& e : band.items)
-            assert(e.dy == 144 && e.dx <= HgssWide::ViewL(width) && e.dx + e.sw * e.scale >= HgssWide::ViewR(width));
-        assert(band.items[0].sh == 48 && band.items[1].sh * band.items[1].scale < 2);
+        {
+            assert(e.dx <= HgssWide::ViewL(width) && e.dx + e.sw * e.scale >= HgssWide::ViewR(width));
+            if (&e == &band.items[0]) continue;
+            assert(e.dy == y);
+            y += e.sh * e.scale;
+        }
+        assert(y < 146); // (clear of the buttons)
     }
     // A button's edge: darker than its face, the line inside it lighter, both of its own hue; grey stays grey.
     Element back;
