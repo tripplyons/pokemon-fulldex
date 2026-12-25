@@ -95,7 +95,7 @@ struct PtFuncs
     static bool AppScene(const char* n)
     {
         static const char* const names[] = { "party", "bag", "summary", "options", "journal", "move-reminder",
-            "pokedex", "trainer-card", "pc-box", "map", "naming" };
+            "pokedex", "pokedex-page", "trainer-card", "pc-box", "map", "naming" };
         for (const char* m : names)
             if (!strcmp(n, m)) return true;
         return false;
@@ -107,7 +107,7 @@ struct PtFuncs
     int startMenu = -1;      // the X menu (and the applications started from it)
     int dex = -1, party = -1, bag = -1, trainerCard = -1, options = -1, summary = -1;
     int townMap = -1, box = -1, naming = -1, title = -1, mainMenu = -1, intro = -1;
-    int starter = -1, journal = -1, moveReminder = -1, evolution = -1, eggHatch = -1;
+    int starter = -1, journal = -1, moveReminder = -1, evolution = -1, eggHatch = -1, diploma = -1;
     int hallOfFame = -1, credits = -1;
     int battle = -1;         // any battle
     int battleInput = -1;    // the battle waiting for a command or a move on the touch screen
@@ -179,6 +179,7 @@ struct PtFuncs
         starter = find("ChooseStarter_Main");
         journal = find("JournalController_Main");
         moveReminder = find("MoveReminder_Main");
+        diploma = find("Diploma_Main");
         evolution = find("Evolution_Main");
         eggHatch = find("EggHatch_Main");
         hallOfFame = find("HallOfFameManager_Main");

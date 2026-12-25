@@ -609,7 +609,7 @@ struct NtrView
         Scene picked = picker->Pick(viewWidth, screens);
         SceneAppHold(picked, frame, false, false, pt.on, funcWatch.Ran(pt.field, 2) || funcWatch.Ran(bw2.field, 16));
         SceneSettle(scene, picked, funcWatch.Ran(bw2.saveWrite, 8) || funcWatch.Ran(bw2.saveCrc, 8), false,
-            ScreenBlank(screens[0].pixels) && ScreenBlank(screens[1].pixels), pt.on);
+            ScreenBlank(screens[0].pixels) && ScreenBlank(screens[1].pixels), pt.on, viewWidth);
         }
         // (FULLDEX_SCENE_LOG=1: each new layout and its pieces, for the tests)
         static const bool log = getenv("FULLDEX_SCENE_LOG") != nullptr;
@@ -706,6 +706,12 @@ struct NtrView
             for (int k = 0; k < 4; k++)
                 if (edge & (1u << keyOf[k]))
                 {
+                    if (pt.on && DpptWide::RowShown(scene))
+                    {
+                        static int megaFrom = 0;
+                        battleSel = DpptWide::Move(cmd, battleSel, k, usable, megaFrom);
+                        continue;
+                    }
                     if (HgssWide::RowLayout(pt.on, viewW))
                     {
                         battleSel = HgssWide::RowMove(cmd, battleSel, k, usable);

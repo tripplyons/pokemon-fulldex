@@ -61,6 +61,7 @@ text = """// frontend/scene_gen4battle.h -- written by tools/native/make_scene_g
 #include <string>
 #include <vector>
 
+#include "dpptwide.h"
 #include "hgsswide.h"
 #include "merged.h"
 #include "platinum.h"

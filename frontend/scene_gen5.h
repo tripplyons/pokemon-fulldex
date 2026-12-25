@@ -23,6 +23,8 @@
 #include "regional_profiles.h"
 #include "gamecode.h"
 #include "scene_settle.h"
+#include "dpptwide.h"
+#include "hgsswide.h"
 
 struct Gen5Funcs
 {
@@ -283,7 +285,19 @@ struct Gen5ScenePicker
                 only(name, screen);
                 sc.softBars = true;
             };
-            if (ran(pt.party))
+            // On a wide view each page is as wide as it, opened where its rows are plain (dpptwide.h).
+            const bool open = wideView && screens && screens[0].pixels && screens[1].pixels;
+            if (open && ran(pt.party)) sc = DpptWide::Party(screens, viewWidth);
+            else if (open && ran(pt.bag)) sc = DpptWide::Bag(screens, viewWidth);
+            else if (open && ran(pt.summary)) sc = DpptWide::Summary(screens, viewWidth);
+            else if (open && ran(pt.options)) sc = DpptWide::Options(screens, viewWidth);
+            else if (open && ran(pt.moveReminder)) sc = DpptWide::Reminder(screens, viewWidth);
+            else if (open && ran(pt.townMap)) DpptWide::ToEdges(sc, "map", 0, viewWidth);
+            else if (open && ran(pt.box)) sc = DpptWide::Box(screens, viewWidth);
+            else if (open && ran(pt.dex) && DpptWide::DexList(sc, screens, viewWidth)) ptDexBtns = true;
+            else if (open && ran(pt.dex) && DpptWide::DexPage(sc, screens, viewWidth)) ;
+            else if (open && ran(pt.intro)) sc = DpptWide::Intro(screens, viewWidth, PtFuncs::IntroTouch(screens[1].pixels), PtFuncs::IntroNoY);
+            else if (ran(pt.party))
             {
                 // The top screen; the touch screen only has Poke Balls. (Its edges are bands of
                 // blue that would turn to streaks: one blue beside it instead.)
@@ -344,13 +358,24 @@ struct Gen5ScenePicker
             }
             else if (ran(pt.trainerCard))
                 // The card and its badges.
+            {
                 sc = Stack("trainer-card", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
+                if (open) DpptWide::Card(sc, screens, viewWidth);
+            }
             else if (ran(pt.box))
                 sc = Stack("pc-box", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
             else if (ran(pt.naming))
                 // The question (the top screen's message box) above the name and the keyboard.
                 sc = Stack("naming", { Crop(0, 0, 144, 256, 48), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
-            else if (ran(pt.evolution) || ran(pt.eggHatch)) alone("evolution", 0);
+            else if (ran(pt.evolution) || ran(pt.eggHatch))
+            {
+                alone("evolution", 0);
+                if (open && HgssWide::Evolution(sc, screens, viewWidth))
+                {
+                    sc.softBars = false;
+                    sc.edgeFill = true;
+                }
+            }
             else if (ran(pt.intro))
             {
                 // A new game's introduction: Professor Rowan, his words and the pages on the
@@ -380,6 +405,7 @@ struct Gen5ScenePicker
                 // The briefcase on the grass, in 3D: widened like the world.
                 only("starter", 0);
                 sc.wide = worldWide;
+                if (open) HgssWide::WidenBox(sc, screens, 0, viewWidth);
             }
             else return false;
             return true;
@@ -401,13 +427,20 @@ struct Gen5ScenePicker
         if (manualFlip)
             // The player asked for the other screen (right stick click, F1): an escape hatch
             // for whatever a layout leaves out.
+        {
             only("manual", wantBottom ? 0 : 1);
+            // (The Poketch: beside it the colour of its case.)
+            if (pt.on && wideView && !wantBottom && funcWatch.Ran(pt.field, 16)) { sc.bgScreen = 1; sc.bgX = 2; sc.bgY = 96; }
+        }
         else if ((pt.on && funcWatch.Ran(pt.naming, 2)) || funcWatch.Ran(bw2.nameEntry, 2))
             // The keyboard, below the question it answers. Ahead of the battles: naming a
             // Pokemon just caught opens the keyboard while the battle still runs underneath,
             // and the battle's layout then hid the keyboard, leaving nothing to answer with
             // (GitHub #63).
+        {
             sc = Stack("naming", { Crop(0, 0, 144, 256, 48), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
+            if (pt.on) DpptWide::Naming(sc, screens, viewWidth);
+        }
         else if (dualCutscene)
             // A 3D cutscene drawn across both screens as one tall picture (its dual camera: the
             // Plasma Frigate rising out of Driftveil's bay, Kyurem and Zekrom in the Giant Chasm,
@@ -429,13 +462,21 @@ struct Gen5ScenePicker
             // its background continued to the view's edges (battlewide.h).
             const bool bottomBlank = !screens || ScreenBlank(screens[1].pixels);
             if (funcWatch.Ran(pt.battleBag, 2) || funcWatch.Ran(pt.battleParty, 2))
+            {
                 only("battle-submenu", 1);
+                if (wideView) sc = HgssWide::BattlePage(screens, viewWidth, !bottomBlank);
+            }
             else if (screens && (funcWatch.Ran(pt.battleInput, 2) || (frame < battleStripUntil && !bottomBlank)))
                 sc = gen4BattleInput(viewWidth, screens);
             else
             {
                 only("battle", 0);
                 sc.edgeFill = true;
+                if (!DpptWide::Registration(sc, screens, viewWidth))
+                {
+                    if (DpptWide::Curtain(screens)) HgssWide::Evolution(sc, screens, viewWidth);
+                    else HgssWide::WidenBox(sc, screens, 0, viewWidth);
+                }
             }
         }
         else if (pt.on && funcWatch.Ran(pt.saving, 8) && lastKnownBw2Frame)
@@ -477,6 +518,7 @@ struct Gen5ScenePicker
             sc.items.push_back(map);
             // (Without the widescreen picture, the bars beside the world in its earth colour.)
             sc.bgColor = 0xAE695D;
+            if (wideView && screens) HgssWide::WidenBox(sc, screens, 1, viewWidth);
         }
         else if (pt.on && funcWatch.Ran(pt.field, 16))
         {
@@ -522,6 +564,7 @@ struct Gen5ScenePicker
                 m.wideOnly = true;
                 sc.items.push_back(m);
             }
+            else if (wideView && screens) DpptWide::Field(sc, screens, viewWidth);
         }
         else if (funcWatch.Ran(bw2.theaterCount, 2) || funcWatch.Ran(bw2.theaterBriefing, 2) ||
                  funcWatch.Ran(bw2.theaterCredits, 2))
@@ -1197,6 +1240,7 @@ struct Gen5ScenePicker
             if (touchLargeNow && screens && !ScreenBlank(screens[1].pixels))
             {
                 sc = TouchLargeScene(viewWidth, "touch-large");
+                if (pt.on) DpptWide::Cloth(sc, screens, viewWidth);
                 lastKnownBw2 = sc;
                 lastKnownBw2Frame = funcWatch.CurrentFrame();
                 return sc;
@@ -1257,6 +1301,7 @@ struct Gen5ScenePicker
                 sc.bgX = 0;
                 sc.bgY = 0;
                 sc.softBars = plainEdges;
+                if (pt.on) DpptWide::Stage(sc, screens, viewWidth, funcWatch.Ran(pt.diploma, 2));
                 return sc;
             }
             // (Platinum: a moment of an event in the overworld in which its own function stops for
@@ -1265,6 +1310,7 @@ struct Gen5ScenePicker
             if (pt.on && lastKnownBw2Frame && funcWatch.Ran(pt.field, 120))
                 return lastKnownBw2;
             sc = Stack("spread", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
+            if (pt.on) DpptWide::Halves(sc, screens, viewWidth);
             return sc;
         }
         lastKnownBw2 = sc;

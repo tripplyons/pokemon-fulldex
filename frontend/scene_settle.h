@@ -14,6 +14,7 @@
 
 #include "merged.h"
 #include "belowscreen.h"
+#include "dpptwide.h"
 #include "platinum.h"
 
 // A screen of one colour: nothing to look at (main.cpp's AutoFocus::Blank).
@@ -55,7 +56,7 @@ inline void SceneAppHold(Scene& picked, uint32_t frame, bool fieldNow, bool appB
 // the game stops polling it while its buttons animate between menus. writing: the game is writing its save (the
 // layout on screen stays). bothBlank: both screens are one colour (between menus the new layout can take over at once;
 // main.cpp also keeps this from battles by their overlays, here by the layouts' names).
-inline void SceneSettle(Scene& scene, const Scene& picked, bool writing, bool fieldNow, bool bothBlank, bool ptOn)
+inline void SceneSettle(Scene& scene, const Scene& picked, bool writing, bool fieldNow, bool bothBlank, bool ptOn, float viewWidth = 256)
 {
     auto menuScene = [&](const char* n) {
         static const char* const names[] = { "start-menu", "bottom", "bag", "summary", "phone", "pc-box", "map",
@@ -69,6 +70,7 @@ inline void SceneSettle(Scene& scene, const Scene& picked, bool writing, bool fi
     if (writing && !shownName.empty())
         pending = 0;
     else if (shownName.empty() || shownName == picked.name ||
+             (ptOn && DpptWide::Wide(viewWidth) && DpptWide::AtOnce(shownName.c_str(), picked.name)) ||
              (!strcmp(picked.name, "start-menu") && menuScene(shownName.c_str())) ||
              (!strcmp(picked.name, "pokedex-cover") && !shownName.compare(0, 7, "pokedex")) ||
              (bothBlank && !battle && (menuScene(picked.name) || menuScene(shownName.c_str()))))

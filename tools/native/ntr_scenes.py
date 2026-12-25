@@ -26,7 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 FRONT = os.path.join(ROOT, "frontend")
 MARK = "FULLDEX_SCENES"
 
-HEADERS = ["belowscreen.h", "bw1.h", "ds_hack_profiles.h", "funcwatch.h", "gamecode.h", "gen5strip.h", "hgsswide.h", "merged.h",
+HEADERS = ["belowscreen.h", "bw1.h", "ds_hack_profiles.h", "funcwatch.h", "gamecode.h", "gen5strip.h", "hgsswide.h", "dpptwide.h", "merged.h",
            "ndsoverlays.h", "platinum.h", "regional_profiles.h", "scene_gen5.h", "scene_gen4battle.h",
            "scene_settle.h", "sm_buttons.h", "scene_gen4.h", "scene_gen4_env.h"]
 MELON = ["SsrEdge.h", "sha1/sha1.h", "sha1/sha1.hpp"]

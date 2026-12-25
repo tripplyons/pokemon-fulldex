@@ -116,6 +116,7 @@
 #include "android_second_screen.h"
 #include "merged.h"
 #include "hgsswide.h"
+#include "dpptwide.h"
 #include "audiostretch.h"
 #include "../gba/frontend/fast_forward_audio.h"
 #ifdef _WIN32
@@ -4131,6 +4132,19 @@ int main(int argc, char** argv)
         auto put = [&](int sx, int sy, int sw, int sh, float x, float y, float scale) {
             sc.items.push_back({ 1, sx, sy, sw, sh, x, y, scale, 0, 255, false });
         };
+        // Diamond, Pearl and Platinum on a wide view: the buttons in the band under the battle (dpptwide.h), told by
+        // where they are on the touch screen rather than by their colours, which are not the same in the three.
+        if (pt.on && DpptWide::Wide(viewWidth) && screens[1].flags)
+        {
+            const DpptWide::Panel panel = DpptWide::PanelUp(screens[1]);
+            const bool commands = panel == DpptWide::COMMANDS || (panel == DpptWide::FIGHT_ALONE && ptPanel != 4);
+            if (!commands || !SmButtons::S().on)
+            {
+                battleFightOnly = panel == DpptWide::FIGHT_ALONE && ptPanel != 4;
+                battleMega = false;
+                if (DpptWide::Battle(sc, screens, viewWidth, pt.dp, panel, commands, battleSel, battleFightOnly, frame, battleStripUntil, battleUnknown)) return sc;
+            }
+        }
         if (cmd || moves || frame < battleStripUntil)
         {
             // (Neither: the panel without buttons, while the next ones slide in.)
@@ -5086,7 +5100,19 @@ int main(int argc, char** argv)
                 only(name, screen);
                 sc.softBars = true;
             };
-            if (ran(pt.party))
+            // On a wide view each page is as wide as it, opened where its rows are plain (dpptwide.h).
+            const bool open = wideView && screens && screens[0].pixels && screens[1].pixels;
+            if (open && ran(pt.party)) sc = DpptWide::Party(screens, viewWidth);
+            else if (open && ran(pt.bag)) sc = DpptWide::Bag(screens, viewWidth);
+            else if (open && ran(pt.summary)) sc = DpptWide::Summary(screens, viewWidth);
+            else if (open && ran(pt.options)) sc = DpptWide::Options(screens, viewWidth);
+            else if (open && ran(pt.moveReminder)) sc = DpptWide::Reminder(screens, viewWidth);
+            else if (open && ran(pt.townMap)) DpptWide::ToEdges(sc, "map", 0, viewWidth);
+            else if (open && ran(pt.box)) sc = DpptWide::Box(screens, viewWidth);
+            else if (open && ran(pt.dex) && DpptWide::DexList(sc, screens, viewWidth)) g_ptDexBtns = true;
+            else if (open && ran(pt.dex) && DpptWide::DexPage(sc, screens, viewWidth)) ;
+            else if (open && ran(pt.intro)) sc = DpptWide::Intro(screens, viewWidth, PtFuncs::IntroTouch(screens[1].pixels), PtFuncs::IntroNoY);
+            else if (ran(pt.party))
             {
                 // The top screen; the touch screen only has Poke Balls. (Its edges are bands of
                 // blue that would turn to streaks: one blue beside it instead.)
@@ -5147,13 +5173,24 @@ int main(int argc, char** argv)
             }
             else if (ran(pt.trainerCard))
                 // The card and its badges.
+            {
                 sc = Stack("trainer-card", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
+                if (open) DpptWide::Card(sc, screens, viewWidth);
+            }
             else if (ran(pt.box))
                 sc = Stack("pc-box", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
             else if (ran(pt.naming))
                 // The question (the top screen's message box) above the name and the keyboard.
                 sc = Stack("naming", { Crop(0, 0, 144, 256, 48), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
-            else if (ran(pt.evolution) || ran(pt.eggHatch)) alone("evolution", 0);
+            else if (ran(pt.evolution) || ran(pt.eggHatch))
+            {
+                alone("evolution", 0);
+                if (open && HgssWide::Evolution(sc, screens, viewWidth))
+                {
+                    sc.softBars = false;
+                    sc.edgeFill = true;
+                }
+            }
             else if (ran(pt.intro))
             {
                 // A new game's introduction: Professor Rowan, his words and the pages on the
@@ -5183,6 +5220,7 @@ int main(int argc, char** argv)
                 // The briefcase on the grass, in 3D: widened like the world.
                 only("starter", 0);
                 sc.wide = worldWide;
+                if (open) HgssWide::WidenBox(sc, screens, 0, viewWidth);
             }
             else return false;
             return true;
@@ -5204,13 +5242,20 @@ int main(int argc, char** argv)
         if (focus.manualFlip)
             // The player asked for the other screen (right stick click, F1): an escape hatch
             // for whatever a layout leaves out.
+        {
             only("manual", focus.wantBottom ? 0 : 1);
+            // (The Poketch: beside it the colour of its case.)
+            if (pt.on && wideView && !focus.wantBottom && funcWatch.Ran(pt.field, 16)) { sc.bgScreen = 1; sc.bgX = 2; sc.bgY = 96; }
+        }
         else if ((pt.on && funcWatch.Ran(pt.naming, 2)) || funcWatch.Ran(bw2.nameEntry, 2))
             // The keyboard, below the question it answers. Ahead of the battles: naming a
             // Pokemon just caught opens the keyboard while the battle still runs underneath,
             // and the battle's layout then hid the keyboard, leaving nothing to answer with
             // (GitHub #63).
+        {
             sc = Stack("naming", { Crop(0, 0, 144, 256, 48), Crop(1, 0, 0, 256, 192) }, false, viewWidth);
+            if (pt.on) DpptWide::Naming(sc, screens, viewWidth);
+        }
         else if (dualCutscene)
             // A 3D cutscene drawn across both screens as one tall picture (its dual camera: the
             // Plasma Frigate rising out of Driftveil's bay, Kyurem and Zekrom in the Giant Chasm,
@@ -5232,13 +5277,21 @@ int main(int argc, char** argv)
             // its background continued to the view's edges (battlewide.h).
             const bool bottomBlank = !screens || AutoFocus::Blank(screens[1].pixels);
             if (funcWatch.Ran(pt.battleBag, 2) || funcWatch.Ran(pt.battleParty, 2))
+            {
                 only("battle-submenu", 1);
+                if (wideView) sc = HgssWide::BattlePage(screens, viewWidth, !bottomBlank);
+            }
             else if (screens && (funcWatch.Ran(pt.battleInput, 2) || (frame < battleStripUntil && !bottomBlank)))
                 sc = gen4BattleInput(viewWidth, screens);
             else
             {
                 only("battle", 0);
                 sc.edgeFill = true;
+                if (!DpptWide::Registration(sc, screens, viewWidth))
+                {
+                    if (DpptWide::Curtain(screens)) HgssWide::Evolution(sc, screens, viewWidth);
+                    else HgssWide::WidenBox(sc, screens, 0, viewWidth);
+                }
             }
         }
         else if (pt.on && funcWatch.Ran(pt.saving, 8) && lastKnownBw2Frame)
@@ -5280,6 +5333,7 @@ int main(int argc, char** argv)
             sc.items.push_back(map);
             // (Without the widescreen picture, the bars beside the world in its earth colour.)
             sc.bgColor = 0xAE695D;
+            if (wideView && screens) HgssWide::WidenBox(sc, screens, 1, viewWidth);
         }
         else if (pt.on && funcWatch.Ran(pt.field, 16))
         {
@@ -5325,6 +5379,7 @@ int main(int argc, char** argv)
                 m.wideOnly = true;
                 sc.items.push_back(m);
             }
+            else if (wideView && screens) DpptWide::Field(sc, screens, viewWidth);
         }
         else if (funcWatch.Ran(bw2.theaterCount, 2) || funcWatch.Ran(bw2.theaterBriefing, 2) ||
                  funcWatch.Ran(bw2.theaterCredits, 2))
@@ -6000,6 +6055,7 @@ int main(int argc, char** argv)
             if (touchLargeNow && screens && !AutoFocus::Blank(screens[1].pixels))
             {
                 sc = TouchLargeScene(viewWidth, "touch-large");
+                if (pt.on) DpptWide::Cloth(sc, screens, viewWidth);
                 lastKnownBw2 = sc;
                 lastKnownBw2Frame = funcWatch.CurrentFrame();
                 return sc;
@@ -6060,6 +6116,7 @@ int main(int argc, char** argv)
                 sc.bgX = 0;
                 sc.bgY = 0;
                 sc.softBars = plainEdges;
+                if (pt.on) DpptWide::Stage(sc, screens, viewWidth, funcWatch.Ran(pt.diploma, 2));
                 return sc;
             }
             // (Platinum: a moment of an event in the overworld in which its own function stops for
@@ -6068,6 +6125,7 @@ int main(int argc, char** argv)
             if (pt.on && lastKnownBw2Frame && funcWatch.Ran(pt.field, 120))
                 return lastKnownBw2;
             sc = Stack("spread", { Crop(0, 0, 0, 256, 192), Crop(1, 0, 0, 256, 192) }, true, viewWidth);
+            if (pt.on) DpptWide::Halves(sc, screens, viewWidth);
             return sc;
         }
         lastKnownBw2 = sc;
@@ -16326,6 +16384,12 @@ int main(int argc, char** argv)
                     for (int k = 0; k < 4; k++)
                         if (edge & (1 << keyOf[k]))
                         {
+                            if (pt.on && DpptWide::RowShown(scene))
+                            {
+                                static int megaFrom = 0;
+                                battleSel = DpptWide::Move(cmd, battleSel, k, usable, megaFrom);
+                                continue;
+                            }
                             if (HgssWide::RowLayout(pt.on, view.width))
                             {
                                 static int megaFrom = 0; // (the move the Mega Evolution button was reached from)
@@ -17577,6 +17641,7 @@ int main(int argc, char** argv)
             else if (shownName.empty() || shownName == picked.name || pcBackOnField ||
                 // Button crops belong to the current touch-screen panel, even on its first frame.
                 (!funcWatchOn && hgssStrip(shownName) && hgssStrip(picked.name)) ||
+                (pt.on && DpptWide::Wide(view.width) && DpptWide::AtOnce(shownName.c_str(), picked.name)) ||
                 // (Back from a menu to the X menu: at once, not the menu's layout over the X menu's
                 // screens for a few frames.)
                 (!strcmp(picked.name, "start-menu") && menuScene(shownName.c_str())) ||

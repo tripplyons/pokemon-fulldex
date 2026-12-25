@@ -99,6 +99,8 @@ text = """// frontend/scene_gen5.h -- written by tools/native/make_scene_gen5.py
 #include "regional_profiles.h"
 #include "gamecode.h"
 #include "scene_settle.h"
+#include "dpptwide.h"
+#include "hgsswide.h"
 
 struct Gen5Funcs
 {

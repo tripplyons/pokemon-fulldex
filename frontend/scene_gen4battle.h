@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "dpptwide.h"
 #include "hgsswide.h"
 #include "merged.h"
 #include "platinum.h"
@@ -148,6 +149,19 @@ struct Gen4BattleInput
         auto put = [&](int sx, int sy, int sw, int sh, float x, float y, float scale) {
             sc.items.push_back({ 1, sx, sy, sw, sh, x, y, scale, 0, 255, false });
         };
+        // Diamond, Pearl and Platinum on a wide view: the buttons in the band under the battle (dpptwide.h), told by
+        // where they are on the touch screen rather than by their colours, which are not the same in the three.
+        if (pt.on && DpptWide::Wide(viewWidth) && screens[1].flags)
+        {
+            const DpptWide::Panel panel = DpptWide::PanelUp(screens[1]);
+            const bool commands = panel == DpptWide::COMMANDS || (panel == DpptWide::FIGHT_ALONE && ptPanel != 4);
+            if (!commands || !SmButtons::S().on)
+            {
+                battleFightOnly = panel == DpptWide::FIGHT_ALONE && ptPanel != 4;
+                battleMega = false;
+                if (DpptWide::Battle(sc, screens, viewWidth, pt.dp, panel, commands, battleSel, battleFightOnly, frame, battleStripUntil, battleUnknown)) return sc;
+            }
+        }
         if (cmd || moves || frame < battleStripUntil)
         {
             // (Neither: the panel without buttons, while the next ones slide in.)
