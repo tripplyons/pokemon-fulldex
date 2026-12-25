@@ -479,6 +479,10 @@ inline bool DexEntry(Scene& sc, const ScreenImage* screens, float viewWidth)
     {
         // INFO: the page at the DS's size, its own edges carried on.
         Sides(page, 1, 0, kBarTop, 0, 256, 0, 1, viewWidth, 8);
+        // (The card ends in the first three of the last eight columns: a plain one in their place, not its edge again
+        // and again.)
+        if (Px(screens[1], 249, 60) != Px(screens[1], 254, 60))
+            for (float x = 256; x < R; x += 8) page.items.push_back(Across(Crop(1, 254, 0, 1, kBarTop), x, 0, 3));
         page.items.push_back(At(Crop(1, 0, 0, 256, kBarTop), 0, 0));
     }
     else if (caption && !middle)
