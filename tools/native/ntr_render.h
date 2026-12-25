@@ -1488,6 +1488,19 @@ static bool FD_ViewFrameInner(int viewX, int viewY, int viewWidth, int viewHeigh
       glUniform1i(u_mode, 1);
       glUniform3f(u_col, ((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f, (c & 0xFF) / 255.0f);
       glUniform1f(u_alpha, a);
+      if (el.shape) { /* (each row's runs, between whole pixels of the view: no edge is drawn twice) */
+        glUniform1f(u_radius, 0);
+        const float cw = pw / el.sw, ch = ph / el.sh;
+        for (int sy = 0; sy < el.sh; sy++)
+          for (int sx = 0, to; sx < el.sw; sx = to + 1) {
+            for (to = sx; to < el.sw && el.shape(to, sy);) to++;
+            if (to == sx) continue;
+            const float xa = std::round(x + sx * cw), xb = std::round(x + to * cw), yt = std::round(y + sy * ch), yb = std::round(y + (sy + 1) * ch);
+            glUniform4f(u_size, xa, windowHeight - yb, xb - xa, yb - yt);
+            Quad(xa, yt, xb - xa, yb - yt, 0, 0, 0, 0, (float)viewX, (float)viewY, (float)viewWidth, (float)viewHeight);
+          }
+        continue;
+      }
       glUniform4f(u_size, x, gy, pw, ph);
       glUniform1f(u_radius, el.borderRadius * unit);
       Quad(x, y, pw, ph, 0, 0, 0, 0, (float)viewX, (float)viewY, (float)viewWidth, (float)viewHeight);
