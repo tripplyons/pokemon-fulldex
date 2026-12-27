@@ -531,6 +531,8 @@ struct State
     std::vector<std::string> roms;
 };
 inline State& Cached() { static State s; return s; }
+// (After our own write: two within one tick of the file system's clock have the same time.)
+inline bool Changed(bool ok) { Cached().valid = false; return ok; }
 inline void Refresh()
 {
     State& s = Cached();
@@ -578,7 +580,7 @@ inline std::string AddGame(const Launcher::Game& g)
     const std::string exe = Shortcuts::ExecutablePath();
     if (exe.empty()) return "NO PROGRAM PATH";
     std::string error;
-    return AddEntry(path, GameTitle(g), exe, ArgsFor(g), &g, error) ? "ADDED TO STEAM" : error;
+    return Changed(AddEntry(path, GameTitle(g), exe, ArgsFor(g), &g, error)) ? "ADDED TO STEAM" : error;
 }
 inline std::string RemoveGame(const Launcher::Game& g)
 {
@@ -586,7 +588,7 @@ inline std::string RemoveGame(const Launcher::Game& g)
     if (path.empty()) return "STEAM NOT FOUND";
     if (SteamRunning()) return QuitSteamMessage();
     std::string error;
-    return RemoveEntry(path, &g, error) ? "REMOVED FROM STEAM" : error;
+    return Changed(RemoveEntry(path, &g, error)) ? "REMOVED FROM STEAM" : error;
 }
 inline std::string AddLauncher()
 {
@@ -596,7 +598,7 @@ inline std::string AddLauncher()
     const std::string exe = Shortcuts::ExecutablePath();
     if (exe.empty()) return "NO PROGRAM PATH";
     std::string error;
-    return AddEntry(path, ProductName(), exe, "", nullptr, error) ? "ADDED TO STEAM" : error;
+    return Changed(AddEntry(path, ProductName(), exe, "", nullptr, error)) ? "ADDED TO STEAM" : error;
 }
 inline std::string RemoveLauncher()
 {
@@ -604,7 +606,7 @@ inline std::string RemoveLauncher()
     if (path.empty()) return "STEAM NOT FOUND";
     if (SteamRunning()) return QuitSteamMessage();
     std::string error;
-    return RemoveEntry(path, nullptr, error) ? "REMOVED FROM STEAM" : error;
+    return Changed(RemoveEntry(path, nullptr, error)) ? "REMOVED FROM STEAM" : error;
 }
 
 // The game menu's platform-launcher item: Steam when found, otherwise the OS desktop shortcut.
