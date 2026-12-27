@@ -879,7 +879,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
         else if (appActive("NamingScreen"))
         {
             only("naming", 1);
-            HgssWide::NamingToEdges(sc, viewWidth);
+            HgssWide::Naming(sc, screens, viewWidth);
         }
         else if (appActive("OakSpeech") && ScreenBlank(screens[0].pixels) && !ScreenBlank(screens[1].pixels))
             // Pages of the intro that use the bottom screen alone.

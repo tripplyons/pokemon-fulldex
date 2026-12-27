@@ -262,39 +262,78 @@ static void Buttons()
 
 static void Pages()
 {
-    // A page with frames (the messy columns) and plain rows between them.
+    // Each page whole and at the DS's own size in the middle, its rows going on to both of the view's edges.
     Picture page;
     for (int y = 0; y < 192; y++)
         for (int x = 0; x < 256; x++) page.px[y * 256 + x] = x % 128 < 90 || y % 60 < 3 ? 0x010101 * ((x * 7 + y * 13) & 0xFF) : 0xE0E0E0;
     const ScreenImage screens[2] = { page.Image(), page.Image() };
     for (float width : kWidths)
     {
-        const Scene all[] = { Party(screens, width), Bag(screens, width), Summary(screens, width), Options(screens, width),
-                              Reminder(screens, width), Box(screens, width) };
-        for (const Scene& sc : all)
+        Scene options;
+        ToEdges(options, screens, "options", 0, width);
+        for (const Scene& sc : { Bag(screens, width), Summary(screens, width), options })
         {
             Covered(sc, width, 0, 192);
-            // Nothing of the page is lost: every column of every row is in some piece.
-            for (int y : { 1, 50, 100, 170 })
-                for (int x = 0; x < 256; x++)
-                {
-                    bool in = false;
-                    for (const Element& e : sc.items) in |= e.alpha && x >= e.sx && x < e.sx + e.sw && y >= e.sy && y < e.sy + e.sh;
-                    assert(in);
-                }
+            const Element& e = sc.items[0];
+            assert(e.screen == 0 && e.sw == 256 && e.sh == 192 && e.dx == 0 && e.dy == 0 && e.scale == 1 && e.stretchX == 1);
+            // (Nothing drawn over it but at its own edges.)
+            for (size_t i = 1; i < sc.items.size(); i++)
+            {
+                const Element& o = sc.items[i];
+                assert(!o.alpha || o.dx + o.sw * o.scale * o.stretchX <= 1.01f || o.dx >= 254.99f);
+            }
         }
     }
 }
 
-// The party's empty place (its outline ends at row 151) is opened in the same columns down to its foot.
-static void EmptyPlace()
+// The red frame round a list's chosen row (the summary's five moves, the move reminder's seven), which touches the page's right edge, does not go on beside it.
+static void ChosenRow()
+{
+    for (int rows : { 5, 7 })
+        for (int chosen = 0; chosen < rows; chosen++)
+        {
+            const int h = rows == 5 ? 32 : 16, top = rows == 5 ? 32 : 28;
+            Picture page, framed;
+            for (int y = 0; y < 192; y++)
+                for (int x = 0; x < 256; x++)
+                    page.px[y * 256 + x] = y < top ? 0x4992FB : y >= top + rows * h ? 0x284979 : (y - top) % h < h / 2 ? 0xFB8279 : 0xF3AAA2;
+            framed = page;
+            framed.Box(136, top + h * chosen, 120, h, 0xFB0000, 0);
+            framed.Box(138, top + h * chosen + 2, 116, h - 4, 0xFB8279, 0);
+            const ScreenImage screens[2] = { framed.Image(), framed.Image() };
+            Scene sc;
+            ToEdges(sc, screens, "summary", 0, 341.33f);
+            for (int y = 0; y < 192; y++)
+            {
+                uint32_t c = 0; // (the last piece drawn beside the page in this row)
+                for (const Element& e : sc.items)
+                    if (e.dx <= 290 && e.dx + e.sw * e.stretchX > 290 && y >= e.dy && y < e.dy + e.sh) c = framed.px[(e.sy + y - (int)e.dy) * 256 + e.sx];
+                assert(c == page.px[y * 256 + 255]);
+            }
+        }
+}
+
+// The party is whole and at the DS's own size in the middle, its background's lines going on at the right edge.
+static void PartyPage()
 {
     Picture page;
-    for (int x = 130; x < 252; x++) page.px[151 * 256 + x] = 0x404060;
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) page.px[y * 256 + x] = y < 7 || y > 177 || x < 16 ? 0x718A59 : y & 1 ? 0xBAB271 : 0x829A69;
     const ScreenImage screens[2] = { page.Image(), page.Image() };
     for (float width : kWidths)
-        for (const Element& e : Party(screens, width).items)
-            assert(e.sy > 151 || e.sy + e.sh <= 151 || !(e.stretchX > 1) || (e.sx >= 119 && e.sx <= 126) || e.sx >= 246);
+    {
+        const Scene sc = Party(screens, width);
+        const Element& e = sc.items.back();
+        assert(e.screen == 0 && e.sw == 256 && e.sh == 192 && e.dx == 0 && e.dy == 0 && e.scale == 1 && e.stretchX == 1);
+        int next = 7;
+        for (size_t i = 1; i + 1 < sc.items.size(); i++)
+        {
+            const Element& line = sc.items[i];
+            assert(line.dy == next && ((line.sy ^ next) & 1) == 0 && line.sx == 255 && line.dx <= 256 && line.dx + line.stretchX >= 128 + width / 2 - 0.01f);
+            next += line.sh;
+        }
+        assert(next == 178);
+    }
 }
 
 // A window with a Pokemon (a sprite over its middle) is one window: moved whole, or in the middle of the screen not at all.
@@ -411,7 +450,8 @@ int main()
     Buttons();
     FoeShadows();
     Pages();
-    EmptyPlace();
+    ChosenRow();
+    PartyPage();
     Shown();
     Field();
     DexControls();

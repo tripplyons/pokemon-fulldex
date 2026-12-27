@@ -580,11 +580,7 @@ inline bool Battle(Scene& sc, const ScreenImage* screens, float viewWidth, bool 
     return true;
 }
 
-// --- Pages drawn wider (hgsswide.h's Open) ---
-using HgssWide::Band;
-using HgssWide::Cut;
-using HgssWide::Even;
-using HgssWide::Open;
+// --- Pages at the DS's own size, their backgrounds going on to both of the view's edges ---
 // The last piece again, not drawn: a touch at (x, y), w by h, is one on this part of the touch screen.
 inline void TouchOn(Scene& sc, int sx, int sy, int sw, int sh, float x, float y, float w, float h)
 {
@@ -593,117 +589,82 @@ inline void TouchOn(Scene& sc, int sx, int sy, int sw, int sh, float x, float y,
     e.alpha = 0;
     sc.items.push_back(e);
 }
+// The red frame round a list's chosen row touches the right edge of some pages (the summary's moves, the move reminder):
+// beside the page those rows are as the ones above or below, which the list repeats, not red as far as the view's edge.
+inline void UnframedEdge(Scene& sc, const ScreenImage* screens, int screen, float viewWidth)
+{
+    const ScreenImage& s = screens[screen];
+    auto red = [&](int y) {
+        const uint32_t c = Px(s, 255, y);
+        return (int)((c >> 16) & 0xFF) > 20 + 4 * (int)std::max((c >> 8) & 0xFF, c & 0xFF);
+    };
+    for (int y0 = 0, y1; y0 < 192; y0 = y1)
+    {
+        for (y1 = y0 + 1; y1 < 192 && red(y1) == red(y0);) y1++;
+        const int n = y1 - y0;
+        if (!red(y0) || n < 8) continue;
+        // (Rows of the list: the same again as far on, and none of them framed.)
+        auto fits = [&](int from) { return from >= 0 && from + n <= 192; };
+        auto list = [&](int from, int step) {
+            if (!fits(from) || !fits(from + step)) return false;
+            for (int i = 0; i < n; i++)
+                if (red(from + i) || Px(s, 255, from + i) != Px(s, 255, from + step + i)) return false;
+            return true;
+        };
+        const int from = list(y0 - n, -n) ? y0 - n : list(y1, n) || fits(y1) ? y1 : y0 - n;
+        if (fits(from)) sc.items.push_back(Across(Crop(screen, 255, from, 1, n), 255.5f, y0, ViewR(viewWidth) - 255));
+    }
+}
 // The page with its rows, all plain at both sides, going on to the view's edges.
-inline void ToEdges(Scene& sc, const char* name, int screen, float viewWidth)
+inline void ToEdges(Scene& sc, const ScreenImage* screens, const char* name, int screen, float viewWidth)
 {
     sc.name = name;
     sc.items = { FullScreen(screen) };
+    sc.items[0].crisp = true;
     HgssWide::CaseToEdges(sc, viewWidth);
+    UnframedEdge(sc, screens, screen, viewWidth);
 }
 
-// The first column of a window (BG0, over a page) that reaches the page's right side in row y, 256 for none.
-inline int WindowAt(const ScreenImage& s, int y)
-{
-    if (!s.flags) return 256;
-    int x = 244;
-    if (LayerClass(s.flags[y * 256 + x]) != LAYER_BG0) return 256;
-    while (x > 0 && LayerClass(s.flags[y * 256 + x - 1]) == LAYER_BG0) x--;
-    return x;
-}
-
-// The party: both columns of cards wider, the message under them and CANCEL (or what to do with a Pokemon) at the right.
+// The party: the page at the DS's own size in the middle, all of it as the game draws it, with its background going on to
+// both of the view's edges: plain at the left, and at the right the lines of rows 7-177.
 inline Scene Party(const ScreenImage* screens, float viewWidth)
 {
     Scene sc;
     sc.name = "party";
-    // (With a window at the right the room is on both sides of it, else all of it is the message's.)
-    const bool popup = WindowAt(screens[0], 140) < 256;
-    int top = 156; // (the window's first row: from there it is opened within, clear of its frame's round corners)
-    while (popup && top > 1 && WindowAt(screens[0], top - 1) < 256) top--;
-    const Cut middle = { 122, 119, 126, 0.5f }, side = { 250, 246, 253, 0.5f }, within = { 244, 239, 247, 0.5f };
-    // (The last card's place ends at row 151, the message starts at 162.)
-    const Band bands[3] = { { 0, top, 2, { middle, side } }, { 156, 192, popup ? 2 : 1, { { 108, 98, 126, popup ? 0.5f : 1 }, within } }, { top, 156, 2, { middle, within } } };
-    Open(sc, screens, 0, viewWidth, bands, top < 156 ? 3 : 2);
+    const float L = ViewL(viewWidth), R = ViewR(viewWidth);
+    // (The colour of the page's last row, which is plain from end to end.)
+    sc.items.push_back(FillRect(L - 1, -1, (int)std::ceil(viewWidth) + 3, 194, Px(screens[0], 0, 191)));
+    // (Rows 153-162, two by two alike: between the last card, however marked, and CANCEL.)
+    for (int y = 7; y < 178; y += 10)
+        sc.items.push_back(Across(Crop(0, 255, 153, 1, std::min(10, 178 - y)), 255.5f, y, R - 255));
+    Element page = FullScreen(0);
+    page.crisp = true;
+    sc.items.push_back(page);
     return sc;
 }
 
-// The Bag: the list wider, between an item's name and how many there are; a window over it (what to do with an item) at
-// the right. The pockets' pictures are pressed on the touch screen's.
+// The Bag. The pockets' pictures are pressed on the touch screen's.
 inline Scene Bag(const ScreenImage* screens, float viewWidth)
 {
     Scene sc;
-    sc.name = "bag";
-    const ScreenImage& s = screens[0];
-    std::vector<Band> bands;
-    for (int y = 0; y < 192; y++)
-    {
-        const int w = WindowAt(s, y), foot = y >= 144;
-        // (A window as wide as the page is a message: opened within.)
-        const Cut cut = w > 60 && w < 256 ? Cut{ w - 4, w - 5, w - 3, 1 } : foot ? Cut{ 251, 120, 253, 1 } : Cut{ 216, 200, 222, 1 };
-        if (!bands.empty() && bands.back().cuts[0].at == cut.at && y != 144) bands.back().y1 = y + 1;
-        else bands.push_back({ y, y + 1, 1, { cut, {} } });
-    }
-    Open(sc, screens, 0, viewWidth, bands.data(), (int)bands.size());
+    ToEdges(sc, screens, "bag", 0, viewWidth);
+    // (The arrow left of the pockets, in rows 90-102 as it moves, touches the page's edge: the plain orange of row 106.)
+    const float L = ViewL(viewWidth);
+    Element plain = FillRect(L - 1, 88, 1, 17, Px(screens[0], 0, 106));
+    plain.stretchX = 1 - L;
+    sc.items.push_back(plain);
     static const int at[8][2] = { { 28, 52 }, { 36, 101 }, { 60, 140 }, { 100, 163 }, { 156, 163 }, { 196, 141 }, { 220, 101 }, { 228, 53 } };
-    for (int i = 0; i < 8; i++) TouchOn(sc, at[i][0] - 8, at[i][1] - 8, 16, 16, ViewL(viewWidth) + 6 + 11 * i, 88, 11, 14);
+    for (int i = 0; i < 8; i++) TouchOn(sc, at[i][0] - 8, at[i][1] - 8, 16, 16, 6 + 11 * i, 88, 11, 14);
     return sc;
 }
 
-// A Pokemon's summary: each value away from its label, a page of text or moves with its room at the right. The pages'
-// tabs are pressed on the touch screen's buttons.
+// A Pokemon's summary. The pages' tabs are pressed on the touch screen's buttons.
 inline Scene Summary(const ScreenImage* screens, float viewWidth)
 {
     Scene sc;
-    sc.name = "summary";
-    const ScreenImage& s = screens[0];
-    int at = 246;
-    for (int c = 176; c > 170; c--)
-    {
-        bool all = true;
-        for (int y = 44; y < 150 && all; y++) all = Even(s, c, y, 1);
-        if (all) { at = c; break; }
-    }
-    const bool values = at != 246;
-    const Band bands[2] = { { 0, 32, 1, { { 118, 104, 126, 1 }, {} } }, { 32, 192, 1, { { at, 104, 253, 1 }, {} } } };
-    Open(sc, screens, 0, viewWidth, bands, 2);
-    (void)values;
+    ToEdges(sc, screens, "summary", 0, viewWidth);
     static const int page[5][2] = { { 31, 92 }, { 64, 140 }, { 128, 164 }, { 192, 140 }, { 224, 92 } };
-    for (int i = 0; i < 5; i++) TouchOn(sc, page[i][0] - 8, page[i][1] - 8, 16, 16, ViewR(viewWidth) - 256 + 139 + 17 * i, 16, 17, 16);
-    return sc;
-}
-
-// OPTIONS: the choices away from what they are of, and the box under them from edge to edge.
-inline Scene Options(const ScreenImage* screens, float viewWidth)
-{
-    Scene sc;
-    sc.name = "options";
-    // (The heading, which a hack may have made longer, right of its words.)
-    const Band bands[2] = { { 0, 16, 1, { { 246, 160, 252, 1 }, {} } }, { 16, 192, 1, { { 98, 90, 102, 1 }, {} } } };
-    Open(sc, screens, 0, viewWidth, bands, 2);
-    HgssWide::WidenBox(sc, screens, 0, viewWidth);
-    return sc;
-}
-
-// The moves a Pokemon can remember (or be taught): the list's rows wider, the question from edge to edge.
-inline Scene Reminder(const ScreenImage* screens, float viewWidth)
-{
-    Scene sc;
-    sc.name = "move-reminder";
-    const Band all = { 0, 192, 1, { { 236, 136, 253, 1 }, {} } };
-    Open(sc, screens, 0, viewWidth, &all, 1);
-    HgssWide::WidenBox(sc, screens, 0, viewWidth);
-    return sc;
-}
-
-// The PC's boxes: the top screen has it all (the touch screen a Poke Ball): the Pokemon's card at the left edge, and room
-// on both sides of the box.
-inline Scene Box(const ScreenImage* screens, float viewWidth)
-{
-    Scene sc;
-    sc.name = "pc-box";
-    const Band all = { 0, 192, 2, { { 89, 87, 112, 0.5f }, { 254, 252, 254, 0.5f } } };
-    Open(sc, screens, 0, viewWidth, &all, 1);
-    HgssWide::WidenBox(sc, screens, 0, viewWidth);
+    for (int i = 0; i < 5; i++) TouchOn(sc, page[i][0] - 8, page[i][1] - 8, 16, 16, 139 + 17 * i, 16, 17, 16);
     return sc;
 }
 
@@ -1128,7 +1089,7 @@ inline void Field(Scene& sc, const ScreenImage* screens, float viewWidth, int sc
 inline Scene Intro(const ScreenImage* screens, float viewWidth, int touch, int noY)
 {
     Scene sc;
-    ToEdges(sc, touch ? "intro-touch" : "intro", 0, viewWidth);
+    ToEdges(sc, screens, touch ? "intro-touch" : "intro", 0, viewWidth);
     HgssWide::WidenBox(sc, screens, 0, viewWidth);
     if (!touch) return sc;
     const uint32_t behind = Px(screens[1], 90, 82);

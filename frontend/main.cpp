@@ -5103,15 +5103,15 @@ int main(int argc, char** argv)
                 only(name, screen);
                 sc.softBars = true;
             };
-            // On a wide view each page is as wide as it, opened where its rows are plain (dpptwide.h).
+            // On a wide view each page is at the DS's size, its background as wide as the view (dpptwide.h).
             const bool open = wideView && screens && screens[0].pixels && screens[1].pixels;
             if (open && ran(pt.party)) sc = DpptWide::Party(screens, viewWidth);
             else if (open && ran(pt.bag)) sc = DpptWide::Bag(screens, viewWidth);
             else if (open && ran(pt.summary)) sc = DpptWide::Summary(screens, viewWidth);
-            else if (open && ran(pt.options)) sc = DpptWide::Options(screens, viewWidth);
-            else if (open && ran(pt.moveReminder)) sc = DpptWide::Reminder(screens, viewWidth);
-            else if (open && ran(pt.townMap)) DpptWide::ToEdges(sc, "map", 0, viewWidth);
-            else if (open && ran(pt.box)) sc = DpptWide::Box(screens, viewWidth);
+            else if (open && ran(pt.options)) DpptWide::ToEdges(sc, screens, "options", 0, viewWidth);
+            else if (open && ran(pt.moveReminder)) DpptWide::ToEdges(sc, screens, "move-reminder", 0, viewWidth);
+            else if (open && ran(pt.townMap)) DpptWide::ToEdges(sc, screens, "map", 0, viewWidth);
+            else if (open && ran(pt.box)) DpptWide::ToEdges(sc, screens, "pc-box", 0, viewWidth);
             else if (open && ran(pt.dex) && DpptWide::DexList(sc, screens, viewWidth)) g_ptDexBtns = true;
             else if (open && ran(pt.dex) && DpptWide::DexPage(sc, screens, viewWidth)) ;
             else if (open && ran(pt.intro)) sc = DpptWide::Intro(screens, viewWidth, PtFuncs::IntroTouch(screens[1].pixels), PtFuncs::IntroNoY);
@@ -6969,7 +6969,7 @@ int main(int argc, char** argv)
         else if (appActive("NamingScreen"))
         {
             only("naming", 1);
-            HgssWide::NamingToEdges(sc, viewWidth);
+            HgssWide::Naming(sc, screens, viewWidth);
         }
         else if (appActive("OakSpeech") && AutoFocus::Blank(screens[0].pixels) && !AutoFocus::Blank(screens[1].pixels))
             // Pages of the intro that use the bottom screen alone.

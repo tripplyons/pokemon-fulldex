@@ -221,45 +221,73 @@ int main()
         }
         assert(y < 146); // (clear of the buttons)
     }
-    // The party: the page from edge to edge under each of its three message boxes, every column of it kept, and the
-    // item's card only with a Pokemon picked (the short box over QUIT, the top screen's panel up).
+    // The party: the page whole and at the DS's own size in the middle, whatever message is on it and whichever card is
+    // chosen (the third at the left, whose red outline ends where a taller message's box begins, once had the box cut
+    // off), its edge colour on both sides, and the item's words only with a Pokemon picked.
     for (int box = 0; box < 3; box++)
-    {
-        std::vector<uint32_t> page(256 * 192, 0x8ADBDB), top(256 * 192, 0x384949);
-        std::vector<uint8_t> panel(256 * 192, LAYER_BG0);
-        auto fill = [](std::vector<uint32_t>& to, int x0, int y0, int x1, int y1, uint32_t c) {
-            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) to[y * 256 + x] = c;
-        };
-        for (int c = 0; c < 6; c++) fill(page, c & 1 ? 129 : 1, 4 + c / 2 * 48 + (c & 1) * 8, c & 1 ? 255 : 127, 48 + c / 2 * 48 + (c & 1) * 8, 0x009238);
-        const int y0 = box ? 145 : 161, x1 = box == 0 ? 198 : box == 1 ? 142 : 254;
-        fill(page, 2, y0, x1, 191, 0x494141);
-        fill(page, 5, y0 + 3, x1 - 3, 188, 0xFBFBFB);
-        fill(page, 16, 165, 90, 180, 0x515159); // (its words)
-        if (box < 2) fill(page, 202, box ? 156 : 164, 254, 191, 0xFBC338);
-        fill(top, 140, 154, 160, 162, 0xFBFBFB);
-        fill(top, 132, 176, 200, 188, 0xFBFBFB);
-        const ScreenImage both[2] = { { top.data(), panel.data() }, { page.data(), nullptr } };
-        for (float width : { 307.2f, 341.33f, 448.0f, 683.0f })
+        for (int chosen = -1; chosen < 6; chosen++)
         {
-            const Scene sc = HgssWide::Party(both, width);
-            for (float y : { 1.0f, 30.0f, 100.0f, 143.5f, 147.0f, 153.0f, 158.0f, 170.0f, 190.0f })
-                for (float x = 128 - width / 2 + 0.25f; x < 128 + width / 2; x += 0.5f)
-                {
-                    bool covered = false;
-                    for (const Element& e : sc.items)
-                        covered |= e.screen == 1 && x >= e.dx && x < e.dx + e.sw * e.scale * e.stretchX && y >= e.dy && y < e.dy + e.sh * e.scale;
-                    assert(covered);
-                }
-            int item = 0;
-            for (const Element& e : sc.items)
+            std::vector<uint32_t> page(256 * 192, 0x8ADBDB), top(256 * 192, 0x384949);
+            std::vector<uint8_t> panel(256 * 192, LAYER_BG0);
+            auto fill = [](std::vector<uint32_t>& to, int x0, int y0, int x1, int y1, uint32_t c) {
+                for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) to[y * 256 + x] = c;
+            };
+            for (int c = 0; c < 6; c++)
             {
-                assert(e.sx >= 0 && e.sw > 0 && e.sx + e.sw <= 256 && e.sy + e.sh <= 192);
-                // (Between the message's box and QUIT.)
-                if (!e.screen) { item++; assert(e.dx > 128 - width / 2 + 142 && e.dx + e.sw * e.stretchX < 128 + width / 2 - 54); }
+                const int x = c & 1 ? 129 : 1, y = 14 + c / 2 * 48 + (c & 1) * 8;
+                if (c == chosen) fill(page, x - 1, y - 2, x + 127, std::min(y + 35, 153), 0xFB2020);
+                fill(page, x, y, x + 126, std::min(y + 34, 152), 0x009238);
             }
-            assert(item == (box == 1 ? 2 : 0));
+            fill(page, 0, 182, 256, 192, 0x49C3CB);
+            const int y0 = box ? 146 : 162, x1 = box == 0 ? 198 : box == 1 ? 142 : 254;
+            fill(page, 2, y0, x1, 190, 0x494141);
+            fill(page, 5, y0 + 3, x1 - 3, 187, 0xFBFBFB);
+            fill(page, 16, 165, 90, 180, 0x515159); // (its words)
+            if (box < 2) fill(page, box ? 202 : 200, box ? 156 : 165, 254, 190, 0xFBC338);
+            fill(top, 140, 154, 160, 162, 0xFBFBFB);
+            fill(top, 132, 176, 200, 188, 0xFBFBFB);
+            const ScreenImage both[2] = { { top.data(), panel.data() }, { page.data(), nullptr } };
+            for (float width : { 307.2f, 341.33f, 448.0f, 683.0f })
+            {
+                const Scene sc = HgssWide::Party(both, width);
+                assert(sc.items.size() == (box == 1 ? 5u : 2u));
+                const Element &side = sc.items[0], &whole = sc.items[1];
+                assert(side.screen == -1 && (side.keys[0] & 0xFFFFFF) == 0x49C3CB && side.dx <= -(width / 2 - 128) && side.dx + side.sw >= 128 + width / 2);
+                assert(whole.screen == 1 && whole.sx == 0 && whole.sy == 0 && whole.sw == 256 && whole.sh == 192);
+                assert(whole.dx == 0 && whole.dy == 0 && whole.scale == 1 && whole.stretchX == 1);
+                // (The item's card between the message's box and QUIT.)
+                for (size_t i = 2; i < sc.items.size(); i++)
+                {
+                    const Element& e = sc.items[i];
+                    assert(e.dx >= 142 && e.dx + e.sw * e.scale * e.stretchX <= 200 && e.dy >= 152 && e.dy + e.sh * e.scale <= 190);
+                }
+            }
         }
+
+    // The keyboard for names: its question over it, whole, and its background to both of the view's edges.
+    {
+        std::vector<uint32_t> top(256 * 192, 0), keys(256 * 192, 0xD3E349);
+        const ScreenImage both[2] = { { top.data(), nullptr }, { keys.data(), nullptr } };
+        for (float width : { 307.2f, 341.33f, 448.0f })
+        {
+            Scene sc;
+            HgssWide::Naming(sc, both, width);
+            const Element &back = sc.items[0], &question = sc.items[1], &page = sc.items.back();
+            assert(back.screen == -1 && back.dy <= 0 && back.dy + back.sh >= page.dy);
+            assert(question.screen == 0 && question.sy == 144 && question.sw == 256 && question.sh == 48 && question.dy >= -0.01f);
+            assert(page.screen == 1 && page.sw == 256 && page.sh == 192 && question.dy + 48 * question.scale <= page.dy + 0.01f && page.dy + 192 * page.scale <= 192.01f);
+            for (float x = 128 - width / 2 + 0.1f; x < 128 + width / 2; x += 0.5f)
+            {
+                bool covered = false;
+                for (const Element& e : sc.items) covered |= e.screen == 1 && x >= e.dx && x < e.dx + e.sw * e.scale * e.stretchX;
+                assert(covered);
+            }
+        }
+        Scene narrow;
+        HgssWide::Naming(narrow, both, 256);
+        assert(narrow.items.empty());
     }
+
     // The opponent's party: under the lowest of the opponent's HP boxes, in trainer battles only.
     {
         std::vector<uint32_t> tp(256 * 192, 0x40A040), bp(256 * 192, 0xB08880);
