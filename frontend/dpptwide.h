@@ -1031,9 +1031,9 @@ inline void Halves(Scene& sc, const ScreenImage* screens, float viewWidth)
                 int n = 0;
                 for (int o = 0; o < 256; o += 4)
                 {
-                    int far = 0;
-                    for (int sh : { 16, 8, 0 }) far = std::max(far, std::abs((int)((Px(s, x, row) >> sh) & 0xFF) - (int)((Px(s, o, row) >> sh) & 0xFF)));
-                    n += far <= 32;
+                    int apart = 0;
+                    for (int sh : { 16, 8, 0 }) apart = std::max(apart, std::abs((int)((Px(s, x, row) >> sh) & 0xFF) - (int)((Px(s, o, row) >> sh) & 0xFF)));
+                    n += apart <= 32;
                 }
                 if (n > most) { most = n; colour = Px(s, x, row); }
             }
