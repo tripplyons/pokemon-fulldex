@@ -3667,6 +3667,7 @@ int main(int argc, char** argv)
     // puts along the bottom of the top screen gives that away; while this counts down, the
     // menu layout is used although the task's probe is still silent.
     int menuReturn = 0;
+    unsigned partyAt = 0; // the last frame HeartGold's and SoulSilver's party ran (pickScene)
     unsigned lastMenuishFrame = 0;
     unsigned lastFlyMapFrame = 0;
     // SoulSilver and HeartGold: the Running Shoes button. The game has it on the touch screen
@@ -7182,8 +7183,12 @@ int main(int argc, char** argv)
         }
         else if ((focus.wantBottom || appBottomNow) && viewWidth >= HgssWide::kMinWidth && appActive("OptionsMenu"))
             sc = HgssWide::Options(screens, viewWidth);
-        else if ((focus.wantBottom || appBottomNow) && viewWidth >= HgssWide::kMinWidth && appActive("PartyMenu"))
+        // (The whole time it runs, and see partyAt: the top screen, drawn first as it opens, stood alone for a few frames.)
+        else if (viewWidth >= HgssWide::kMinWidth && appActive("PartyMenu"))
+        {
             sc = HgssWide::Party(screens, viewWidth);
+            partyAt = rc_current_frame();
+        }
         // (An evolution fading in: the top screen, not the touch screen with nothing on it.)
         else if ((focus.wantBottom || appBottomNow) && !(probeActive(probeEvolution) && HgssWide::IdleBall(screens[1])))
             only("bottom", 1);
@@ -7221,6 +7226,9 @@ int main(int argc, char** argv)
         else if (probeActive(probeStartMenu) && fieldActive() &&
                  !(lastFlyMapFrame && frame >= lastFlyMapFrame && frame - lastFlyMapFrame < 90))
             startMenu();
+        else if (partyAt && rc_current_frame() - partyAt < 30 && rc_probe_last_frame(probeFieldMap) <= partyAt && !sectionActive("OVY_12") && !probeActive(probeEvolution))
+            // (Between its loading and its first frame nothing of the party runs for a while.)
+            sc = HgssWide::Party(screens, viewWidth);
         else if (spreadFrames >= 40)
             // Safety net for screens without a layout of their own: something is waiting for a
             // touch, so both screens are shown joined as one spread rather than hiding either.

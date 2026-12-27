@@ -93,6 +93,7 @@ struct Gen4PickerEnv
     std::string stripNav;
     int stripSel = 0, stripPubSel = -1, stripPubMenu = 0;
     int menuReturn = 0;
+    unsigned partyAt = 0; // the last frame the party ran (kept by the picker itself)
     unsigned lastFlyMapFrame = 0, lastMenuishFrame = 0;
     unsigned battleSubmenuLast = 0;
     bool athlonNow = false, appBottomNow = false;

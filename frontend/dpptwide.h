@@ -580,92 +580,11 @@ inline bool Battle(Scene& sc, const ScreenImage* screens, float viewWidth, bool 
     return true;
 }
 
-// --- Pages drawn wider ---
-// Most of these games' pages have a place where every row is one colour for a few columns: between a list's names and its
-// numbers, a label and its value, two cards. There the page is opened and those columns go on, so that it reaches both of
-// the view's edges with every word, icon and frame at the DS's own size.
-struct Cut { int at, lo, hi; float share; }; // (the column best opened, the first and last that may be, its share of the room)
-struct Band { int y0, y1, n; Cut cuts[2]; };
-inline bool Even(const ScreenImage& s, int x, int y, int reach = 2)
-{
-    const uint32_t c = Px(s, x, y);
-    for (int d = -reach; d <= reach; d++)
-        if (x + d >= 0 && x + d < 256 && Px(s, x + d, y) != c) return false;
-    return true;
-}
-// For each row the column to open: the one above's as long as the row is even there, or the best near `at`: one that stays
-// even for more rows is worth going further for.
-inline void Openings(const ScreenImage& s, const Band& b, const Cut& cut, int* at)
-{
-    int now = -1;
-    for (int y = b.y0; y < b.y1; y++)
-    {
-        if (now < 0 || !Even(s, now, y))
-        {
-            int best = -1, worst = 1 << 20;
-            // (All of the row plain between the last column and the next, so that nothing is seen to move: else a letter's
-            // foot would be left of the opening and its top right of it.)
-            auto joined = [&](int c) {
-                for (int x = std::min(c, now); x <= std::max(c, now); x++) if (Px(s, x, y) != Px(s, c, y)) return false;
-                return true;
-            };
-            // (Two columns alike on each side, or at least one: a thin gap between two frames.)
-            for (int round = now < 0 ? 2 : 0; round < 4 && best < 0; round++)
-                for (int c = cut.lo; c <= cut.hi; c++)
-                {
-                    const int reach = round & 1 ? 1 : 2;
-                    if (!Even(s, c, y, reach) || (round < 2 && !joined(c))) continue;
-                    int rows = 1;
-                    while (rows < 24 && y + rows < b.y1 && Even(s, c, y + rows, reach)) rows++;
-                    const int cost = std::abs(c - cut.at) + (24 - rows) * 3;
-                    if (cost < worst) { worst = cost; best = c; }
-                }
-            now = best;
-        }
-        at[y] = now;
-    }
-    // (A row with no such column: as its neighbour.)
-    for (int y = b.y0 + 1; y < b.y1; y++) if (at[y] < 0) at[y] = at[y - 1];
-    for (int y = b.y1 - 2; y >= b.y0; y--) if (at[y] < 0) at[y] = at[y + 1];
-    for (int y = b.y0; y < b.y1; y++) if (at[y] < 0) at[y] = cut.hi;
-}
-// The page `screen` across the view, opened in these bands of rows. Where the columns of row y are now: `where`.
-inline void Open(Scene& sc, const ScreenImage* screens, int screen, float viewWidth, const Band* bands, int n)
-{
-    const ScreenImage& s = screens[screen];
-    const float L = ViewL(viewWidth), more = viewWidth - 256;
-    for (int k = 0; k < n; k++)
-    {
-        const Band& b = bands[k];
-        int at[2][192];
-        for (int c = 0; c < b.n; c++) Openings(s, b, b.cuts[c], at[c]);
-        for (int y = b.y0, end; y < b.y1; y = end)
-        {
-            auto same = [&](int r) { for (int c = 0; c < b.n; c++) if (at[c][r] != at[c][y]) return false; return true; };
-            for (end = y + 1; end < b.y1 && same(end);) end++;
-            // (A row more than its own, under the next ones: at a size between whole pixels they do not quite meet.)
-            const int h = std::min(192, end + 1) - y;
-            float x = L;
-            int from = 0;
-            auto put = [&](int to) {
-                Element e = At(Crop(screen, from, y, to - from, h), x, y);
-                e.crisp = true;
-                sc.items.push_back(e);
-                x += to - from;
-                from = to;
-            };
-            for (int c = 0; c < b.n; c++)
-            {
-                const float wide = more * b.cuts[c].share;
-                const int col = at[c][y];
-                sc.items.push_back(Across(Crop(screen, col, y, 1, h), x + (col - from) - 0.5f, y, wide + 1));
-                if (col > from) put(col);
-                x += wide;
-            }
-            put(256);
-        }
-    }
-}
+// --- Pages drawn wider (hgsswide.h's Open) ---
+using HgssWide::Band;
+using HgssWide::Cut;
+using HgssWide::Even;
+using HgssWide::Open;
 // The last piece again, not drawn: a touch at (x, y), w by h, is one on this part of the touch screen.
 inline void TouchOn(Scene& sc, int sx, int sy, int sw, int sh, float x, float y, float w, float h)
 {

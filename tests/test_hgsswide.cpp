@@ -221,6 +221,45 @@ int main()
         }
         assert(y < 146); // (clear of the buttons)
     }
+    // The party: the page from edge to edge under each of its three message boxes, every column of it kept, and the
+    // item's card only with a Pokemon picked (the short box over QUIT, the top screen's panel up).
+    for (int box = 0; box < 3; box++)
+    {
+        std::vector<uint32_t> page(256 * 192, 0x8ADBDB), top(256 * 192, 0x384949);
+        std::vector<uint8_t> panel(256 * 192, LAYER_BG0);
+        auto fill = [](std::vector<uint32_t>& to, int x0, int y0, int x1, int y1, uint32_t c) {
+            for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) to[y * 256 + x] = c;
+        };
+        for (int c = 0; c < 6; c++) fill(page, c & 1 ? 129 : 1, 4 + c / 2 * 48 + (c & 1) * 8, c & 1 ? 255 : 127, 48 + c / 2 * 48 + (c & 1) * 8, 0x009238);
+        const int y0 = box ? 145 : 161, x1 = box == 0 ? 198 : box == 1 ? 142 : 254;
+        fill(page, 2, y0, x1, 191, 0x494141);
+        fill(page, 5, y0 + 3, x1 - 3, 188, 0xFBFBFB);
+        fill(page, 16, 165, 90, 180, 0x515159); // (its words)
+        if (box < 2) fill(page, 202, box ? 156 : 164, 254, 191, 0xFBC338);
+        fill(top, 140, 154, 160, 162, 0xFBFBFB);
+        fill(top, 132, 176, 200, 188, 0xFBFBFB);
+        const ScreenImage both[2] = { { top.data(), panel.data() }, { page.data(), nullptr } };
+        for (float width : { 307.2f, 341.33f, 448.0f, 683.0f })
+        {
+            const Scene sc = HgssWide::Party(both, width);
+            for (float y : { 1.0f, 30.0f, 100.0f, 143.5f, 147.0f, 153.0f, 158.0f, 170.0f, 190.0f })
+                for (float x = 128 - width / 2 + 0.25f; x < 128 + width / 2; x += 0.5f)
+                {
+                    bool covered = false;
+                    for (const Element& e : sc.items)
+                        covered |= e.screen == 1 && x >= e.dx && x < e.dx + e.sw * e.scale * e.stretchX && y >= e.dy && y < e.dy + e.sh * e.scale;
+                    assert(covered);
+                }
+            int item = 0;
+            for (const Element& e : sc.items)
+            {
+                assert(e.sx >= 0 && e.sw > 0 && e.sx + e.sw <= 256 && e.sy + e.sh <= 192);
+                // (Between the message's box and QUIT.)
+                if (!e.screen) { item++; assert(e.dx > 128 - width / 2 + 142 && e.dx + e.sw * e.stretchX < 128 + width / 2 - 54); }
+            }
+            assert(item == (box == 1 ? 2 : 0));
+        }
+    }
     // The opponent's party: under the lowest of the opponent's HP boxes, in trainer battles only.
     {
         std::vector<uint32_t> tp(256 * 192, 0x40A040), bp(256 * 192, 0xB08880);

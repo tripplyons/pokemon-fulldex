@@ -1093,8 +1093,12 @@ struct Gen4ScenePicker : Gen4PickerEnv
         }
         else if ((wantBottom || appBottomNow) && viewWidth >= HgssWide::kMinWidth && appActive("OptionsMenu"))
             sc = HgssWide::Options(screens, viewWidth);
-        else if ((wantBottom || appBottomNow) && viewWidth >= HgssWide::kMinWidth && appActive("PartyMenu"))
+        // (The whole time it runs, and see partyAt: the top screen, drawn first as it opens, stood alone for a few frames.)
+        else if (viewWidth >= HgssWide::kMinWidth && appActive("PartyMenu"))
+        {
             sc = HgssWide::Party(screens, viewWidth);
+            partyAt = frame;
+        }
         // (An evolution fading in: the top screen, not the touch screen with nothing on it.)
         else if ((wantBottom || appBottomNow) && !(probeActive(probeEvolution) && HgssWide::IdleBall(screens[1])))
             only("bottom", 1);
@@ -1132,6 +1136,9 @@ struct Gen4ScenePicker : Gen4PickerEnv
         else if (probeActive(probeStartMenu) && fieldActive() &&
                  !(lastFlyMapFrame && frame >= lastFlyMapFrame && frame - lastFlyMapFrame < 90))
             startMenu();
+        else if (partyAt && frame - partyAt < 30 && ProbeLast(probeFieldMap) <= partyAt && !sectionActive("OVY_12") && !probeActive(probeEvolution))
+            // (Between its loading and its first frame nothing of the party runs for a while.)
+            sc = HgssWide::Party(screens, viewWidth);
         else if (spreadFrames >= 40)
             // Safety net for screens without a layout of their own: something is waiting for a
             // touch, so both screens are shown joined as one spread rather than hiding either.

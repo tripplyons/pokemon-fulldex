@@ -447,55 +447,173 @@ inline Scene Options(const ScreenImage* screens, float viewWidth)
     return sc;
 }
 
-// The party: beside it the top screen's background and what it says of the Pokemon chosen, its item among it.
+// --- Pages drawn wider ---
+// Many of the DS games' pages have a place where every row is one colour for a few columns: between a list's names and its
+// numbers, a label and its value, two cards. There the page is opened and those columns go on, so that it reaches both of
+// the view's edges with every word, icon and frame at the DS's own size.
+struct Cut { int at, lo, hi; float share; }; // (the column best opened, the first and last that may be, its share of the room)
+struct Band { int y0, y1, n; Cut cuts[2]; };
+inline bool Even(const ScreenImage& s, int x, int y, int reach = 2)
+{
+    const uint32_t c = Px(s, x, y);
+    for (int d = -reach; d <= reach; d++)
+        if (x + d >= 0 && x + d < 256 && Px(s, x + d, y) != c) return false;
+    return true;
+}
+// For each row the column to open: the one above's as long as the row is even there, or the best near `at`: one that stays
+// even for more rows is worth going further for.
+inline void Openings(const ScreenImage& s, const Band& b, const Cut& cut, int* at)
+{
+    int now = -1;
+    for (int y = b.y0; y < b.y1; y++)
+    {
+        if (now < 0 || !Even(s, now, y))
+        {
+            int best = -1, worst = 1 << 20;
+            // (All of the row plain between the last column and the next, so that nothing is seen to move: else a letter's
+            // foot would be left of the opening and its top right of it.)
+            auto joined = [&](int c) {
+                for (int x = std::min(c, now); x <= std::max(c, now); x++) if (Px(s, x, y) != Px(s, c, y)) return false;
+                return true;
+            };
+            // (Two columns alike on each side, or at least one: a thin gap between two frames.)
+            for (int round = now < 0 ? 2 : 0; round < 4 && best < 0; round++)
+                for (int c = cut.lo; c <= cut.hi; c++)
+                {
+                    const int reach = round & 1 ? 1 : 2;
+                    if (!Even(s, c, y, reach) || (round < 2 && !joined(c))) continue;
+                    int rows = 1;
+                    while (rows < 24 && y + rows < b.y1 && Even(s, c, y + rows, reach)) rows++;
+                    const int cost = std::abs(c - cut.at) + (24 - rows) * 3;
+                    if (cost < worst) { worst = cost; best = c; }
+                }
+            now = best;
+        }
+        at[y] = now;
+    }
+    // (A row with no such column: as its neighbour.)
+    for (int y = b.y0 + 1; y < b.y1; y++) if (at[y] < 0) at[y] = at[y - 1];
+    for (int y = b.y1 - 2; y >= b.y0; y--) if (at[y] < 0) at[y] = at[y + 1];
+    for (int y = b.y0; y < b.y1; y++) if (at[y] < 0) at[y] = cut.hi;
+}
+// The page `screen` across the view, opened in these bands of rows. Where the columns of row y are now: `where`.
+inline void Open(Scene& sc, const ScreenImage* screens, int screen, float viewWidth, const Band* bands, int n)
+{
+    const ScreenImage& s = screens[screen];
+    const float L = ViewL(viewWidth), more = viewWidth - 256;
+    for (int k = 0; k < n; k++)
+    {
+        const Band& b = bands[k];
+        int at[2][192];
+        for (int c = 0; c < b.n; c++) Openings(s, b, b.cuts[c], at[c]);
+        for (int y = b.y0, end; y < b.y1; y = end)
+        {
+            auto same = [&](int r) { for (int c = 0; c < b.n; c++) if (at[c][r] != at[c][y]) return false; return true; };
+            for (end = y + 1; end < b.y1 && same(end);) end++;
+            // (A row more than its own, under the next ones: at a size between whole pixels they do not quite meet.)
+            const int h = std::min(192, end + 1) - y;
+            float x = L;
+            int from = 0;
+            auto put = [&](int to) {
+                Element e = At(Crop(screen, from, y, to - from, h), x, y);
+                e.crisp = true;
+                sc.items.push_back(e);
+                x += to - from;
+                from = to;
+            };
+            for (int c = 0; c < b.n; c++)
+            {
+                const float wide = more * b.cuts[c].share;
+                const int col = at[c][y];
+                sc.items.push_back(Across(Crop(screen, col, y, 1, h), x + (col - from) - 0.5f, y, wide + 1));
+                if (col > from) put(col);
+                x += wide;
+            }
+            put(256);
+        }
+    }
+}
+
+// The party: the touch screen's page from edge to edge, both columns of cards wider, and the message under them, whose
+// box is one of three: a short one with CANCEL beside it, one across the page, and, with a Pokemon picked, a short one
+// with QUIT, all their pieces at the DS's own size. The room between that one and QUIT has the item the Pokemon holds,
+// which the top screen says.
 inline Scene Party(const ScreenImage* screens, float viewWidth)
 {
     Scene sc;
     sc.name = "party";
-    const float L = ViewL(viewWidth), W = viewWidth - 256, up = 192.0f / 142;
-    const int bg = std::min(238, (int)std::ceil(W / up));
-    sc.items.push_back(Across(Crop(0, 8, 0, bg, 142), L, 0, W + 1, up));
-    // (The panel is up from the foot of the top screen only while a Pokémon is picked: the card comes and goes with it.)
-    if (!screens || !screens[0].pixels || (screens[0].flags && LayerClass(screens[0].flags[150 * 256 + 244]) == LAYER_BG1))
+    if (!screens || !screens[1].pixels)
     {
         sc.items.push_back(TouchAtRight(viewWidth));
         return sc;
     }
-    // (Its card: 81 wide at the DS's size, wider with the room for it, smaller where there is less.)
-    const float k = std::min(1.0f, (W - 4) / 81), cw = std::clamp(W - 4, 81.0f, 120.0f);
-    const float x = L + (W - cw * k) / 2, y = 96 - 38 * k;
-    const int plain = 244; // (a column of the top screen's panel with nothing on it)
+    const ScreenImage& s = screens[1];
+    const float L = ViewL(viewWidth), more = viewWidth - 256;
+    const Cut left = { 121, 118, 122, 0.5f }, right = { 249, 246, 250, 0.5f };
+    // (The taller boxes' outline is on row 145, where the short one has the page's plain background still; the one across
+    // the page is alike at its two ends, whatever the frame.)
+    bool tall = true, across = true;
+    for (int x = 20; x <= 100; x += 20) tall &= Px(s, x, 145) != Px(s, x, 144);
+    for (int y = 145; y < 151; y++) across &= Px(s, 100, y) == Px(s, 180, y);
+    across &= tall;
+    const int top = tall ? 145 : 152; // (the last card ends at row 151)
+    // (Under it all, the page stretched: its pieces can end part of a pixel short of the view's right edge or foot.)
+    sc.items.push_back(Across(FullScreen(1), L - 0.5f, 0, viewWidth + 1));
+    const Band cards = { 0, top, 2, { left, right } };
+    Open(sc, screens, 1, viewWidth, &cards, 1);
+
+    // The box is opened right of its words, by eight columns of it as often as they fit (a frame may have a pattern).
+    int at = across ? 236 : tall ? 121 : 177;
+    const int lo = at - 60, end = tall && !across ? 142 : 256;
+    auto bare = [&](int c) {
+        for (int y = tall ? 150 : 166; y < 185; y++)
+            for (int x = c - 8; x < c; x++) if (Px(s, x, y) != Px(s, c, y)) return false;
+        return true;
+    };
+    for (int c = at; c > lo; c--)
+        if (bare(c)) { at = c; break; }
+    const float wide = end == 256 ? more : more / 2;
+    auto put = [&](int x0, int x1, float x) { sc.items.push_back(At(Crop(1, x0, top, x1 - x0, 192 - top), x, top)); };
+    put(0, at + 1, L);
+    for (float x = 0; x < wide; x += 8)
+        put(at - 8, at - 7 + std::min(8, (int)std::ceil(wide - x)), L + at + x); // (a column over the one before: no seam)
+    put(at + 1, end, L + at + 1 + wide);
+    if (end == 256) return sc;
+
+    // Right of it the foot of the last card, and under that the background as far as QUIT.
+    const float x = L + end + wide;
+    const int foot = 152, quit = 201;
+    auto piece = [&](int x0, int x1, int y0, int y1, float dx) { sc.items.push_back(At(Crop(1, x0, y0, x1 - x0, y1 - y0), dx, y0)); };
+    sc.items.push_back(Across(Crop(1, right.at, top, 1, foot - top), x + right.at - end - 0.5f, top, wide + 1));
+    piece(end, right.at, top, foot, x);
+    piece(right.at, 256, top, foot, L + right.at + more);
+    sc.items.push_back(Across(Crop(1, 172, foot, 1, 192 - foot), x, foot, quit - end + wide + 0.5f));
+    piece(quit, 256, foot, 192, L + quit + more);
+
+    // (The panel is up from the foot of the top screen only while a Pokemon is picked, and one colour at column 244.)
+    const ScreenImage& t = screens[0];
+    const int plain = 244;
+    if (!t.pixels || (t.flags && LayerClass(t.flags[150 * 256 + plain]) == LAYER_BG1)) return sc;
+    const float room = quit - end + wide, w = std::min(room - 6, 112.0f), cx = x + (room - w) / 2, cy = 154;
+    const uint32_t panel = Px(t, plain, 185);
     // (Its colours are the panel's own, so it fades with the screen.)
-    const uint32_t panel = Px(screens[0], plain, 150);
-    Element back = FillRect(x, y, 100, 76, panel);
-    back.scale = k;
-    back.stretchX = cw / 100;
+    Element back = FillRect(cx, cy, 100, 36, panel);
+    back.stretchX = w / 100;
     back.border = true;
     back.borderColor = (panel >> 1 & 0x7F7F7F) + (panel >> 2 & 0x3F3F3F);
     back.borderWidth = 8;
     back.borderRadius = 2;
     sc.items.push_back(back);
-    // (Places on the card, in its own pixels.)
-    auto across = [&](Element e, float dx, float dy, float w) { sc.items.push_back(Across(e, x + dx * k, y + dy * k, w * k, k)); };
-    auto put = [&](Element e, float dx, float dy) { sc.items.push_back(At(e, x + dx * k, y + dy * k, k)); };
-    // Its rows as the panel has them: the picture and the name (146-175), ITEM and its name (148-191).
-    across(Crop(0, plain, 146, 1, 30), 0, 0, cw);
-    across(Crop(0, plain, 148, 1, 44), 0, 32, cw);
-    {
-        // (A word, drawn narrower only if it does not fit.)
-        auto word = [&](int x0, int x1, int y0, int y1, float dx, float dy, float room) {
-            int a, b;
-            if (!Extent(screens[0], x0, x1, y0, y1, plain, a, b)) return;
-            a = std::max(x0, a - 1);
-            b = std::min(x1, b + 2);
-            across(Crop(0, a, y0, b - a, y1 - y0), dx, dy, std::min((float)(b - a), room));
-        };
-        put(Crop(0, 18, 146, 22, 30), 1, 0);
-        word(50, 126, 150, 172, 24, 4, cw - 25);
-        put(Crop(0, 131, 149, 58, 22), 1, 33);
-        word(132, 240, 173, 191, 6, 57, cw - 8);
-    }
-    sc.items.push_back(TouchAtRight(viewWidth));
+    // (ITEM over the item's name, a word drawn narrower only if it does not fit.)
+    auto word = [&](int x0, int x1, int y0, int y1, int ground, float dy) {
+        int a, b;
+        if (!Extent(t, x0, x1, y0, y1, ground, a, b)) return;
+        a = std::max(x0, a - 1);
+        b = std::min(x1, b + 2);
+        sc.items.push_back(Across(Crop(0, a, y0, b - a, y1 - y0), cx + 5, cy + dy, std::min((float)(b - a), w - 8)));
+    };
+    word(135, 186, 152, 168, 134, 2);
+    word(132, 240, 174, 190, plain, 18);
     return sc;
 }
 
