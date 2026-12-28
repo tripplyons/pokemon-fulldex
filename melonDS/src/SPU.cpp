@@ -629,7 +629,7 @@ void SPUChannel::NextSample_Noise()
     }
 }
 
-template<u32 type>
+template<u32 type, bool heard>
 s32 SPUChannel::Run(u32 cycles)
 {
     if (!(Cnt & (1<<31))) return 0;
@@ -671,6 +671,8 @@ s32 SPUChannel::Run(u32 cycles)
 
         if (!(Cnt & (1<<31))) break;
     }
+
+    if constexpr (!heard) return 0; // ssrecomp: SPU::Unheard
 
     s32 val = (s32)CurSample;
 
@@ -854,6 +856,17 @@ void SPUCaptureUnit::Run(u32 cycles, s32 sample)
 void SPU::Mix(u32 spucycles)
 {
     SsrProf::Scope prof(SsrProf::Sound); // ssrecomp
+    if (Unheard && !((Capture[0].Cnt | Capture[1].Cnt) & (1<<7)) && NDS.ConsoleType != 1)
+    {
+        // ssrecomp: the channels alone (see SPU.h). The output stands still at its last level.
+        if (Cnt & (1<<15))
+            for (SPUChannel& chan : Channels)
+                if (chan.Cnt & (1u<<31)) chan.DoRun<false>(spucycles);
+        NDS.Mic.Advance(spucycles << 1);
+        BlipTimer = std::min<int>(BlipTimer + spucycles, 8191 * 512);
+        NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);
+        return;
+    }
     s32 left = 0, right = 0;
     s32 leftoutput = 0, rightoutput = 0;
 

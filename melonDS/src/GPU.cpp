@@ -907,9 +907,11 @@ void GPU::StartHBlank(u32 line) noexcept
         // note: this should start 48 cycles after the scanline start
         SsrProf::Scope prof(SsrProf::Draw2D); // ssrecomp
         // ssrecomp: a frame nobody sees (rc_frame_hidden), when the 2D engines draw only for the screen.
-        const bool skip2D = rc_frame_hidden && !(GPU2D_A.CaptureCnt & (1u << 31)) && ((GPU2D_A.DispCnt >> 16) & 3) != 3;
+        // (A console whose pictures nobody ever sees, GPU3D::Unseen, takes no part in any of it: it may
+        // run on a thread of its own, and what is drawn with here is shared by every console.)
+        const bool skip2D = GPU3D.Unseen || (rc_frame_hidden && !(GPU2D_A.CaptureCnt & (1u << 31)) && ((GPU2D_A.DispCnt >> 16) & 3) != 3);
         // (The 3D lines are still taken: the 3D thread counts them out frame after frame.)
-        if (line < 192 && skip2D)
+        if (line < 192 && skip2D && !GPU3D.Unseen)
         {
             rc_3d_line_unseen = true;
             GPU3D.GetLine(line);
@@ -940,7 +942,7 @@ void GPU::StartHBlank(u32 line) noexcept
     {
         GPU3D.VCount215(*this);
     }
-    else if (VCount == 262)
+    else if (VCount == 262 && !GPU3D.Unseen)
     {
         GPU2D_Renderer->DrawSprites(0, &GPU2D_A);
         GPU2D_Renderer->DrawSprites(0, &GPU2D_B);
@@ -1057,7 +1059,7 @@ void GPU::StartScanline(u32 line) noexcept
             // texture memory anyway and only update it before the start
             //of the next frame.
             // So we can give the rasteriser a bit more headroom
-            GPU3D.VCount144(*this);
+            if (!GPU3D.Unseen) GPU3D.VCount144(*this);
 
             // VBlank
             DispStat[0] |= (1<<0);

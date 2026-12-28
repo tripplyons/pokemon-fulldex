@@ -935,7 +935,9 @@ void NDS::RunSystemSleep(u64 timestamp)
 template <CPUExecuteMode cpuMode>
 u32 NDS::RunFrame()
 {
-    Current = this;
+#ifdef JIT_ENABLED
+    if constexpr (cpuMode == CPUExecuteMode::JIT) Current = this; // (ssrecomp: see NDS.h)
+#endif
 
     FrameStartTimestamp = SysTimestamp;
 
@@ -2778,17 +2780,6 @@ bool NDS::ARM7GetMemRegion(u32 addr, bool write, MemRegion* region)
     case (addr+2): return ((val) >> 16) & 0xFF; \
     case (addr+3): return (val) >> 24;
 
-// ssrecomp: ARM9 register reads per console, so that SkipCardWait can tell that nothing
-// else (an interrupt handler, which always reads IE and IF) ran between two polls.
-struct IO9Count { const NDS* nds; u64 reads; };
-static IO9Count io9Counts[2] = {};
-static u64& IO9Reads(const NDS& nds)
-{
-    IO9Count& c = io9Counts[0].nds == &nds || !io9Counts[0].nds ? io9Counts[0] : io9Counts[1];
-    c.nds = &nds;
-    return c.reads;
-}
-
 // ssrecomp: the card library waits for each word of a ROM transfer in the loop
 //     A:  ldr rX, [ROMCTRL] / tst rX, #0x800000 / beq B ... B: tst rX, #0x80000000 / bne A
 // ROMCTRL only changes at the card's transfer events, between two time slices, so while
@@ -2797,12 +2788,11 @@ static u64& IO9Reads(const NDS& nds)
 // turns, measured between two polls with no other register read between them. The core
 // does this for every ARM9 alike, recompiled or interpreted, so lockstep still compares
 // like with like.
+// (NDS::IO9Reads counts the ARM9's register reads: exactly one between two polls says that nothing
+// else, an interrupt handler, which always reads IE and IF, ran between them.)
 static void SkipCardWait(NDS& nds)
 {
-    struct Seen { const NDS* nds; u32 r15; u64 time, reads; };
-    static Seen seen[2] = {};
-    Seen& last = seen[0].nds == &nds || !seen[0].nds ? seen[0] : seen[1];
-    last.nds = &nds;
+    NDS::WaitSeen& last = nds.CardWaitSeen;
     ARMv5& cpu = nds.ARM9;
     const u32 ldr = cpu.CurInstr;
     const u32 rd = (ldr >> 12) & 0xF;
@@ -2817,31 +2807,31 @@ static void SkipCardWait(NDS& nds)
         const u32 bne = *(u32*)&nds.MainRAM[(b + 4) & nds.MainRAMMask];
         loop = tst == (0xE3100102u | (rd << 16)) && bne == (0x1A000000u | (((a - (b + 12)) >> 2) & 0xFFFFFF));
     }
-    const u64 reads = IO9Reads(nds);
+    const u64 reads = nds.IO9Reads;
     if (!loop)
     {
-        last.r15 = 0;
+        last.R15 = 0;
         return;
     }
     u64 now = nds.ARM9Timestamp;
     const bool irqNext = cpu.IRQ && !(cpu.CPSR & 0x80);
-    if (!irqNext && last.r15 == cpu.R[15] && reads == last.reads + 1 && now > last.time)
+    if (!irqNext && last.R15 == cpu.R[15] && reads == last.Count + 1 && now > last.Time)
     {
-        const u64 turn = now - last.time;
+        const u64 turn = now - last.Time;
         if (now + turn < nds.ARM9Target)
         {
             now += (nds.ARM9Target - now - 1) / turn * turn;
             nds.ARM9Timestamp = now;
         }
     }
-    last.r15 = cpu.R[15];
-    last.time = now;
-    last.reads = reads;
+    last.R15 = cpu.R[15];
+    last.Time = now;
+    last.Count = reads;
 }
 
 u8 NDS::ARM9IORead8(u32 addr)
 {
-    IO9Reads(*this)++;
+    IO9Reads++;
     switch (addr)
     {
     case 0x04000130: LagFrameFlag = false; return KeyInput & 0xFF;
@@ -2975,7 +2965,7 @@ u8 NDS::ARM9IORead8(u32 addr)
 
 u16 NDS::ARM9IORead16(u32 addr)
 {
-    IO9Reads(*this)++;
+    IO9Reads++;
     switch (addr)
     {
     case 0x04000004: return GPU.DispStat[0];
@@ -3134,7 +3124,7 @@ u16 NDS::ARM9IORead16(u32 addr)
 
 u32 NDS::ARM9IORead32(u32 addr)
 {
-    IO9Reads(*this)++;
+    IO9Reads++;
     switch (addr)
     {
     case 0x04000004: return GPU.DispStat[0] | (GPU.VCount << 16);
@@ -3898,19 +3888,13 @@ u8 NDS::ARM7IORead8(u32 addr)
 // once one full turn has been seen (three instructions since the last read here), the
 // turns that still fit in the slice are skipped by advancing the clock by whole turns.
 // The ARM7 then leaves the loop at the same cycle with the same registers as before.
-extern u64 rc_arm7_instructions;
 static void SkipSPIWait(NDS& nds)
 {
-    // Per console (the lockstep test runs two). The instruction count is shared, but two
-    // reads in the same loop are at least three of this console's instructions apart, so
-    // a difference of exactly three means one turn and nothing run by the other console.
-    struct Seen { const NDS* nds; u32 r15; u64 time, count; };
-    static Seen seen[2] = {};
-    Seen& last = seen[0].nds == &nds || !seen[0].nds ? seen[0] : seen[1];
-    last.nds = &nds;
-    u32& lastR15 = last.r15;
-    u64& lastTime = last.time;
-    u64& lastCount = last.count;
+    // (Per console: two may run at once. A difference of exactly three instructions between
+    // two reads means one turn of the loop.)
+    u32& lastR15 = nds.SPIWaitSeen.R15;
+    u64& lastTime = nds.SPIWaitSeen.Time;
+    u64& lastCount = nds.SPIWaitSeen.Count;
     ARMv4& cpu = nds.ARM7;
     const u32 ldrh = cpu.CurInstr;
     const u32 rd = (ldrh >> 12) & 0xF;
@@ -3923,7 +3907,7 @@ static void SkipSPIWait(NDS& nds)
     u64 now = nds.ARM7Timestamp;
     // (Not with an interrupt waiting: it is taken after this instruction.)
     const bool irqNext = cpu.IRQ && !(cpu.CPSR & 0x80);
-    if (!irqNext && lastR15 == cpu.R[15] && rc_arm7_instructions == lastCount + 3 && now > lastTime)
+    if (!irqNext && lastR15 == cpu.R[15] && nds.ARM7Instructions == lastCount + 3 && now > lastTime)
     {
         const u64 turn = now - lastTime;
         if (now + turn < nds.ARM7Target)
@@ -3934,7 +3918,7 @@ static void SkipSPIWait(NDS& nds)
     }
     lastR15 = cpu.R[15];
     lastTime = now;
-    lastCount = rc_arm7_instructions;
+    lastCount = nds.ARM7Instructions;
 }
 
 u16 NDS::ARM7IORead16(u32 addr)

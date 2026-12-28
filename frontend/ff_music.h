@@ -18,17 +18,21 @@
 #pragma once
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 #include "NDS.h"
 #include "Savestate.h"
+#include "SsrProf.h"
+#include "SsrThreads.h"
 #include "game_music.h"
-
-extern bool rc_frame_hidden, rc_wide_render_skip; // melonDS/src/GPU.cpp
 
 struct FfMusic
 {
@@ -157,7 +161,8 @@ struct FfMusic
     }
 
     // One more frame (a 60th of a second) of the copy: its sound, stereo, into out (at most
-    // maxFrames). Returns the frames written. The same thread as Begin.
+    // maxFrames). Returns the frames written. On Begin's thread or on Kick's: nothing it
+    // touches is the game's or shared by the two consoles.
     int Frame(int16_t* out, int maxFrames)
     {
         using namespace melonDS;
@@ -170,11 +175,7 @@ struct FfMusic
         const u32 flagAt = n.MainRAMMask + 1 > 0x400000 ? 0x02FFFF96 : 0x027FFF96;
         const u16 flag = n.ARM7Read16(flagAt);
         if (flag & 1) n.ARM7Write16(flagAt, flag & ~1);
-        const bool hidden = rc_frame_hidden, skip = rc_wide_render_skip;
-        rc_frame_hidden = rc_wide_render_skip = true; // (nobody sees its screens)
-        n.RunFrame();
-        rc_frame_hidden = hidden;
-        rc_wide_render_skip = skip;
+        n.RunFrame(); // (nobody sees its screens: GPU3D::Unseen, Begin)
         int got = 0;
         const int avail = n.SPU.GetOutputSize();
         if (avail > 0) got = n.SPU.ReadOutput(out, avail < maxFrames ? avail : maxFrames);
@@ -212,6 +213,50 @@ struct FfMusic
             }
         }
         return got;
+    }
+
+    // Android: run frames of the copy on a thread of its own while the game runs its frames, on any
+    // core (a phone's small ones stand idle in fast forward); Wait gives the frames of sound they
+    // made. Between the two the copy is not to be touched. (After the game's frames, on their
+    // thread, they were a tenth of what a picture of fast forward cost on a Mangmi Air X.)
+    // False: not here, and the caller runs them itself. (The timing tool's counters are for one
+    // thread, SsrProf.) FULLDEX_FFMUSIC_THREAD=0 leaves it off, for comparing.
+    bool Kick(int run, int16_t* out, int maxFrames)
+    {
+#ifdef __ANDROID__
+        static const bool off = getenv("FULLDEX_FFMUSIC_THREAD") && atoi(getenv("FULLDEX_FFMUSIC_THREAD")) == 0;
+        if (off || SsrProf::On) return false;
+        {
+            std::lock_guard<std::mutex> lock(asideMutex);
+            asideJob = [this, run, out, maxFrames] {
+                int got = 0;
+                for (int k = 0; k < run; k++) got += Frame(out + (size_t)got * 2, maxFrames - got);
+                asideGot = got;
+            };
+            asideBusy = true;
+        }
+        if (!aside.joinable()) aside = std::thread([this] { SsrThreadOnAnyCore(); Aside(); });
+        asideWake.notify_all();
+        return true;
+#else
+        (void)run; (void)out; (void)maxFrames;
+        return false;
+#endif
+    }
+    int Wait()
+    {
+        std::unique_lock<std::mutex> lock(asideMutex);
+        asideWake.wait(lock, [this] { return !asideBusy; });
+        return asideGot;
+    }
+    ~FfMusic()
+    {
+        {
+            std::lock_guard<std::mutex> lock(asideMutex);
+            asideQuit = true;
+        }
+        asideWake.notify_all();
+        if (aside.joinable()) aside.join();
     }
 
     // The game's volume for each song's player (SNDPlayer.extFader, 2 bytes at +6 of the sound
@@ -259,4 +304,26 @@ struct FfMusic
         if (playing && log) fprintf(stderr, "[ffmusic] end after %u frames\n", frames);
         playing = false;
     }
+
+private:
+    void Aside()
+    {
+        std::unique_lock<std::mutex> lock(asideMutex);
+        for (;;)
+        {
+            asideWake.wait(lock, [this] { return asideBusy || asideQuit; });
+            if (!asideBusy) return;
+            lock.unlock();
+            asideJob();
+            lock.lock();
+            asideBusy = false;
+            asideWake.notify_all();
+        }
+    }
+    std::thread aside;
+    std::mutex asideMutex;
+    std::condition_variable asideWake;
+    std::function<void()> asideJob;
+    bool asideBusy = false, asideQuit = false;
+    int asideGot = 0;
 };

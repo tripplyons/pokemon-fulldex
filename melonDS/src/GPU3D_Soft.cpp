@@ -1905,6 +1905,11 @@ bool SoftRenderer::HandListToThread(const GPU3D& gpu3d)
     return false;
 }
 
+bool SoftRenderer::SkipsFrame(const GPU& gpu) const
+{
+    return rc_3d_render_skip && !(gpu.GPU2D_A.CaptureCnt & (1u << 31)) && ((gpu.GPU2D_A.DispCnt >> 16) & 3) != 3;
+}
+
 void SoftRenderer::RenderFrame(GPU& gpu)
 {
     // ssrecomp: a picture nobody will see (rc_3d_render_skip) is not drawn: the last one stays,
@@ -1912,29 +1917,28 @@ void SoftRenderer::RenderFrame(GPU& gpu)
     // main memory, which reads it. The next picture that is drawn is then drawn in full,
     // identical to the skipped one or not.
     static const SoftRenderer* skipped = nullptr; // (whose last picture was not drawn)
-    const bool skip = rc_3d_render_skip && !(gpu.GPU2D_A.CaptureCnt & (1u << 31)) && ((gpu.GPU2D_A.DispCnt >> 16) & 3) != 3;
+    if (SkipsFrame(gpu))
+    {
+        // (Nothing to draw and nothing to change. A picture started before this frame is left to
+        // finish while this frame runs on (VCount144 left its wait to here): VCount144 has seen
+        // that this frame's VBlank writes no new value into the registers the thread draws with,
+        // that no VBlank DMA is armed, and that whatever 3D it flushed lands in the bank the
+        // thread is not drawing from (ThreadCopy). The texture memory is not brought up to date
+        // here: that thread reads it, and so do the widescreen world's (GPU3D::VCount215). What
+        // changed in it is still noted when the next picture is drawn.)
+        if (RenderOutstanding && Platform::Semaphore_TryWait(Sema_RenderDone, 0)) RenderOutstanding = false;
+        skipped = this;
+        return;
+    }
 
     if (RenderOutstanding)
     {
         // ssrecomp: the picture started before this frame is still being drawn (VCount144 left
         // its wait to here, a hidden frame of fast forward).
-        if (!skip)
-        {
-            // (This frame's picture is drawn, in full, from the buffers the one before is drawn
-            // into: wait for it here, as VCount144 would have.)
-            SsrWaitTimer t(SsrStats().Wait3DNs);
-            Platform::Semaphore_Wait(Sema_RenderDone);
-        }
-        else if (!Platform::Semaphore_TryWait(Sema_RenderDone, 0))
-        {
-            // (Nothing to draw and nothing to change: it is left to finish while this frame runs
-            // on. VCount144 has seen that this frame's VBlank writes no new value into the
-            // registers the thread draws with, that no VBlank DMA is armed, and that whatever 3D
-            // it flushed lands in the bank the thread is not drawing from (ThreadCopy); and its
-            // texture memory is not brought up to date here.)
-            skipped = this;
-            return;
-        }
+        // (This frame's picture is drawn, in full, from the buffers the one before is drawn
+        // into: wait for it here, as VCount144 would have.)
+        SsrWaitTimer t(SsrStats().Wait3DNs);
+        Platform::Semaphore_Wait(Sema_RenderDone);
         RenderOutstanding = false;
     }
 
@@ -1961,10 +1965,11 @@ void SoftRenderer::RenderFrame(GPU& gpu)
     }
 
     FrameIdentical = !(textureChanged || texPalChanged) && gpu.GPU3D.RenderFrameIdentical;
-    if (skip) FrameIdentical = true;
-    else if (skipped == this) FrameIdentical = false;
-    if (skip) skipped = this;
-    else if (skipped == this) skipped = nullptr;
+    if (skipped == this)
+    {
+        FrameIdentical = false;
+        skipped = nullptr;
+    }
 
     if (RenderThreadRunning.load(std::memory_order_relaxed))
     {

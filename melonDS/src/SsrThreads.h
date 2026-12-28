@@ -16,8 +16,20 @@
 // core (behind the 3D thread on core 1, or the main thread drawing on core 2) to a core that
 // sits idle. A third widescreen thread starts on core 0. "wide_core0=0" in ssrecomp.cfg keeps
 // them off it (SSR_WIDE_CORE0=0), for comparing.
+//
+// On Android a new thread takes over the cores of the thread that made it, and the emulation is
+// kept to the fast ones (frontend/fast_cores.h): so were the widescreen threads, all six of them, on
+// the four cores that also run the emulation, the DS-resolution 3D and the picture's drawing,
+// while the four small ones stood idle. On a Mangmi Air X the emulation waited an eighth of its
+// time for a core in fast forward. The widescreen threads may run on any core: they take the
+// picture a strip at a time, so a slower core only takes fewer strips.
+// SSR_WIDE_CORES=fast keeps them where they are made, for comparing.
 // Elsewhere this does nothing.
 #pragma once
+
+#ifdef __ANDROID__
+#include <sched.h>
+#endif
 
 #ifdef __SWITCH__
 #include <atomic>
@@ -77,6 +89,18 @@ inline bool SsrWideCore0()
     return on;
 }
 
+#ifdef __ANDROID__
+// The calling thread may run on any core (of those in the mask), whichever its maker was kept to.
+inline void SsrThreadOnAnyCore(uint64_t mask = ~0ull)
+{
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    for (int i = 0; i < 64; i++)
+        if (mask >> i & 1) CPU_SET(i, &set);
+    sched_setaffinity(0, sizeof(set), &set); // (cores the phone has not got are passed over)
+}
+#endif
+
 // role: 0 for the DS-resolution 3D thread, 1, 2, ... for the widescreen drawing threads, -1
 // for the thread that builds the wide view's polygon lists (GPU3D_Wide.cpp, ListHelper), -2 for
 // the one that sends the pictures to the graphics chip (GPU3D_WideGpu.cpp, WideGpuSend).
@@ -119,6 +143,13 @@ inline void SsrHelperThreadStart(int role)
     {
         const uint32_t prc = svcSetThreadPriority(currentThread, 0x2C);
         if (prc != 0) fprintf(stderr, "[switch] the 3D thread's priority could not be raised (0x%x)\n", (unsigned)prc);
+    }
+#elif defined(__ANDROID__)
+    if (role > 0)
+    {
+        static const char* const cores = getenv("SSR_WIDE_CORES");
+        if (cores && cores[0] == 'f') return;
+        SsrThreadOnAnyCore(cores && cores[0] == 's' ? 0x0F : ~0ull);
     }
 #else
     (void)role;

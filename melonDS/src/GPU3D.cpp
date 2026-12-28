@@ -2750,8 +2750,12 @@ void GPU3D::VCount215(GPU& gpu) noexcept
     }
     // ssrecomp: the widescreen picture drawn in the background reads texture memory, which
     // rendering a frame is about to bring up to date. (Not one drawn by the graphics chip
-    // through GPU3D_WideGpu.h: its data was copied when it was sent.)
-    WideWaitForTextures();
+    // through GPU3D_WideGpu.h: its data was copied when it was sent. Nor for a frame of fast
+    // forward whose 3D is not drawn: it leaves the textures alone, and the world goes on being
+    // drawn beside the frames that follow it, up to the one that shows it, which waits for it in
+    // WideOnRender. Waited for here, the second frame of each picture stood still until the
+    // world was done.)
+    if (InterpPending || !CurrentRenderer->SkipsFrame(gpu)) WideWaitForTextures();
     if (InterpPending)
     {
         // ssrecomp: draw the in-between frame now; the real one follows on the next display frame.

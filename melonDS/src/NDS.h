@@ -567,9 +567,17 @@ public:
     // ssrecomp: a plain static, not thread_local (#257). The JIT's memory paths read it on every
     // access they handle; thread_local is a function call on Switch (-mtp=soft), macOS
     // (_tlv_get_addr), and builds with emulated TLS (MinGW and Android 7). Each console sets it when
-    // its frame starts, and no two run at once on different threads (FF music's copy runs inside
-    // the console's frame, the --lockstep console with the pipeline off).
+    // its frame starts, and no two that use the JIT run at once on different threads (the --lockstep
+    // console runs with the pipeline off). A console without the JIT leaves it alone: FF music's
+    // copy may run beside the game's own frames (frontend/ff_music.h).
     static NDS* Current;
+
+    // ssrecomp: what SkipCardWait and SkipSPIWait (NDS.cpp) remember of the last poll. Each console's
+    // own: two may run at once, on two threads.
+    struct WaitSeen { u32 R15 = 0; u64 Time = 0, Count = 0; };
+    WaitSeen CardWaitSeen, SPIWaitSeen;
+    u64 IO9Reads = 0;          // the ARM9's register reads
+    u64 ARM7Instructions = 0;  // run by the interpreter
 protected:
     explicit NDS(NDSArgs&& args, int type, void* userdata) noexcept;
     virtual u32 GetSavestateConfig();

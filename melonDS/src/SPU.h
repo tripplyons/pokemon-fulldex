@@ -134,24 +134,25 @@ public:
     void NextSample_PSG();
     void NextSample_Noise();
 
-    template<u32 type> s32 Run(u32 cycles);
+    // (heard = false: the channel plays on, sample by sample, and its sound is not worked out: SPU::Unheard.)
+    template<u32 type, bool heard> s32 Run(u32 cycles);
 
-    s32 DoRun(u32 cycles)
+    template<bool heard = true> s32 DoRun(u32 cycles)
     {
         switch ((Cnt >> 29) & 0x3)
         {
-        case 0: return Run<0>(cycles); break;
-        case 1: return Run<1>(cycles); break;
-        case 2: return Run<2>(cycles); break;
+        case 0: return Run<0, heard>(cycles); break;
+        case 1: return Run<1, heard>(cycles); break;
+        case 2: return Run<2, heard>(cycles); break;
         case 3:
             if (Num >= 14)
             {
-                return Run<4>(cycles);
+                return Run<4, heard>(cycles);
                 break;
             }
             else if (Num >= 8)
             {
-                return Run<3>(cycles);
+                return Run<3, heard>(cycles);
                 break;
             }
             [[fallthrough]];
@@ -243,6 +244,12 @@ public:
     void SetDegrade10Bit(bool enable);
     void SetDegrade10Bit(AudioBitDepth depth);
     void SetApplyBias(bool enable);
+
+    // ssrecomp: nobody hears this console's sound now (fast forward while its music is played by a copy
+    // of the console, frontend/ff_music.h): its channels play on exactly as they do when heard, which
+    // the game can see, and what comes out of them is not mixed. Not while the game captures sound
+    // into its memory, which it reads.
+    bool Unheard = false;
 
     void Mix(u32 spucycles);
     void EndFrame();

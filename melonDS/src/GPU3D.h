@@ -405,6 +405,9 @@ public:
     virtual void VCount144(GPU& gpu) {};
     virtual void Stop(const GPU& gpu) {}
     virtual void RenderFrame(GPU& gpu) = 0;
+    // ssrecomp: whether RenderFrame would leave this frame's picture undrawn (rc_3d_render_skip), and
+    // with it the texture memory as it is.
+    virtual bool SkipsFrame(const GPU& gpu) const { return false; }
     virtual void RestartFrame(GPU& gpu) {};
     virtual u32* GetLine(int line) = 0;
     virtual void Blit(const GPU& gpu) {};

@@ -780,9 +780,6 @@ template void ARMv5::Execute<CPUExecuteMode::InterpreterGDB>();
 template void ARMv5::Execute<CPUExecuteMode::JIT>();
 #endif
 
-// ssrecomp: ARM7 instructions run so far (see SkipSPIWait in NDS.cpp).
-u64 rc_arm7_instructions = 0;
-
 template <CPUExecuteMode mode>
 void ARMv4::Execute()
 {
@@ -850,7 +847,7 @@ void ARMv4::Execute()
         else
 #endif
         {
-            rc_arm7_instructions++;
+            NDS.ARM7Instructions++; // (ssrecomp: SkipSPIWait, NDS.cpp)
             if (CPSR & 0x20) // THUMB
             {
                 if constexpr (mode == CPUExecuteMode::InterpreterGDB)

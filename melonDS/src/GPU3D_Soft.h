@@ -38,6 +38,7 @@ public:
 
     void VCount144(GPU& gpu) override;
     void RenderFrame(GPU& gpu) override;
+    bool SkipsFrame(const GPU& gpu) const override; // ssrecomp
     void RestartFrame(GPU& gpu) override;
     u32* GetLine(int line) override;
 

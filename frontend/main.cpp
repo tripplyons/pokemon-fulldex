@@ -12096,6 +12096,7 @@ int main(int argc, char** argv)
     // world are not drawn (rc_frame_hidden, rc_wide_render_skip), so it goes faster and shows
     // more frames. SSR_FF_FULL=1 draws them all, for comparing.
     static const bool ffFull = getenv("SSR_FF_FULL") != nullptr;
+    static const bool unheardOff = getenv("SSR_FF_MIX") != nullptr; // (the game's own sound mixed all the same, for comparing)
     auto runFrames = [&]() {
         const double t0 = perfNow();
         int filled = 0;
@@ -12124,6 +12125,38 @@ int main(int argc, char** argv)
             ffMusicWait = 0;
             ffMusicEvent = gameMusic.musicEvent;
         }
+        // The song's copy, for the time since the last picture: beside the game's frames where it has a
+        // thread of its own (FfMusic::Kick), and after them where it has not.
+        if (ffMusic.playing)
+        {
+            // (The song's volume as the game has it now: its fades in and out.)
+            if (!gameMusic.players && ffMusicFind-- <= 0)
+            {
+                gameMusic.players = gameMusic.FindPlayers();
+                ffMusicFind = 120;
+            }
+            ffMusic.MirrorVolumes(*nds, gameMusic.players && GameMusic::PlayersAt(gameMusic.players) ? gameMusic.players : nullptr, gameMusic.musicOn);
+        }
+        emuMusicGot = 0;
+        int musicRun = 0;
+        if (ffMusic.playing)
+        {
+            // (At most the frames of a picture: a picture of sixteen at 4x is a sixth of a
+            // second of music, and a longer hold-up, a song starting, is not made up.)
+            const double t = perfNow();
+            ffMusicDue += ffMusicAt > 0 ? (t - ffMusicAt) / (frameTime * 1000) : 1.0;
+            ffMusicAt = t;
+            musicRun = std::min((int)ffMusicDue, std::max(4, emuSpeed));
+            ffMusicDue = std::min(ffMusicDue - musicRun, 1.0);
+        }
+        else ffMusicDue = ffMusicAt = 0;
+        const bool musicAside = musicRun > 0 && ffMusic.Kick(musicRun, musicBuf.data(), (int)(musicBuf.size() / 2));
+        auto runMusic = [&] {
+            for (int k = 0; k < musicRun; k++)
+                emuMusicGot += ffMusic.Frame(musicBuf.data() + (size_t)emuMusicGot * 2, (int)(musicBuf.size() / 2) - emuMusicGot);
+        };
+        // (The copy's sound is the one heard: the game's own is not mixed, only played through.)
+        nds->SPU.Unheard = ffMusic.playing && !unheardOff;
         // (The frame that draws the 3D and the widescreen world: the one before the shown frame for
         // a picture of two frames, and the first of the batch for three or more. The graphics chip
         // then draws the world while the frames after it run, instead of a single frame's head
@@ -12214,29 +12247,9 @@ int main(int argc, char** argv)
         rc_frame_hidden = rc_wide_render_skip = rc_wide_draw_skip = false;
         melonDS::WideGpuDSLazy = rc_3d_render_skip = false;
         const double m0 = perfNow();
-        if (ffMusic.playing)
-        {
-            // (The song's volume as the game has it now: its fades in and out.)
-            if (!gameMusic.players && ffMusicFind-- <= 0)
-            {
-                gameMusic.players = gameMusic.FindPlayers();
-                ffMusicFind = 120;
-            }
-            ffMusic.MirrorVolumes(*nds, gameMusic.players && GameMusic::PlayersAt(gameMusic.players) ? gameMusic.players : nullptr, gameMusic.musicOn);
-        }
-        emuMusicGot = 0;
-        if (ffMusic.playing)
-        {
-            // (At most the frames of a picture: a picture of sixteen at 4x is a sixth of a
-            // second of music, and a longer hold-up, a song starting, is not made up.)
-            ffMusicDue += ffMusicAt > 0 ? (m0 - ffMusicAt) / (frameTime * 1000) : 1.0;
-            ffMusicAt = m0;
-            const int run = std::min((int)ffMusicDue, std::max(4, emuSpeed));
-            ffMusicDue = std::min(ffMusicDue - run, 1.0);
-            for (int k = 0; k < run; k++)
-                emuMusicGot += ffMusic.Frame(musicBuf.data() + (size_t)emuMusicGot * 2, (int)(musicBuf.size() / 2) - emuMusicGot);
-        }
-        else ffMusicDue = ffMusicAt = 0;
+        nds->SPU.Unheard = false;
+        if (musicAside) emuMusicGot = ffMusic.Wait();
+        else if (musicRun > 0) runMusic();
         emuMusicOn = ffMusic.playing;
         emuMs = perfNow() - t0;
         emuBeginMs = b1 - t0; // (a copy started: once a song, not each picture)
