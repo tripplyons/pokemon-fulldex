@@ -1120,7 +1120,7 @@ struct Gen4ScenePicker : Gen4PickerEnv
         else if (probeActive(probeBattleInput) ||
             // While the commands slide out and the moves in, the game stops reading the touch
             // screen for a few frames; the strip stays up meanwhile (see battleStripUntil).
-            (frame < battleStripUntil && sectionActive("OVY_12") && !ScreenBlank(screens[1].pixels)))
+            ((frame < battleStripUntil || frame < battleMovesUntil) && sectionActive("OVY_12") && !ScreenBlank(screens[1].pixels)))
         {
             // Battle, choosing a command or a move. On a wide view the buttons are taken off
             // the touch screen one by one and laid out as a strip along the bottom, in place

@@ -75,6 +75,7 @@ struct Gen4BattleInput
     PtFuncs& pt;
     uint32_t& frame;
     uint32_t& battleStripUntil;
+    uint32_t& battleMovesUntil;
     const std::string& gameCode;
     int& battleSel;
     bool& battleFightOnly;

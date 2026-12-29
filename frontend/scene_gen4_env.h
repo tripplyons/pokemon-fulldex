@@ -97,7 +97,7 @@ struct Gen4PickerEnv
     unsigned lastFlyMapFrame = 0, lastMenuishFrame = 0;
     unsigned battleSubmenuLast = 0;
     bool athlonNow = false, appBottomNow = false;
-    uint32_t battleStripUntil = 0;
+    uint32_t battleStripUntil = 0, battleMovesUntil = 0;
     // (the Running Shoes button kept under the X menu: main.cpp keeps its picture; not here yet)
     bool shoesSeen = false;
     static constexpr int SHOES_X = 182, SHOES_Y = 89, SHOES_W = 74, SHOES_H = 42;

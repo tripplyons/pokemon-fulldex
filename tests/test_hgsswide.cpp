@@ -205,21 +205,91 @@ int main()
     Element narrowPanel = HgssWide::At(Crop(1, 0, 0, 170, 150), 10, 0, 0.8f);
     const HgssWide::ShoesPlace bar = HgssWide::PlaceShoes(narrowPanel, 38, 4.5f);
     assert(!bar.beside && bar.bw == 170 && bar.bh == 38 && bar.x == 10 && bar.scale == 0.8f);
-    // The band under the battle: white from edge to edge, and its own edge over it, line under line without a gap.
+    // The band under the battle: the touch screen's own background there from edge to edge, and its own edge over it, line
+    // under line without a gap, clear of the buttons.
     for (float width : { 307.2f, 341.33f, 448.0f })
     {
+        std::vector<uint32_t> page(256 * 192, 0xEBFBD3);
         Scene band;
-        HgssWide::BattleBand(band, width);
-        assert(band.items.size() == 4 && band.edgeFillFoot == 144 && band.items[0].dy == 144 && band.items[0].sh == 48);
-        float y = 143;
+        HgssWide::BattleBand(band, { page.data(), nullptr }, width);
+        assert(band.items.size() == 3 && band.edgeFillFoot == 144);
         for (const Element& e : band.items)
+            assert(e.dx <= HgssWide::ViewL(width) && e.dx + e.sw * e.scale * e.stretchX >= HgssWide::ViewR(width));
+        const Element& ground = band.items[0];
+        assert(ground.screen == 1 && ground.sx == 0 && ground.sw == 1 && ground.sy == 144 && ground.sh == 48 && ground.dy == 144 && ground.scale == 1);
+        assert(band.items[1].dy == 143 && band.items[2].dy == 144 && 145 < HgssWide::kBtnY);
+    }
+    // The battle's buttons: the DS's own outline pixel for pixel (its corner as measured on the screen), whatever the width,
+    // the face in the button's colours, and a touch over all of it. The four moves' words on one line, though the game
+    // writes them at three heights, and two pixels up on a pressed one.
+    {
+        const uint32_t rim = 0x414141, white = 0xFBFBFB, line = 0x8A4141, face = 0xEB3838, ground = 0xEBFBD3;
+        static const char* const corner[8] = { ".....RRR", "...RRRRR", "..RRRRSW", ".RRRSWWL", ".RRSWLLF", "RRRWLFFF", "RRSWLFFF", "RRWLFFFF" };
+        auto paint = [](const Scene& sc, const uint32_t* t, float left, int w, int x, int y) {
+            uint32_t c = 0xDEAD;
+            (void)w;
+            for (const Element& e : sc.items)
+            {
+                if (!e.alpha) continue;
+                const float px = x + 0.5f + left, py = y + 0.5f + HgssWide::kBtnY;
+                const int u = (int)std::floor((px - e.dx) / (e.scale * e.stretchX) + (e.screen < 0 ? 0 : e.sx)), v = (int)std::floor((py - e.dy) / e.scale + (e.screen < 0 ? 0 : e.sy));
+                if (px < e.dx || py < e.dy || px >= e.dx + e.sw * e.scale * e.stretchX || py >= e.dy + e.sh * e.scale) continue;
+                const uint32_t p = e.screen < 0 ? e.keys[0] : t[v * 256 + u] & 0xFFFFFF;
+                if (e.screen >= 0 && (p == e.keys[0] || p == e.keys[1] || p == e.keys[2] || p == e.keys[3])) continue;
+                c = p;
+            }
+            return c;
+        };
+        std::vector<uint32_t> page(256 * 192, ground);
+        auto rows = [&](int x0, int x1, int y0, int y1, uint32_t c) { for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) page[y * 256 + x] = c; };
+        rows(24, 232, 40, 128, rim);
+        rows(24, 232, 42, 126, white);
+        rows(24, 232, 43, 125, line);
+        rows(24, 232, 44, 82, face);
+        rows(24, 232, 82, 84, 0xC34141);
+        rows(24, 232, 84, 86, 0xAA4141);
+        rows(110, 146, 78, 89, 0xF0F0F0); // (its word)
+        for (int w : { 60, 90, 130 })
         {
-            assert(e.dx <= HgssWide::ViewL(width) && e.dx + e.sw * e.scale >= HgssWide::ViewR(width));
-            if (&e == &band.items[0]) continue;
-            assert(e.dy == y);
-            y += e.sh * e.scale;
+            Scene sc;
+            HgssWide::Command(sc, { page.data(), nullptr }, HgssWide::kCommands[0], 10, (float)w);
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++)
+                    for (int side = 0; side < 4; side++)
+                    {
+                        const uint32_t c = paint(sc, page.data(), 10, w, side & 1 ? w - 1 - x : x, side & 2 ? HgssWide::kBtnH - 1 - y : y);
+                        const char want = corner[y][x];
+                        assert(c == (want == '.' ? 0xDEADu : want == 'R' ? rim : want == 'S' ? HgssWide::Mix(rim, white, 0.39f) : want == 'W' ? white : want == 'L' || side & 2 ? line : face));
+                    }
+            const Element& touch = sc.items.back();
+            assert(touch.alpha == 0 && touch.screen == 1 && std::fabs(touch.dx - 10) < 0.01f && std::fabs(touch.sw * touch.scale * touch.stretchX - w) < 0.01f &&
+                   std::fabs(touch.sh * touch.scale - HgssWide::kBtnH) < 0.01f);
+            assert(paint(sc, page.data(), 10, w, w / 2, 24) == 0xF0F0F0 && paint(sc, page.data(), 10, w, w / 2, 29) == line);
         }
-        assert(y < 146); // (clear of the buttons)
+        for (int pressed : { 0, 2, 1 })
+            for (int slot = 0; slot < 4; slot++)
+            {
+                std::fill(page.begin(), page.end(), ground);
+                const int sx = HgssWide::kMoveX[slot], sy = HgssWide::kMoveY[slot], at = sy - HgssWide::kMoveUp[slot] - pressed;
+                rows(sx, sx + 124, sy, sy + 54, 0x303030);
+                rows(sx, sx + 124, sy + 2, sy + 52, white);
+                rows(sx, sx + 124, sy + 3, sy + 51, 0x59418A);
+                rows(sx + 11, sx + 113, sy + 6, sy + 26, white);
+                rows(sx + 11, sx + 113, sy + 26, sy + 28, 0xE3DBC3);
+                rows(sx + 11, sx + 113, sy + 28, sy + 48, 0xCBBAA2);
+                rows(sx + 40, sx + 80, at + 15, at + 26, 0x717171);
+                rows(sx + 15, sx + 47, at + 29, at + 43, 0xA8A878);
+                rows(sx + 60, sx + 108, at + 30, at + 41, 0x505050);
+                Scene sc;
+                HgssWide::MoveCard(sc, { page.data(), nullptr }, slot, 10, 81.6f);
+                std::vector<const Element*> words;
+                for (const Element& e : sc.items) if (e.screen == 1 && e.alpha) words.push_back(&e);
+                assert(words.size() == 3);
+                assert(words[0]->sy == at + 15 && words[0]->dy == HgssWide::kBtnY + 8 - pressed && words[0]->stretchX == 1);
+                for (int i : { 1, 2 })
+                    assert(words[i]->sy == at + 29 && words[i]->dy == words[1]->dy && words[i]->dx > 10 && words[i]->dx + words[i]->sw * words[i]->scale < 91.6f);
+                assert(words[1]->dx + words[1]->sw * words[1]->scale < words[2]->dx); // (the type, then the PP)
+            }
     }
     // The party: the page whole and at the DS's own size in the middle, whatever message is on it and whichever card is
     // chosen (the third at the left, whose red outline ends where a taller message's box begins, once had the box cut
@@ -318,14 +388,5 @@ int main()
             assert(!HgssWide::FoeParty(sc, battle, 341.33f));
         }
     }
-    // A button's edge: darker than its face, the line inside it lighter, both of its own hue; grey stays grey.
-    Element back;
-    HgssWide::Rim(back, 0x2890C8);
-    auto part = [](uint32_t c, int k) { return (int)((c >> k) & 0xFF); };
-    for (int k : { 16, 8, 0 })
-        assert(part(back.borderColor, k) < part(0x2890C8, k) && part(back.keys[0], k) > part(0x2890C8, k));
-    assert(part(back.borderColor, 0) > part(back.borderColor, 8) && part(back.borderColor, 8) > part(back.borderColor, 16));
-    HgssWide::Rim(back, 0x808080);
-    assert(back.borderColor == 0x313131 && back.keys[0] == 0xCCCCCC);
     puts("ok");
 }

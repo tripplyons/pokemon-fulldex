@@ -53,7 +53,7 @@ struct NtrView
     Bw1Layouts bw1;
     int battleButtons = Bw1Layouts::BUTTONS_STRIP;
     bool manualFlip = false, wantBottom = false, cgearHidden = false, touchLargeNow = false;
-    uint32_t frame = 0, battleStripUntil = 0;
+    uint32_t frame = 0, battleStripUntil = 0, battleMovesUntil = 0;
     std::string gameCode;
     bool ptDexBtns = false;
     int contestDressFunc = -1, musicalDressFunc = -1;
@@ -133,7 +133,7 @@ struct NtrView
                  "TrainerCardSignature", "BugContestSwapMon", "WirelessTradeSelectMon", "OptionsMenu", "MainMenu", "CheckSave",
                  "DeleteSave", "ApricornBox", "PalPad", "BerryPots" })
             bottomApps.push_back(n);
-        battleInput.reset(new Gen4BattleInput { funcWatch, pt, frame, g4.battleStripUntil, gameCode, battleSel,
+        battleInput.reset(new Gen4BattleInput { funcWatch, pt, frame, g4.battleStripUntil, g4.battleMovesUntil, gameCode, battleSel,
             battleFightOnly, battleMega, battleUnknown });
         g4.gen4BattleInput = [this](float w, const ScreenImage* sc) { return (*battleInput)(w, sc); };
         on = true;
@@ -558,7 +558,7 @@ struct NtrView
         for (const char* n : { "PoffinBerrySelection_RunPoffinCookingApp", "MUSICAL_DRESSUP_SYS_Main" })
             if (funcWatch.Find(n) >= 0) touchLargeFuncs.push_back(funcWatch.Find(n));
         SmButtons::S().on = sunMoon;
-        battleInput.reset(new Gen4BattleInput { funcWatch, pt, frame, battleStripUntil, gameCode, battleSel,
+        battleInput.reset(new Gen4BattleInput { funcWatch, pt, frame, battleStripUntil, battleMovesUntil, gameCode, battleSel,
             battleFightOnly, battleMega, battleUnknown });
         picker.reset(new Gen5ScenePicker { funcWatch, pt, bw2, bw1, battleButtons, manualFlip, wantBottom, cgearHidden,
             touchLargeNow, frame, battleStripUntil, gameCode, ptDexBtns, contestDressFunc, musicalDressFunc,

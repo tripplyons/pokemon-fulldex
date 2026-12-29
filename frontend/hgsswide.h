@@ -741,40 +741,211 @@ inline Scene BattlePage(const ScreenImage* screens, float viewWidth, bool pageUp
     return sc;
 }
 
-// The band under the battle (rows 144-191 of the view): white behind its buttons in every place, as Diamond and Pearl's
-// touch screen is (this one's own colours are green, blue or brown by place). Between it and the battle an edge as the
-// gauges have, dark over grey, going over into the white.
-constexpr uint32_t kBandWhite = 0xFBFBFB, kBandEdge[3] = { 0x383838, 0xA8A8A8, 0xE0E0E0 };
-inline void BattleBand(Scene& sc, float viewWidth)
+// The band under the battle (rows 144-191 of the view): the touch screen's own background there, whatever its colours are
+// in that place and at that hour (a plain column of it, drawn as wide as the view), and an edge over it as the gauges
+// and the buttons have, dark over white.
+constexpr uint32_t kBandEdge[2] = { 0x414141, 0xFBFBFB };
+constexpr float kPad = 3, kGap = 3, kBtnY = kBoxTop + 3, kBtnH = 43; // (its buttons: from its ends, between two, their rows)
+// (A size between whole pixels: a rectangle of whole ones, scaled.)
+inline void Fill(Scene& sc, float x, float y, float w, float h, uint32_t colour)
+{
+    if (w <= 0 || h <= 0) return;
+    Element e = FillRect(x, y, 1000, std::max(1, (int)std::lround(1000 * h / w)), colour);
+    e.scale = w / 1000;
+    sc.items.push_back(e);
+}
+inline void BattleBand(Scene& sc, const ScreenImage& t, float viewWidth)
 {
     sc.edgeFillFoot = kBoxTop;
-    auto across = [&](float y, float scale, int h, uint32_t colour) {
-        Element e = FillRect(ViewL(viewWidth), y, (int)std::ceil((viewWidth + 1) / scale), h, colour);
-        e.scale = scale;
-        sc.items.push_back(e);
-    };
-    across(144, 1, 48, kBandWhite);
-    across(143, 1, 1, kBandEdge[0]);
-    across(144, 1, 1, kBandEdge[1]);
-    across(145, 0.75f, 1, kBandEdge[2]);
+    const float L = ViewL(viewWidth) - 0.5f, w = viewWidth + 1;
+    sc.items.push_back(Across(Crop(1, 0, kBoxTop, 1, 48), L, kBoxTop, w));
+    Fill(sc, L, kBoxTop - 1, w, 1, kBandEdge[0]);
+    Fill(sc, L, kBoxTop, w, 1, kBandEdge[1]);
 }
 
-// A button's edge on that white: an outline of its own colour, deep enough for any of them, and inside it a line of the
-// same colour, pale. (Grey and white, as on the DS's coloured screen, ran into the white round it.)
 inline uint32_t Mix(uint32_t a, uint32_t b, float t)
 {
     uint32_t out = 0;
     for (int k : { 16, 8, 0 }) out |= (uint32_t)std::lround(((a >> k) & 0xFF) * (1 - t) + ((b >> k) & 0xFF) * t) << k;
     return out;
 }
-inline void Rim(Element& back, uint32_t face)
+
+// The battle's buttons are all drawn alike on the touch screen, pixel for pixel: two pixels of dark rim, a white line, a
+// line of the button's darker colour and its face, the corners rounded in steps with a soft pixel at each. Drawn here
+// as there, at the DS's size, from plain rectangles inside one another (each of a colour's: so far in from the sides and
+// from the top and foot), so that a button can have any width and the game's cursor over a corner is no matter.
+struct Inset { int8_t x, y; };
+constexpr Inset kRim[5] = { { 5, 0 }, { 3, 1 }, { 2, 2 }, { 1, 3 }, { 0, 5 } }, kSoft[4] = { { 6, 2 }, { 4, 3 }, { 3, 4 }, { 2, 6 } },
+                kWhite[5] = { { 7, 2 }, { 5, 3 }, { 4, 4 }, { 3, 5 }, { 2, 7 } }, kLine[4] = { { 7, 3 }, { 5, 4 }, { 4, 5 }, { 3, 7 } },
+                kFace[3] = { { 7, 4 }, { 5, 5 }, { 4, 7 } };
+template <int N>
+inline void Nest(Scene& sc, const Inset (&in)[N], float x, float y, float w, float h, uint32_t colour)
 {
-    back.borderColor = Mix(face, 0x000000, 0.62f);
-    back.keys[0] = Mix(face, 0xFFFFFF, 0.6f);
+    for (const Inset& i : in) Fill(sc, x + i.x, y + i.y, w - 2 * i.x, h - 2 * i.y, colour);
+}
+// Its outline, in the colours it has now (a press lightens them, a fade darkens them): read in `col`, a column of the
+// button with nothing on it, from its top row on the touch screen, `sy`.
+inline void Frame(Scene& sc, const ScreenImage& t, int col, int sy, float x, float y, float w, float h)
+{
+    const uint32_t rim = Px(t, col, sy + 1), white = Px(t, col, sy + 2);
+    Nest(sc, kRim, x, y, w, h, rim);
+    Nest(sc, kSoft, x, y, w, h, Mix(rim, white, 0.39f));
+    Nest(sc, kWhite, x, y, w, h, white);
+    Nest(sc, kLine, x, y, w, h, Px(t, col, sy + 3));
+}
+// Rows from..to (from its top, exclusive) of the face inside that outline, in one colour.
+inline void Face(Scene& sc, float x, float y, float w, float h, float from, float to, uint32_t colour)
+{
+    for (const Inset& i : kFace)
+    {
+        const float a = std::max(from, (float)i.y), z = std::min(to, h - i.y);
+        Fill(sc, x + i.x, y + a, w - 2 * i.x, z - a, colour);
+    }
+}
+// The colours of a button's face from top to bottom: the light half, two steps of shading, the dark half.
+struct Shades { uint32_t c[4]; int n; };
+inline Shades ShadesOf(const ScreenImage& t, int col, int y0, int y1)
+{
+    Shades s = { {}, 0 };
+    for (int y = y0; y < std::min(192, y1); y++)
+    {
+        const uint32_t c = Px(t, col, y);
+        if (s.n && s.c[s.n - 1] == c) continue;
+        if (s.n < 4) s.n++;
+        s.c[s.n - 1] = c;
+    }
+    return s;
+}
+inline void Shade(Scene& sc, float x, float y, float w, float h, int split, const Shades& s)
+{
+    Face(sc, x, y, w, h, 0, h, s.c[s.n - 1]);
+    if (s.n > 1) Face(sc, x, y, w, h, 0, (float)split, s.c[0]);
+    for (int i = 1; i + 1 < s.n; i++) Face(sc, x, y, w, h, split + 2.0f * (i - 1), split + 2.0f * i, s.c[i]);
+}
+// The game's cursor: red corners with a white line round them.
+inline void Cursor(Scene& sc, float x, float y, float w, float h, float out = 1.5f, float arm = 8, float thick = 3)
+{
+    for (const uint32_t colour : { 0xFBFBFBu, 0xFB0000u })
+        for (int right : { 0, 1 })
+            for (int foot : { 0, 1 })
+            {
+                const float more = colour == 0xFB0000 ? 0 : 0.9f, a = arm + more, k = thick + more;
+                const float cx = right ? x + w + out : x - out, cy = foot ? y + h + out : y - out;
+                Fill(sc, right ? cx - a : cx, foot ? cy - k : cy, a, k, colour);
+                Fill(sc, right ? cx - k : cx, foot ? cy - a : cy, k, a, colour);
+            }
+}
+// (Not drawn: a touch anywhere on a button drawn at (x, y) is a touch on the game's.)
+inline void Touch(Scene& sc, int sx, int sy, int sw, int sh, float x, float y, float w, float h)
+{
+    sc.items.push_back(Across(Crop(1, sx, sy, sw, sh), x, y, w, h / sh));
+    sc.items.back().alpha = 0;
+}
+
+// FIGHT, BAG, POKeMON or RUN: its top row on the touch screen, its face there, a plain column of it, the columns its
+// label is within and the row its word stands on.
+struct CommandAt { int top, sx, sy, sw, sh, plain, x0, x1, base; };
+constexpr CommandAt kCommands[4] = { { 40, 30, 45, 196, 79, 40, 41, 216, 88 }, { 145, 7, 149, 66, 39, 11, 13, 69, 174 },
+                                     { 145, 183, 149, 66, 39, 187, 189, 246, 173 }, { 153, 95, 157, 66, 34, 99, 101, 156, 181 } };
+inline void Command(Scene& sc, const ScreenImage& t, const CommandAt& c, float x, float w)
+{
+    const int split = 23, base = 28; // (the row its word stands on, as the last one)
+    const Shades s = ShadesOf(t, c.plain, c.sy, c.sy + c.sh);
+    Frame(sc, t, c.plain, c.top, x, kBtnY, w, kBtnH);
+    Shade(sc, x, kBtnY, w, kBtnH, split, s);
+    // (From row base - 19, or higher where FIGHT's icon is taller: Mega Ampharos's was cut flat.)
+    int x0, x1, first = c.base - 19;
+    while (c.base - first < base - 4 && Extent(t, c.x0, c.x1, first - 1, first, c.plain, x0, x1)) first--;
+    if (Extent(t, c.x0, c.x1, first, c.base + 2, c.plain, x0, x1))
+    {
+        const float ww = std::min((float)(x1 + 1 - x0), w - 10);
+        Element word = Across(Crop(1, x0, first, x1 + 1 - x0, c.base + 2 - first), x + (w - ww) / 2, kBtnY + base - (c.base - first), ww);
+        word.crisp = ww >= x1 + 1 - x0;
+        for (int i = 0; i < s.n; i++) word.keys[i] = s.c[i];
+        sc.items.push_back(word);
+    }
+    Touch(sc, c.sx, c.sy, c.sw, c.sh, x, kBtnY, w, kBtnH);
+}
+
+// One of the four moves (its button's top left corner on the touch screen: sx, sy), a card of the type's colour as there:
+// the name on its white half and the type and PP under it, smaller where they do not fit side by side.
+// (The game writes on each of the four a little higher or lower: kMoveUp.)
+constexpr int kMoveX[4] = { 1, 129, 1, 129 }, kMoveY[4] = { 25, 25, 89, 89 }, kMoveUp[4] = { 0, 1, 1, 2 };
+inline void MoveCard(Scene& sc, const ScreenImage& t, int slot, float x, float w)
+{
+    const float y = kBtnY, h = kBtnH;
+    const int sx = kMoveX[slot], sy = kMoveY[slot], plain = sx + 13;
+    // (A pressed button's words jump up two pixels, then one: they are found by the type's sign, whose top edge is a line.)
+    int up = kMoveUp[slot];
+    for (int u = 0; u <= 4; u++)
+    {
+        bool line = true;
+        for (int c = sx + 18; c < sx + 44 && line; c++) line = Px(t, c, sy + 29 - u) != Px(t, plain, sy + 29 - u);
+        if (line) up = u;
+    }
+    const int at = sy - up;
+    const float lift = (float)(up - kMoveUp[slot]);
+    auto px = [&](int dx, int dy) { return Px(t, sx + dx, sy + dy); };
+    Frame(sc, t, plain, sy, x, y, w, h);
+    const int split = 20; // (where the card's darker half begins)
+    Shade(sc, x, y, w, h, split, ShadesOf(t, sx + 6, sy + 14, sy + 41));
+    int x0, x1;
+    if (Extent(t, plain, sx + 113, at + 15, at + 28, plain, x0, x1)) // (an empty place is that plate alone)
+    {
+        // The card in it, a bright line round it. (Its sides are as wide as there where the name has room.)
+        const float strip = std::clamp((w - 10 - 88) / 2, 2.0f, 6.0f), bx = x + 5 + strip, bw = w - 10 - 2 * strip, by = y + 6, bh = h - 12;
+        const uint32_t light = px(13, 12), shadeA = px(13, 26), foot = px(13, 43);
+        Fill(sc, bx - 1, by - 1, bw + 2, bh + 2, px(64, 5));
+        Fill(sc, bx - 1, y + h - 6, bw + 2, 1, px(64, 48));
+        Fill(sc, bx, by, bw, bh, foot);
+        Fill(sc, bx, by, bw, split - 6.0f, light);
+        Fill(sc, bx, y + split, bw, 2, shadeA);
+        // (The letters: their capitals are rows 15-25, the longest below the line to 27.)
+        const float nw = std::min(x1 + 1.0f - x0, bw - 2);
+        Element name = Across(Crop(1, x0, at + 15, x1 + 1 - x0, 13), x + (w - nw) / 2, y + 8 - lift, nw);
+        name.crisp = nw >= x1 + 1 - x0;
+        name.drop = LAYER_BG2;
+        name.keys[0] = light;
+        name.keys[1] = shadeA;
+        name.keys[2] = foot;
+        sc.items.push_back(name);
+        // (The type's sign ends at the first gap of four columns or more.)
+        int t0, p1;
+        if (Extent(t, plain, sx + 113, at + 29, at + 43, plain, t0, p1))
+        {
+            int t1 = t0, p0 = p1 + 1;
+            for (int c = t0, empty = 0; c <= p1; c++)
+            {
+                int l, r;
+                const bool some = Extent(t, c, c + 1, at + 29, at + 43, plain, l, r);
+                if (some && empty >= 4) { p0 = c; break; }
+                empty = some ? 0 : empty + 1;
+                if (some) t1 = c;
+            }
+            t1++;
+            p1++;
+            const float wide = (float)(t1 - t0 + p1 - p0), k = std::min(1.0f, (bw - 6) / wide), spare = bw - wide * k, in = std::min(spare / 3, 6.0f);
+            const float ly = y + split + 2 + (h - 6 - split - 2 - 14 * k) / 2 - lift * k;
+            auto part = [&](int l, int r, float px0) {
+                if (r <= l) return;
+                Element e = At(Crop(1, l, at + 29, r - l, 14), px0, ly, k);
+                e.crisp = k == 1;
+                e.drop = LAYER_BG2;
+                e.keys[0] = foot;
+                e.keys[1] = px(13, 30);
+                e.keys[2] = px(13, 29);
+                e.keys[3] = shadeA;
+                sc.items.push_back(e);
+            };
+            part(t0, t1, bx + in);
+            part(p0, p1, bx + bw - in - (p1 - p0) * k);
+        }
+    }
+    Touch(sc, sx + 4, sy + 4, 118, 46, x, y, w, h);
 }
 
 // A button of the battle's touch screen (its box there: sx, sy, sw, sh; its word in rows ly to ly + 14) made as small as
-// the band's: the outline and the face of the commands beside the message box, and the word at the DS's own size.
+// the band's two rows: its outline half as thick, the face and the word at the DS's own size.
 struct SmallButton { int sx, sy, sw, sh, ly; int iconY = 0, iconH = 0; };
 inline bool WordOf(const ScreenImage& t, const SmallButton& b, int y0, int h, int& x0, int& x1)
 {
@@ -783,33 +954,40 @@ inline bool WordOf(const ScreenImage& t, const SmallButton& b, int y0, int h, in
 constexpr int kWordH = 14;
 inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, float x, float y, float w, float h)
 {
-    auto fill = [&](float rx, float ry, float rw, float rh, uint32_t colour, float radius) {
-        Element e = FillRect(rx, ry, 1000, std::max(1, (int)std::lround(1000 * rh / rw)), colour);
-        e.scale = rw / 1000;
-        e.borderRadius = radius;
-        sc.items.push_back(e);
-    };
-    auto face = [&](int row) { return Px(t, b.sx + 12, row); };
-    fill(x, y, w, h, 0xFBFBFB, 2.2f);
-    sc.items.back().border = true;
-    sc.items.back().borderWidth = 8;
-    Rim(sc.items.back(), face(b.ly));
-    const float ix = x + 0.6f, iy = y + 0.6f, iw = w - 1.2f, ih = h - 1.2f, wy = std::floor(y + (h - kWordH) / 2 + 0.5f);
-    // (The lower half's colour under it all, the upper one's down to where the button changes, row by row there.)
-    fill(ix, iy, iw, ih, face(std::min(191, b.sy + b.sh - 6)), 1.6f);
-    int split = 0;
+    const int col = b.sx + 12;
+    auto face = [&](int row) { return Px(t, col, row); };
+    const bool tall = h >= 30;
+    const uint32_t rim = Px(t, col, b.sy + 1), white = Px(t, col, b.sy + 2);
+    int split = 0; // (rows of the word above where the button changes)
     while (split < kWordH && face(b.ly + split) == face(b.ly)) split++;
-    fill(ix, iy, iw, std::min(ih - 2, wy + split - iy), face(b.ly), 1.6f);
-    for (int r = split; r < kWordH; r++) fill(ix, wy + r, iw, 1.05f, face(b.ly + r), 0);
+    const float wy = std::floor(y + (h - kWordH) / 2 + 0.5f);
+    const Shades s = ShadesOf(t, col, b.sy + 4, b.sy + b.sh - 5);
+    if (tall)
+    {
+        Frame(sc, t, col, b.sy, x, y, w, h);
+        Shade(sc, x, y, w, h, (int)(wy - y) + split, s);
+    }
+    else
+    {
+        static constexpr Inset kThinRim[3] = { { 2, 0 }, { 1, 1 }, { 0, 2 } }, kThinWhite[3] = { { 3, 1 }, { 2, 2 }, { 1, 3 } }, kThinFace[2] = { { 3, 2 }, { 2, 3 } };
+        Nest(sc, kThinRim, x, y, w, h, rim);
+        Nest(sc, kThinWhite, x, y, w, h, white);
+        Nest(sc, kThinFace, x, y, w, h, s.c[s.n - 1]);
+        const float half = wy - y + split;
+        if (s.n > 1)
+            for (const Inset& i : kThinFace) Fill(sc, x + i.x, y + i.y, w - 2 * i.x, half - i.y, s.c[0]);
+        for (int i = 1; i + 1 < s.n; i++) Fill(sc, x + 2, y + half + i - 1, w - 4, 1, s.c[i]);
+    }
+    const float in = tall ? 5 : 3;
     int a, z;
-    float left = ix + 2, room = iw - 4;
+    float left = x + in, room = w - 2 * in;
     if (b.iconH && WordOf(t, b, b.iconY, b.iconH, a, z))
     {
         // (What there is of it stays inside the outline: nearly as tall as the button, its feet stood on the edge.)
         int i0 = -1, i1 = 0, l, r;
         for (int row = 0; row < b.iconH; row++)
             if (WordOf(t, b, b.iconY + row, 1, l, r)) { if (i0 < 0) i0 = row; i1 = row + 1; }
-        const float inset = 1.8f, most = h - 2 * inset, k = std::min(1.0f, most / (i1 - i0));
+        const float inset = 2, most = h - 2 * inset, k = std::min(1.0f, most / (i1 - i0));
         const float iconY = std::clamp(y + (h - b.iconH * k) / 2, y + inset - i0 * k, y + h - inset - i1 * k);
         Element icon = At(Crop(1, a, b.iconY, z + 1 - a, b.iconH), left + 1, iconY, k);
         icon.keys[0] = face(b.iconY + b.iconH / 2);
@@ -821,16 +999,12 @@ inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, flo
     if (WordOf(t, b, b.ly, kWordH, a, z))
     {
         const float ww = std::min((float)(z + 1 - a), room);
-        sc.items.push_back(Across(Crop(1, a, b.ly, z + 1 - a, kWordH), std::floor(left + (room - ww) / 2), wy, ww));
-        sc.items.back().crisp = true;
+        Element word = Across(Crop(1, a, b.ly, z + 1 - a, kWordH), std::floor(left + (room - ww) / 2), wy, ww);
+        word.crisp = ww >= z + 1 - a;
+        for (int i = 0; i < s.n; i++) word.keys[i] = s.c[i];
+        sc.items.push_back(word);
     }
-    if (split == kWordH) // (its word is all in the upper half: the edge between the two under it, and over the word's last row)
-        for (int r = b.ly + kWordH; r < b.sy + b.sh - 8; r++)
-            if (face(r) != face(b.ly)) { fill(ix, wy + kWordH, iw, 1.05f, face(r), 0); break; }
-    // (A press anywhere on it is a press on the button.)
-    Element touch = { 1, b.sx, b.sy, b.sw, b.sh, x, y, h / b.sh, 0, 0, false };
-    touch.stretchX = w / (b.sw * touch.scale);
-    sc.items.push_back(touch);
+    Touch(sc, b.sx, b.sy, b.sw, b.sh, x, y, w, h);
     // The game's cursor, red corners, round the button it is on.
     int red = 0;
     for (int py = std::max(0, b.sy - 3); py < b.sy + 6; py++)
@@ -840,17 +1014,8 @@ inline void AddButton(Scene& sc, const ScreenImage& t, const SmallButton& b, flo
             red += (c >> 16) > 220 && ((c >> 8) & 0xFF) < 40 && (c & 0xFF) < 40;
         }
     if (red < 10) return;
-    const float armX = 5.5f, armY = 4.3f, thick = 1.25f, rim = 0.5f;
-    for (int right : { 0, 1 })
-        for (int foot : { 0, 1 })
-        {
-            const float cx = right ? x + w + 0.8f : x - 0.8f, cy = foot ? y + h + 0.8f : y - 0.8f;
-            const float hx = right ? cx - armX : cx, hy = foot ? cy - thick : cy, vx = right ? cx - thick : cx, vy = foot ? cy - armY : cy;
-            fill(hx - rim, hy - rim, armX + 2 * rim, thick + 2 * rim, 0xFFFFFF, 0);
-            fill(vx - rim, vy - rim, thick + 2 * rim, armY + 2 * rim, 0xFFFFFF, 0);
-            fill(hx, hy, armX, thick, 0xF82828, 0);
-            fill(vx, vy, thick, armY, 0xF82828, 0);
-        }
+    if (tall) Cursor(sc, x, y, w, h);
+    else Cursor(sc, x, y, w, h, 1, 5, 2);
 }
 
 // The opponent's party in a trainer battle: the six small places (balls, grey dots for the empty ones) at the right end
@@ -886,13 +1051,13 @@ inline bool FoeParty(Scene& sc, const ScreenImage* screens, float viewWidth)
 inline void Targets(Scene& sc, const ScreenImage* screens, float viewWidth)
 {
     sc.name = "battle-targets";
-    BattleBand(sc, viewWidth);
-    const float pad = 3, gap = 3, cancel = 58, L = ViewL(viewWidth) + pad, h = (48 - 2 * pad - gap) / 2;
-    const float w = (viewWidth - 2 * pad - 2 * gap - cancel) / 2;
+    const ScreenImage& t = screens[1];
+    BattleBand(sc, t, viewWidth);
+    const float cancel = 62, L = ViewL(viewWidth) + kPad, h = (kBtnH - kGap) / 2, w = (viewWidth - 2 * kPad - 2 * kGap - cancel) / 2;
     const SmallButton at[4] = { { 2, 9, 117, 69, 25, 48, 22 }, { 138, 9, 117, 69, 25, 48, 22 },
-                                { 2, 90, 117, 53, 109 }, { 138, 90, 117, 53, 109 } };
-    for (int i = 0; i < 4; i++) AddButton(sc, screens[1], at[i], L + (i & 1) * (w + gap), 144 + pad + (i >> 1) * (h + gap), w, h);
-    AddButton(sc, screens[1], { 11, 154, 235, 38, 168 }, L + 2 * (w + gap), 144 + pad, cancel, 48 - 2 * pad);
+                                { 2, 89, 117, 54, 109 }, { 138, 89, 117, 54, 109 } };
+    for (int i = 0; i < 4; i++) AddButton(sc, t, at[i], L + (i & 1) * (w + kGap), kBtnY + (i >> 1) * (h + kGap), w, h);
+    AddButton(sc, t, { 11, 153, 235, 39, 168 }, L + 2 * (w + kGap), kBtnY, cancel, kBtnH);
 }
 
 // The d-pad with the commands in one row (FIGHT 0, BAG 1, RUN 3, POKeMON 2) and with the moves in one row: where it
